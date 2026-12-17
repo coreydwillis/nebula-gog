@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
 from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
@@ -25,7 +25,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         on_sign_in: Callable[[], None],
         on_changed: Callable[[], None],
     ):
-        super().__init__(title="Preferences")
+        super().__init__(title="Preferences", content_width=580, content_height=620)
         self.parent_window = parent
         self.on_sign_in = on_sign_in
         self.on_changed = on_changed
@@ -93,13 +93,27 @@ class PreferencesDialog(Adw.PreferencesDialog):
             styles=("suggested-action",),
         )
         self.runners_row = action_row("Detected Runners", runner_summary, self.ge_btn)
-        self.ge_progress = Gtk.ProgressBar(show_text=True, visible=False, margin_top=6)
+        self.ge_progress = Gtk.ProgressBar(
+            show_text=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            visible=False,
+            margin_top=6,
+        )
+        self.ge_error_lbl = Gtk.Label(
+            label="",
+            xalign=0,
+            wrap=True,
+            css_classes=["error", "caption"],
+            visible=False,
+            margin_top=6,
+        )
         runners_group = group(
-            "Windows Compatibility (Wine & Proton)",
+            "Windows Compatibility (Wine &amp; Proton)",
             "Used when installing or playing Windows GOG games.",
             self.runners_row,
         )
         runners_group.add(self.ge_progress)
+        runners_group.add(self.ge_error_lbl)
         page.add(runners_group)
 
         # ---- Appearance ----
@@ -253,6 +267,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     def _on_download_ge(self) -> None:
         self.ge_btn.set_sensitive(False)
+        self.ge_error_lbl.set_visible(False)
         self.ge_progress.set_visible(True)
         self.ge_progress.set_fraction(0.0)
         self.ge_progress.set_text("Checking GitHub releases…")
@@ -277,8 +292,11 @@ class PreferencesDialog(Adw.PreferencesDialog):
     def _on_ge_done(self, name: str, err: str) -> bool:
         self.ge_btn.set_sensitive(True)
         if err:
-            self.ge_progress.set_text(f"Failed: {err}")
+            self.ge_progress.set_visible(False)
+            self.ge_error_lbl.set_label(f"Download failed: {err}")
+            self.ge_error_lbl.set_visible(True)
         else:
+            self.ge_error_lbl.set_visible(False)
             self.ge_progress.set_text(f"Installed {name}")
             runners = discover_runners()
             self.runners_row.set_subtitle(esc(", ".join(r.name for r in runners[:4])))

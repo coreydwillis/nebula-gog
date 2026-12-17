@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .config import proton_tools_dir
+from .config import data_dir, proton_tools_dir
 
 GE_PROTON_RELEASES_URL = (
     "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases?per_page=20"
@@ -50,6 +50,7 @@ def _proton_search_dirs() -> list[Path]:
     home = Path.home()
     return [
         proton_tools_dir(),
+        data_dir() / "proton",
         home / ".local/share/Steam/compatibilitytools.d",
         home / ".steam/root/compatibilitytools.d",
         home / ".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d",
@@ -150,6 +151,39 @@ def fetch_latest_ge_proton_release() -> tuple[str, str]:
     raise RuntimeError("Could not find a downloadable GE-Proton release for this CPU.")
 
 
+def _chmod_rmtree(path: Path) -> None:
+    """Removes a directory tree even if some directories/files are read-only (0555/0444)."""
+    if not path.exists():
+        return
+
+    def _on_exc(func, p, _exc) -> None:
+        try:
+            os.chmod(p, 0o700)
+            parent = os.path.dirname(p)
+            if parent:
+                os.chmod(parent, 0o700)
+            func(p)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onexc=_on_exc)
+
+
+def _extract_tar_writable(archive: Path, dest: Path) -> Path:
+    """Extracts a .tar.gz archive ensuring dirs/files are user-writable (fixes 0555 Errno 13)."""
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:gz") as tf:
+        members = tf.getmembers()
+        for m in members:
+            if m.isdir():
+                m.mode = (m.mode or 0o755) | 0o700
+            elif m.isreg():
+                m.mode = (m.mode or 0o644) | 0o600
+        tf.extractall(path=dest, members=members)
+    extracted_roots = [p for p in dest.iterdir() if p.is_dir()]
+    return extracted_roots[0] if extracted_roots else dest
+
+
 def download_ge_proton(
     on_progress: Callable[[float, str], None] | None = None,
     cancel_event: threading.Event | None = None,
@@ -189,15 +223,13 @@ def download_ge_proton(
 
         if on_progress:
             on_progress(0.8, f"Extracting {tag}…")
-        with tarfile.open(archive, "r:gz") as tf:
-            tf.extractall(path=tools)
-
-    # Locate extracted folder (some archives have a top-level folder matching tag)
-    if (dest / "proton").is_file():
-        result = dest
-    else:
-        matches = [p for p in tools.iterdir() if p.is_dir() and tag in p.name and (p / "proton").is_file()]
-        result = matches[0] if matches else dest
+        extract_dir = Path(tmp) / "extracted"
+        src_folder = _extract_tar_writable(archive, extract_dir)
+        final_dest = tools / src_folder.name
+        if final_dest.exists():
+            _chmod_rmtree(final_dest)
+        shutil.move(str(src_folder), str(final_dest))
+        result = final_dest
 
     if on_progress:
         on_progress(1.0, f"Installed {result.name}")

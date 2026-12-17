@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.companions import (  # noqa: E402
     CompanionSpec,
@@ -276,7 +276,11 @@ class InstallWizard(Adw.Window):
         self.prog_title = Gtk.Label(label="Installing…", css_classes=["title-2"], xalign=0, wrap=True)
         box.append(self.prog_title)
 
-        self.prog_bar = Gtk.ProgressBar(show_text=True, text="Preparing…")
+        self.prog_bar = Gtk.ProgressBar(
+            show_text=True,
+            text="Preparing…",
+            ellipsize=Pango.EllipsizeMode.END,
+        )
         box.append(self.prog_bar)
 
         self.prog_detail = Gtk.Label(

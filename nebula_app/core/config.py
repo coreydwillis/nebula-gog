@@ -78,7 +78,8 @@ def nebula_downloads_dir() -> Path:
 
 
 def proton_tools_dir() -> Path:
-    path = data_dir() / "proton"
+    """Host-visible Proton tools folder (inside ~/Games/GOG so Flatpak host-spawn works)."""
+    path = default_install_root() / "Proton"
     path.mkdir(parents=True, exist_ok=True)
     return path
 

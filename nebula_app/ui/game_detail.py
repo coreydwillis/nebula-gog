@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.achievements import Achievement, fetch_game_achievements  # noqa: E402
 from ..core.cloud_saves import (  # noqa: E402
@@ -681,7 +681,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         )
         card.append(status_lbl)
 
-        prog_bar = Gtk.ProgressBar(show_text=True, visible=False)
+        prog_bar = Gtk.ProgressBar(
+            show_text=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            visible=False,
+        )
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         btn_box.append(
             button(
@@ -860,7 +864,12 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         # Compact action buttons row (at most one primary suggested-action)
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=2)
-        prog_bar = Gtk.ProgressBar(show_text=True, visible=False, margin_top=4)
+        prog_bar = Gtk.ProgressBar(
+            show_text=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            visible=False,
+            margin_top=4,
+        )
 
         launch_btn: Gtk.Button | None = None
         update_btn: Gtk.Button | None = None
@@ -1222,7 +1231,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         self._cancel_dl.clear()
         self.on_toast(f"Downloading {inst.name}…")
 
-        prog_bar = Gtk.ProgressBar(show_text=True, text="Connecting to GOG…")
+        prog_bar = Gtk.ProgressBar(
+            show_text=True,
+            text="Connecting to GOG…",
+            ellipsize=Pango.EllipsizeMode.END,
+        )
         self.remote_box.prepend(prog_bar)
 
         def on_prog(done: int, total: int, fname: str) -> None:
@@ -1256,7 +1269,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         self._cancel_dl.clear()
         self.on_toast(f"Downloading {extra.name}…")
 
-        prog_bar = Gtk.ProgressBar(show_text=True, text=f"Downloading {extra.name}…")
+        prog_bar = Gtk.ProgressBar(
+            show_text=True,
+            text=f"Downloading {extra.name}…",
+            ellipsize=Pango.EllipsizeMode.END,
+        )
         self.remote_box.prepend(prog_bar)
 
         def on_prog(done: int, total: int, fname: str) -> None:

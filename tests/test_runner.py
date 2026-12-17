@@ -1,10 +1,18 @@
 """Unit tests for Wine/Proton runner helpers and Flatpak host-spawn wrapping."""
 from __future__ import annotations
 
+import io
+import os
+import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 
-from nebula_app.core.runner import wrap_host_command
+from nebula_app.core.runner import (
+    _chmod_rmtree,
+    _extract_tar_writable,
+    wrap_host_command,
+)
 
 
 class TestRunner(unittest.TestCase):
@@ -27,6 +35,39 @@ class TestRunner(unittest.TestCase):
         self.assertIn("--directory=/games/Test", wrapped)
         self.assertIn("--env=WINEPREFIX=/games/Test/prefix", wrapped)
         self.assertEqual(wrapped[-3:], cmd)
+
+    def test_extract_tar_writable_handles_readonly_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            archive = tmp_path / "GE-Proton-test.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                d_root = tarfile.TarInfo("GE-Proton-test")
+                d_root.type = tarfile.DIRTYPE
+                d_root.mode = 0o555
+                tf.addfile(d_root)
+
+                d_sub = tarfile.TarInfo("GE-Proton-test/files")
+                d_sub.type = tarfile.DIRTYPE
+                d_sub.mode = 0o555
+                tf.addfile(d_sub)
+
+                payload = b"#!/bin/sh\necho proton\n"
+                f_info = tarfile.TarInfo("GE-Proton-test/files/proton")
+                f_info.size = len(payload)
+                f_info.mode = 0o444
+                tf.addfile(f_info, io.BytesIO(payload))
+
+            dest = tmp_path / "extracted"
+            root = _extract_tar_writable(archive, dest)
+            self.assertEqual(root.name, "GE-Proton-test")
+            proton_file = root / "files" / "proton"
+            self.assertTrue(proton_file.is_file())
+            self.assertEqual(proton_file.read_bytes(), payload)
+
+            # Verify _chmod_rmtree cleans up even if a directory is made read-only
+            os.chmod(root / "files", 0o555)
+            _chmod_rmtree(root)
+            self.assertFalse(root.exists())
 
 
 if __name__ == "__main__":
