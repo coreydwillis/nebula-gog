@@ -10,8 +10,15 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from ..core.cloud_saves import (  # noqa: E402
+    CloudNotSupportedError,
+    get_cloud_folder,
+    open_cloud_session,
+    set_cloud_folder,
+    sync_cloud_saves,
+)
 from ..core.companions import (  # noqa: E402
     CompanionSpec,
     check_companion_update,
@@ -182,6 +189,10 @@ class GameDetailView(Gtk.ScrolledWindow):
         # ---- User Tags ----
         self.body.append(self._build_tags_group(entry))
 
+        # ---- GOG Cloud Saves ----
+        if entry.product_id:
+            self.body.append(self._build_cloud_saves_group(entry))
+
         # ---- Installed management group ----
         if entry.installed:
             shortcut_row = Adw.SwitchRow(
@@ -332,6 +343,136 @@ class GameDetailView(Gtk.ScrolledWindow):
             rows.append(Adw.PreferencesRow(activatable=False, child=sug_flow))
 
         return group("Tags", "Use tags to filter your library and build saved custom views.", *rows)
+
+    # ---- GOG Cloud Saves ----
+
+    def _build_cloud_saves_group(self, entry: GameEntry) -> Gtk.Widget:
+        saved_dir = get_cloud_folder(entry.key)
+        folder_text = str(saved_dir) if saved_dir else "Auto-detect (or choose save folder for Linux ports)"
+        folder_btn = button("Choose Folder…", lambda e=entry: self._pick_cloud_folder(e))
+        self.cloud_folder_row = action_row("Local Save Folder", folder_text, folder_btn)
+
+        card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            margin_top=12,
+            margin_bottom=12,
+            margin_start=14,
+            margin_end=14,
+        )
+        status_lbl = Gtk.Label(
+            label="Sync saves with official GOG Galaxy Cloud Storage. Automatic local backups are created before overwriting.",
+            xalign=0,
+            wrap=True,
+            css_classes=["dim-label", "caption"],
+        )
+        card.append(status_lbl)
+
+        prog_bar = Gtk.ProgressBar(show_text=True, visible=False)
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_box.append(
+            button(
+                "Sync Now",
+                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "sync", lbl, bar),
+                icon="emblem-synchronizing-symbolic",
+                styles=("suggested-action",),
+            )
+        )
+        btn_box.append(
+            button(
+                "Download",
+                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "download", lbl, bar),
+                icon="folder-download-symbolic",
+            )
+        )
+        btn_box.append(
+            button(
+                "Upload",
+                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "upload", lbl, bar),
+                icon="document-send-symbolic",
+            )
+        )
+        card.append(btn_box)
+        card.append(prog_bar)
+
+        actions_row = Adw.PreferencesRow(activatable=False, child=card)
+        return group(
+            "GOG Cloud Saves",
+            "Official GOG Galaxy cloud save synchronization.",
+            self.cloud_folder_row,
+            actions_row,
+        )
+
+    def _pick_cloud_folder(self, entry: GameEntry) -> None:
+        dialog = Gtk.FileDialog(title=f"Choose Save Folder for {entry.title}")
+        cur = get_cloud_folder(entry.key)
+        if cur and cur.is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(str(cur)))
+
+        def on_done(dlg, res) -> None:
+            try:
+                folder = dlg.select_folder_finish(res)
+            except Exception:
+                return
+            if folder and folder.get_path():
+                set_cloud_folder(entry.key, folder.get_path())
+                self.cloud_folder_row.set_subtitle(esc(folder.get_path()))
+                self.on_toast("Saved cloud-save folder")
+
+        dialog.select_folder(self.window, None, on_done)
+
+    def _run_cloud_sync(
+        self,
+        entry: GameEntry,
+        mode: str,
+        status_lbl: Gtk.Label,
+        prog_bar: Gtk.ProgressBar,
+    ) -> None:
+        prog_bar.set_visible(True)
+        prog_bar.set_fraction(0.0)
+        prog_bar.set_text("Connecting to GOG Cloud Storage…")
+        status_lbl.set_label("Checking GOG Cloud Saves…")
+
+        def on_prog(frac: float, msg: str) -> None:
+            GLib.idle_add(self._set_dl_prog, prog_bar, frac, msg)
+
+        def worker() -> None:
+            try:
+                session = open_cloud_session(
+                    product_id=entry.product_id,
+                    game_key=entry.key,
+                    install_dir=entry.install_dir,
+                    runner_kind=entry.runner_kind,
+                )
+                if not any(loc.local_dir for loc in session.locations):
+                    GLib.idle_add(
+                        self._on_cloud_done,
+                        prog_bar,
+                        status_lbl,
+                        "Choose your local save folder above first so Nebula knows where to store saves.",
+                        False,
+                    )
+                    return
+                up, down = sync_cloud_saves(session, entry.key, mode=mode, on_progress=on_prog)
+                if up == 0 and down == 0:
+                    msg = "Cloud saves are already up to date."
+                else:
+                    msg = f"Synced: {up} uploaded, {down} downloaded."
+                GLib.idle_add(self._on_cloud_done, prog_bar, status_lbl, msg, True)
+            except CloudNotSupportedError as exc:
+                GLib.idle_add(self._on_cloud_done, prog_bar, status_lbl, str(exc), False)
+            except Exception as exc:
+                GLib.idle_add(self._on_cloud_done, prog_bar, status_lbl, f"Cloud sync failed: {exc}", False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_cloud_done(
+        self, prog_bar: Gtk.ProgressBar, status_lbl: Gtk.Label, msg: str, ok: bool
+    ) -> bool:
+        prog_bar.set_visible(False)
+        status_lbl.set_label(msg)
+        self.on_toast(msg)
+        return False
 
     def _add_tag(self, entry_row: Adw.EntryRow) -> None:
         text = entry_row.get_text().strip()

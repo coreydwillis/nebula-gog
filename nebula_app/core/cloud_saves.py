@@ -1,0 +1,464 @@
+"""Official GOG Galaxy Cloud Saves protocol client with automatic local backups.
+
+Protocol endpoints, without_new_session token exchange, and gzip/ETag conventions
+reference frebergguru/gog-manager (GPL-3.0-or-later):
+https://github.com/frebergguru/gog-manager
+"""
+from __future__ import annotations
+
+import datetime
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from .config import _atomic_write_json, config_dir, data_dir
+from .gog_auth import GogTokens, ensure_valid_tokens
+
+COMPONENT_VERSION = "2.0.51"
+USER_AGENT = "Nebula/0.1 (Linux)"
+SAME_TIME_TOLERANCE = 2.0  # seconds
+
+
+class CloudSaveError(RuntimeError):
+    """Raised when a GOG Cloud Saves operation fails."""
+
+
+class CloudNotSupportedError(CloudSaveError):
+    """Raised when GOG does not have cloud saves enabled for a game."""
+
+
+@dataclass
+class CloudLocation:
+    name: str
+    template: str
+    local_dir: Path | None = None
+
+
+@dataclass
+class CloudFileStatus:
+    location: str
+    rel_path: str
+    local_path: Path | None
+    cloud_etag: str = ""
+    cloud_mtime: float = 0.0
+    local_md5: str = ""
+    local_mtime: float = 0.0
+    action: str = "same"  # "same" | "download" | "upload" | "conflict"
+
+
+@dataclass
+class CloudSession:
+    product_id: int
+    client_id: str
+    user_id: str
+    token: str
+    locations: list[CloudLocation] = field(default_factory=list)
+
+
+# ---- Saved per-game local folder overrides ----
+
+
+def cloud_folders_path() -> Path:
+    return config_dir() / "cloud_folders.json"
+
+
+def load_cloud_folders() -> dict[str, str]:
+    p = cloud_folders_path()
+    if not p.is_file():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return {str(k): str(v) for k, v in raw.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def set_cloud_folder(game_key: str, folder: Path | str) -> None:
+    folders = load_cloud_folders()
+    folders[game_key] = str(folder)
+    _atomic_write_json(cloud_folders_path(), folders)
+
+
+def get_cloud_folder(game_key: str) -> Path | None:
+    val = load_cloud_folders().get(game_key)
+    return Path(val) if val else None
+
+
+# ---- HTTP helpers ----
+
+
+def _http_bytes(
+    url: str,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    body: bytes | None = None,
+    timeout: float = 25.0,
+) -> tuple[int, dict[str, str], bytes]:
+    req_headers = {"User-Agent": USER_AGENT}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            return resp.status, resp_headers, raw
+    except urllib.error.HTTPError as exc:
+        err_body = b""
+        try:
+            err_body = exc.read()
+        except Exception:
+            pass
+        return exc.code, {}, err_body
+    except urllib.error.URLError as exc:
+        raise CloudSaveError(f"Could not reach GOG Cloud Storage: {exc.reason}") from exc
+
+
+def _decompress_json(raw: bytes) -> Any:
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        pass
+    for wbits in (zlib.MAX_WBITS, zlib.MAX_WBITS | 32, -zlib.MAX_WBITS):
+        try:
+            return json.loads(zlib.decompress(raw, wbits).decode("utf-8"))
+        except Exception:
+            continue
+    raise CloudSaveError("Could not decode GOG build manifest.")
+
+
+def parse_cloud_locations(config_data: dict[str, Any], client_id: str) -> list[CloudLocation]:
+    """Parses GOG remote-config cloudStorage locations."""
+    content = config_data.get("content")
+    if not isinstance(content, dict):
+        return []
+
+    locations: list[CloudLocation] = []
+    for os_key in ("Linux", "Windows"):
+        os_block = content.get(os_key)
+        if not isinstance(os_block, dict):
+            continue
+        cs = os_block.get("cloudStorage")
+        if not isinstance(cs, dict) or not cs.get("enabled"):
+            continue
+        for loc in cs.get("locations") or []:
+            if not isinstance(loc, dict):
+                continue
+            name = str(loc.get("name") or "").strip()
+            tmpl = str(loc.get("location") or "").strip()
+            if name and not any(x.name == name for x in locations):
+                locations.append(CloudLocation(name=name, template=tmpl))
+        if locations:
+            break
+    return locations
+
+
+def _resolve_location_dir(
+    loc: CloudLocation,
+    game_key: str,
+    install_dir: str = "",
+    runner_kind: str = "native",
+) -> Path | None:
+    override = get_cloud_folder(game_key)
+    if override:
+        return override
+    if not install_dir:
+        return None
+    inst = Path(install_dir)
+    if "<?INSTALL?>" in loc.template:
+        rel = loc.template.replace("<?INSTALL?>", "").lstrip("/\\").replace("\\", "/")
+        return inst / rel if rel else inst
+    if runner_kind in ("wine", "proton"):
+        pfx = inst / ("proton-prefix/pfx" if runner_kind == "proton" else "prefix")
+        user_dir = pfx / "drive_c/users/steamuser"
+        if not user_dir.is_dir():
+            user_dir = pfx / "drive_c/users" / os.environ.get("USER", "user")
+        replacements = {
+            "<?APPLICATION_DATA_LOCAL?>": str(user_dir / "AppData/Local"),
+            "<?APPLICATION_DATA_LOCAL_LOW?>": str(user_dir / "AppData/LocalLow"),
+            "<?APPLICATION_DATA_ROAMING?>": str(user_dir / "AppData/Roaming"),
+            "<?DOCUMENTS?>": str(user_dir / "Documents"),
+            "<?SAVED_GAMES?>": str(user_dir / "Saved Games"),
+        }
+        resolved = loc.template
+        for token, target in replacements.items():
+            if token in resolved:
+                resolved = resolved.replace(token, target).replace("\\", "/")
+                return Path(resolved)
+    return None
+
+
+def open_cloud_session(
+    product_id: int,
+    game_key: str,
+    install_dir: str = "",
+    runner_kind: str = "native",
+    tokens: GogTokens | None = None,
+) -> CloudSession:
+    """Authenticates a game-scoped GOG Cloud Saves session and resolves save folders."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok:
+        raise CloudSaveError("Sign in to GOG first to use Cloud Saves.")
+
+    # 1. Fetch newest Galaxy v2 build to get game's clientId & clientSecret
+    builds_url = f"https://content-system.gog.com/products/{product_id}/os/windows/builds?generation=2"
+    code, _, raw = _http_bytes(builds_url)
+    if code != 200:
+        raise CloudNotSupportedError("This game has no GOG Galaxy build with Cloud Saves.")
+    builds = _decompress_json(raw)
+    items = builds.get("items") if isinstance(builds, dict) else None
+    if not items:
+        raise CloudNotSupportedError("This game does not support GOG Cloud Saves.")
+    manifest_url = str(items[0].get("link") or "")
+    if not manifest_url:
+        raise CloudNotSupportedError("Could not locate GOG Galaxy build manifest.")
+
+    mcode, _, mraw = _http_bytes(manifest_url)
+    if mcode != 200:
+        raise CloudSaveError(f"Could not read build manifest (HTTP {mcode}).")
+    manifest = _decompress_json(mraw)
+    client_id = str(manifest.get("clientId") or "")
+    client_secret = str(manifest.get("clientSecret") or "")
+    if not client_id or not client_secret:
+        raise CloudNotSupportedError("This game does not advertise a GOG Galaxy client ID.")
+
+    # 2. Mint game-scoped access token without invalidating the main session
+    params = urllib.parse.urlencode(
+        {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "grant_type": "refresh_token",
+            "refresh_token": tok.refresh_token,
+            "without_new_session": "1",
+        }
+    )
+    tcode, _, traw = _http_bytes(f"https://auth.gog.com/token?{params}")
+    if tcode != 200:
+        raise CloudSaveError(f"GOG rejected game cloud-save token request (HTTP {tcode}).")
+    tdata = _decompress_json(traw)
+    game_token = str(tdata.get("access_token") or "")
+    user_id = str(tdata.get("user_id") or tok.user_id or "")
+    if not game_token or not user_id:
+        raise CloudSaveError("GOG did not return a valid cloud-save token.")
+
+    # 3. Fetch cloudStorage locations from remote-config
+    cfg_url = (
+        f"https://remote-config.gog.com/components/galaxy_client/clients/{client_id}"
+        f"?component_version={COMPONENT_VERSION}"
+    )
+    ccode, _, craw = _http_bytes(cfg_url)
+    if ccode != 200:
+        raise CloudNotSupportedError("GOG Cloud Saves are not configured for this game.")
+    locations = parse_cloud_locations(_decompress_json(craw), client_id)
+    if not locations:
+        raise CloudNotSupportedError("GOG Cloud Saves are not enabled for this game.")
+
+    for loc in locations:
+        loc.local_dir = _resolve_location_dir(loc, game_key, install_dir, runner_kind)
+
+    return CloudSession(
+        product_id=product_id,
+        client_id=client_id,
+        user_id=user_id,
+        token=game_token,
+        locations=locations,
+    )
+
+
+def _parse_iso_time(val: str) -> float:
+    if not val:
+        return 0.0
+    try:
+        clean = val.strip().replace("Z", "+00:00")
+        return datetime.datetime.fromisoformat(clean).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _gzip_and_md5(raw: bytes) -> tuple[bytes, str]:
+    gz = gzip.compress(raw, mtime=0)
+    return gz, hashlib.md5(gz).hexdigest()
+
+
+def _file_md5(path: Path) -> str:
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
+    """Compares local save files against GOG Cloud Storage."""
+    url = f"https://cloudstorage.gog.com/v1/{session.user_id}/{session.client_id}"
+    code, _, raw = _http_bytes(
+        url,
+        headers={"Authorization": f"Bearer {session.token}", "Accept": "application/json"},
+    )
+    if code == 404:
+        cloud_items = []
+    elif code == 200:
+        cloud_items = _decompress_json(raw)
+        if not isinstance(cloud_items, list):
+            cloud_items = []
+    else:
+        raise CloudSaveError(f"Could not list GOG Cloud Storage (HTTP {code}).")
+
+    loc_map = {loc.name: loc for loc in session.locations}
+    by_key: dict[tuple[str, str], CloudFileStatus] = {}
+
+    for item in cloud_items:
+        if not isinstance(item, dict):
+            continue
+        full_name = str(item.get("name") or "").lstrip("/")
+        if "/" not in full_name:
+            continue
+        loc_name, rel = full_name.split("/", 1)
+        if loc_name not in loc_map or not rel or rel.endswith("/"):
+            continue
+        loc = loc_map[loc_name]
+        local_p = (loc.local_dir / rel) if loc.local_dir else None
+        by_key[(loc_name, rel)] = CloudFileStatus(
+            location=loc_name,
+            rel_path=rel,
+            local_path=local_p,
+            cloud_etag=str(item.get("hash") or "").strip('"').lower(),
+            cloud_mtime=_parse_iso_time(str(item.get("last_modified") or "")),
+            action="download",
+        )
+
+    # Scan local directories
+    for loc in session.locations:
+        if not loc.local_dir or not loc.local_dir.is_dir():
+            continue
+        for p in loc.local_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(loc.local_dir).as_posix()
+            st = p.stat()
+            local_md5 = _file_md5(p)
+            key = (loc.name, rel)
+            if key not in by_key:
+                by_key[key] = CloudFileStatus(
+                    location=loc.name,
+                    rel_path=rel,
+                    local_path=p,
+                    local_md5=local_md5,
+                    local_mtime=st.st_mtime,
+                    action="upload",
+                )
+            else:
+                entry = by_key[key]
+                entry.local_path = p
+                entry.local_md5 = local_md5
+                entry.local_mtime = st.st_mtime
+                if entry.cloud_etag and entry.cloud_etag == local_md5:
+                    entry.action = "same"
+                elif abs(entry.local_mtime - entry.cloud_mtime) <= SAME_TIME_TOLERANCE:
+                    entry.action = "same"
+                elif entry.local_mtime > entry.cloud_mtime:
+                    entry.action = "upload"
+                else:
+                    entry.action = "download"
+
+    return sorted(by_key.values(), key=lambda f: (f.location, f.rel_path))
+
+
+def _backup_local_file(game_key: str, rel_path: str, local_path: Path) -> None:
+    if not local_path.is_file():
+        return
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup_root = data_dir() / "cloud_backups" / game_key / stamp
+    dest = backup_root / rel_path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(local_path, dest)
+
+
+def sync_cloud_saves(
+    session: CloudSession,
+    game_key: str,
+    mode: str = "sync",  # "sync" | "download" | "upload"
+    on_progress: Callable[[float, str], None] | None = None,
+) -> tuple[int, int]:
+    """Performs cloud save sync. Returns (uploaded_count, downloaded_count)."""
+    files = list_cloud_diff(session)
+    tasks: list[tuple[str, CloudFileStatus]] = []
+    for f in files:
+        if mode == "download" and f.cloud_etag and f.local_path:
+            if f.action != "same":
+                tasks.append(("download", f))
+        elif mode == "upload" and f.local_path and f.local_path.is_file():
+            if f.action != "same":
+                tasks.append(("upload", f))
+        elif mode == "sync":
+            if f.action == "download" and f.local_path:
+                tasks.append(("download", f))
+            elif f.action == "upload" and f.local_path and f.local_path.is_file():
+                tasks.append(("upload", f))
+
+    uploaded = 0
+    downloaded = 0
+    total = len(tasks)
+    for idx, (op, f) in enumerate(tasks, start=1):
+        if on_progress:
+            on_progress(idx / max(1, total), f"{op.title()}ing {f.rel_path}…")
+        encoded_rel = urllib.parse.quote(f"{f.location}/{f.rel_path}", safe="/")
+        url = f"https://cloudstorage.gog.com/v1/{session.user_id}/{session.client_id}/{encoded_rel}"
+
+        if op == "download" and f.local_path is not None:
+            code, hdrs, raw = _http_bytes(
+                url,
+                headers={"Authorization": f"Bearer {session.token}", "Accept-Encoding": "gzip"},
+            )
+            if code != 200:
+                raise CloudSaveError(f"Failed to download {f.rel_path} (HTTP {code}).")
+            data = raw
+            if hdrs.get("content-encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+                try:
+                    data = gzip.decompress(raw)
+                except OSError:
+                    data = raw
+            _backup_local_file(game_key, f.rel_path, f.local_path)
+            f.local_path.parent.mkdir(parents=True, exist_ok=True)
+            f.local_path.write_bytes(data)
+            if f.cloud_mtime > 0:
+                os.utime(f.local_path, (f.cloud_mtime, f.cloud_mtime))
+            downloaded += 1
+
+        elif op == "upload" and f.local_path is not None and f.local_path.is_file():
+            raw_bytes = f.local_path.read_bytes()
+            gz_bytes, etag = _gzip_and_md5(raw_bytes)
+            mtime_iso = datetime.datetime.fromtimestamp(
+                f.local_mtime or time.time(), tz=datetime.timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            code, _, _ = _http_bytes(
+                url,
+                method="PUT",
+                headers={
+                    "Authorization": f"Bearer {session.token}",
+                    "Content-Type": "application/octet-stream",
+                    "Content-Encoding": "gzip",
+                    "Etag": etag,
+                    "X-Object-Meta-LocalLastModified": mtime_iso,
+                },
+                body=gz_bytes,
+            )
+            if code not in (200, 201, 204):
+                raise CloudSaveError(f"Failed to upload {f.rel_path} (HTTP {code}).")
+            uploaded += 1
+
+    if on_progress:
+        on_progress(1.0, "Cloud saves up to date")
+    return uploaded, downloaded
