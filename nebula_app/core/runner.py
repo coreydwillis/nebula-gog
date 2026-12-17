@@ -309,6 +309,30 @@ def launch_installed_game(
     parsed_args = shlex.split(extra_args.strip()) if extra_args.strip() else []
     overrides = dict(extra_env or {})
 
+    if os.name == "nt":
+        # Native Windows launch (no Wine/Proton needed)
+        target_exe = (install_dir / exe_relpath) if exe_relpath else None
+        if not target_exe or not target_exe.is_file():
+            exes = sorted(
+                p for p in install_dir.glob("*.exe")
+                if not p.name.lower().startswith(("unins", "setup"))
+            )
+            if not exes:
+                raise RuntimeError(f"No executable found in {install_dir}")
+            target_exe = exes[0]
+        env = dict(os.environ, **overrides)
+        return subprocess.Popen([str(target_exe), *parsed_args], cwd=str(target_exe.parent), env=env)
+
+    if platform.system() == "Darwin":
+        # Native macOS .app bundle launch
+        apps = sorted(install_dir.glob("*.app"))
+        if apps:
+            env = dict(os.environ, **overrides)
+            cmd = ["open", "-a", str(apps[0])]
+            if parsed_args:
+                cmd.extend(["--args", *parsed_args])
+            return subprocess.Popen(cmd, cwd=str(install_dir), env=env)
+
     if runner_kind == "native" or not runner_kind:
         start_sh = install_dir / "start.sh"
         if start_sh.is_file():

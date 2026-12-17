@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Nebula</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Nebula</Product>
+    <Authors>Corey Willis</Authors>
+  </PropertyGroup>
+</Project>

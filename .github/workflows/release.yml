@@ -10,29 +10,22 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  linux:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
-
       - name: Install packaging dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak wget file
-
+        run: sudo apt-get update && sudo apt-get install -y flatpak appstream desktop-file-utils wget file
       - name: Build Flatpak bundle
         run: ./packaging/flatpak.sh
-
       - name: Build AppImage
         run: |
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
           APPIMAGE_EXTRACT_AND_RUN=1 PATH="/tmp:$PATH" ./packaging/build-appimage.sh
-
-      - name: Upload release artifacts
+      - name: Upload Linux release artifacts
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
@@ -40,3 +33,37 @@ jobs:
           files: |
             out/*.flatpak
             out/*.AppImage
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shared core tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Build macOS SwiftUI .app and .dmg
+        run: chmod +x platforms/macos/build.sh && ./platforms/macos/build.sh
+      - name: Upload macOS release artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: platforms/macos/out/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run shared core tests
+        run: python -m unittest discover -s tests -v
+      - name: Build Windows WPF release
+        shell: pwsh
+        run: ./platforms/windows/build.ps1
+      - name: Upload Windows release artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: platforms/windows/out/*.zip

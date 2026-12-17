@@ -1,0 +1,29 @@
+[
+  {
+    "id": "psychonauts-launcher",
+    "name": "Psychonauts Launcher",
+    "description": "Configure resolution, fullscreen, VSync, shadows, anti-aliasing, gamma, and scaling before launching Psychonauts.",
+    "github_repo": "coreydwillis/psychonauts-launcher",
+    "flatpak_app_id": "io.github.coreydwillis.PsychonautsLauncher",
+    "asset_suffix": ".flatpak",
+    "match_titles": ["psychonauts"],
+    "exclude_titles": ["psychonauts 2", "psychonauts in the rhombus"],
+    "recommended_by_default": true,
+    "passes_game_dir_flag": true
+  },
+  {
+    "id": "dcote-launcher",
+    "name": "Dark Corners of the Earth Launcher",
+    "description": "Enhanced launcher with widescreen, modern controller support, graphics fixes, multiplayer, and mod packs for Call of Cthulhu: Dark Corners of the Earth.",
+    "github_repo": "coreydwillis/DCotE-Launcher",
+    "flatpak_app_id": "io.github.coreydwillis.DCoTELauncher",
+    "asset_suffix": ".flatpak",
+    "match_titles": [
+      "call of cthulhu dark corners of the earth",
+      "dark corners of the earth",
+      "dcote"
+    ],
+    "recommended_by_default": true,
+    "passes_game_dir_flag": false
+  }
+]

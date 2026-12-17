@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -10,23 +11,53 @@ from typing import Any
 APP_DIR_NAME = "nebula"
 
 
+def current_os() -> str:
+    """Returns 'windows', 'macos', or 'linux'."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
 def config_dir() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    path = base / APP_DIR_NAME
+    os_name = current_os()
+    if os_name == "windows":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        path = base / "Nebula"
+    elif os_name == "macos":
+        path = Path.home() / "Library" / "Application Support" / "Nebula"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        path = base / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def data_dir() -> Path:
-    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    path = base / APP_DIR_NAME
+    os_name = current_os()
+    if os_name == "windows":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        path = base / "Nebula"
+    elif os_name == "macos":
+        path = Path.home() / "Library" / "Application Support" / "Nebula" / "Data"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        path = base / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def cache_dir() -> Path:
-    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    path = base / APP_DIR_NAME
+    os_name = current_os()
+    if os_name == "windows":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        path = base / "Nebula" / "Cache"
+    elif os_name == "macos":
+        path = Path.home() / "Library" / "Caches" / "Nebula"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        path = base / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
