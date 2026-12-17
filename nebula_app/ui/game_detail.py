@@ -396,17 +396,6 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
         )
         card.append(btn_box)
-        if installed:
-            use_cb = Gtk.CheckButton(
-                label=f"Launch {spec.name} when pressing Play",
-                active=get_use_companion_on_play(entry.key, default=True),
-                margin_top=2,
-            )
-            use_cb.connect(
-                "toggled",
-                lambda cb, k=entry.key: self._on_use_companion_toggled(k, cb.get_active()),
-            )
-            card.append(use_cb)
         card.append(prog_bar)
 
         actions_row = Adw.PreferencesRow(activatable=False, child=card)
