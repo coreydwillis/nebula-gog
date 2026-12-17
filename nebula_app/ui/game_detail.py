@@ -1,6 +1,7 @@
-"""Game detail view with Play, Install, Download from GOG, Shortcuts, and Uninstall."""
+"""Game detail view: Store Info, Companions, Tags, Installers, and Bonus Content."""
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 from typing import Callable
@@ -20,14 +21,17 @@ from ..core.companions import (  # noqa: E402
 )
 from ..core.config import default_downloads_dir, load_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
+    RemoteExtra,
     RemoteInstaller,
     download_installer,
     ensure_valid_tokens,
-    fetch_game_installers,
+    fetch_game_downloads,
 )
+from ..core.gog_metadata import StoreMetadata, fetch_store_metadata  # noqa: E402
 from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
+from ..core.tags import add_game_tag, all_known_tags, get_game_tags, remove_game_tag  # noqa: E402
 from .widgets import action_row, button, esc, group, open_folder, open_uri, texture_from_path  # noqa: E402
 
 
@@ -48,9 +52,10 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.on_toast = on_toast
         self.entry: GameEntry | None = None
         self._cancel_dl = threading.Event()
+        self._load_gen = 0
 
         self.clamp = Adw.Clamp(
-            maximum_size=760,
+            maximum_size=780,
             margin_top=24,
             margin_bottom=24,
             margin_start=18,
@@ -62,22 +67,24 @@ class GameDetailView(Gtk.ScrolledWindow):
 
     def show_game(self, entry: GameEntry) -> None:
         self.entry = entry
+        self._load_gen += 1
         self._rebuild()
 
-    def _clear_body(self) -> None:
-        child = self.body.get_first_child()
+    def _clear_box(self, box: Gtk.Box) -> None:
+        child = box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
-            self.body.remove(child)
+            box.remove(child)
             child = nxt
 
     def _rebuild(self) -> None:
-        self._clear_body()
+        self._clear_box(self.body)
         entry = self.entry
         if not entry:
             return
+        gen = self._load_gen
 
-        # Hero header
+        # ---- Hero header ----
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
         cover_pic = Gtk.Picture(
             content_fit=Gtk.ContentFit.COVER,
@@ -109,6 +116,8 @@ class GameDetailView(Gtk.ScrolledWindow):
             badges.append(Gtk.Label(label="Linux Native", css_classes=["gog-pill-badge"]))
         if entry.works_on_windows:
             badges.append(Gtk.Label(label="Windows", css_classes=["gog-pill-badge"]))
+        if entry.category:
+            badges.append(Gtk.Label(label=entry.category, css_classes=["gog-pill-badge"]))
         if entry.version:
             badges.append(Gtk.Label(label=f"v{entry.version}", css_classes=["gog-pill-badge"]))
         info_box.append(badges)
@@ -147,8 +156,8 @@ class GameDetailView(Gtk.ScrolledWindow):
         elif entry.product_id:
             actions.append(
                 button(
-                    "Fetch Installers from GOG",
-                    self._fetch_remote_installers,
+                    "Fetch Installers & Bonus Content",
+                    self._fetch_remote_downloads,
                     icon="folder-download-symbolic",
                     styles=("suggested-action", "pill"),
                 )
@@ -157,12 +166,21 @@ class GameDetailView(Gtk.ScrolledWindow):
         hero.append(info_box)
         self.body.append(hero)
 
-        # Recommended companion / enhancement launcher card
+        # ---- Store Metadata placeholder (auto-loaded in background) ----
+        self.store_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.store_box)
+        if entry.product_id:
+            self._load_store_metadata_async(entry.product_id, gen)
+
+        # ---- Recommended companion / enhancement launcher card ----
         companion = find_companion_for_game(entry.title, entry.product_id)
         if companion:
             self.body.append(self._build_companion_group(companion, entry))
 
-        # Installed management group
+        # ---- User Tags ----
+        self.body.append(self._build_tags_group(entry))
+
+        # ---- Installed management group ----
         if entry.installed:
             shortcut_row = Adw.SwitchRow(
                 title="Application Menu Shortcut",
@@ -180,7 +198,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             ]
             self.body.append(group("Installation", "", *rows))
 
-        # Local installers group
+        # ---- Local installers group ----
         if entry.local_installers:
             inst_rows = []
             for path_str in entry.local_installers:
@@ -194,9 +212,147 @@ class GameDetailView(Gtk.ScrolledWindow):
                 inst_rows.append(action_row(p.name, kind, inst_btn))
             self.body.append(group("Local Installers", "", *inst_rows))
 
-        # Remote GOG installers placeholder container
-        self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # ---- Remote GOG installers & Bonus Content (auto-fetched if signed in) ----
+        self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.body.append(self.remote_box)
+        if entry.product_id:
+            self._auto_load_downloads(entry.product_id, gen)
+
+    # ---- Store metadata ----
+
+    def _load_store_metadata_async(self, product_id: int, gen: int) -> None:
+        def worker() -> None:
+            meta = fetch_store_metadata(product_id)
+            if meta:
+                GLib.idle_add(self._render_store_metadata, meta, gen)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_store_metadata(self, meta: StoreMetadata, gen: int) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.store_box)
+
+        rows: list[Gtk.Widget] = []
+        if meta.summary:
+            summary_lbl = Gtk.Label(
+                label=meta.summary,
+                wrap=True,
+                xalign=0,
+                margin_top=12,
+                margin_bottom=12,
+                margin_start=14,
+                margin_end=14,
+            )
+            summary_row = Adw.PreferencesRow(activatable=False, child=summary_lbl)
+            rows.append(summary_row)
+
+        if meta.release_date:
+            rows.append(action_row("Release Date", meta.release_date))
+        if meta.languages:
+            shown = ", ".join(meta.languages[:8])
+            if len(meta.languages) > 8:
+                shown += f" (+{len(meta.languages) - 8} more)"
+            rows.append(action_row("Languages", shown))
+        if meta.store_url:
+            store_btn = button(
+                "View on GOG",
+                lambda u=meta.store_url: open_uri(self.window, u),
+                icon="external-link-symbolic",
+                styles=("flat",),
+            )
+            rows.append(action_row("Store Page", "Open product page in your browser", store_btn))
+
+        if rows:
+            self.store_box.append(group("About This Game", "", *rows))
+        return False
+
+    # ---- User Tags ----
+
+    def _build_tags_group(self, entry: GameEntry) -> Gtk.Widget:
+        current = get_game_tags(entry.key)
+        entry.tags = list(current)
+
+        chips_flow = Gtk.FlowBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            column_spacing=6,
+            row_spacing=6,
+            max_children_per_line=8,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=12,
+            margin_end=12,
+        )
+        if current:
+            for tag in current:
+                chip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, css_classes=["gog-pill-badge"])
+                chip.append(Gtk.Label(label=tag))
+                rm = Gtk.Button(
+                    icon_name="window-close-symbolic",
+                    css_classes=["flat", "circular"],
+                    tooltip_text=f"Remove tag '{tag}'",
+                )
+                rm.connect("clicked", lambda *_, t=tag: self._remove_tag(t))
+                chip.append(rm)
+                chips_flow.append(chip)
+        else:
+            chips_flow.append(
+                Gtk.Label(label="No tags yet — add tags below to organize and filter your library.", css_classes=["dim-label", "caption"], xalign=0)
+            )
+
+        tags_row = Adw.PreferencesRow(activatable=False, child=chips_flow)
+
+        tag_entry = Adw.EntryRow(title="Add tag (e.g. Favorites, Backlog, Cozy)")
+        add_btn = button("Add", lambda: self._add_tag(tag_entry), styles=("suggested-action",))
+        add_btn.set_valign(Gtk.Align.CENTER)
+        tag_entry.add_suffix(add_btn)
+        tag_entry.connect("entry-activated", lambda *_: self._add_tag(tag_entry))
+
+        rows: list[Gtk.Widget] = [tags_row, tag_entry]
+
+        # Quick-pick existing tags from other games
+        existing_lower = {t.lower() for t in current}
+        suggestions = [t for t in all_known_tags() if t.lower() not in existing_lower][:10]
+        if suggestions:
+            sug_flow = Gtk.FlowBox(
+                selection_mode=Gtk.SelectionMode.NONE,
+                column_spacing=6,
+                row_spacing=6,
+                max_children_per_line=8,
+                margin_top=8,
+                margin_bottom=8,
+                margin_start=12,
+                margin_end=12,
+            )
+            for tag in suggestions:
+                sbtn = button(f"+ {tag}", lambda t=tag: self._add_tag_text(t), styles=("pill", "flat"))
+                sug_flow.append(sbtn)
+            rows.append(Adw.PreferencesRow(activatable=False, child=sug_flow))
+
+        return group("Tags", "Use tags to filter your library and build saved custom views.", *rows)
+
+    def _add_tag(self, entry_row: Adw.EntryRow) -> None:
+        text = entry_row.get_text().strip()
+        if not text:
+            return
+        entry_row.set_text("")
+        self._add_tag_text(text)
+
+    def _add_tag_text(self, text: str) -> None:
+        if not self.entry:
+            return
+        self.entry.tags = add_game_tag(self.entry.key, text)
+        self._rebuild()
+        self.on_changed()
+
+    def _remove_tag(self, tag: str) -> None:
+        if not self.entry:
+            return
+        self.entry.tags = remove_game_tag(self.entry.key, tag)
+        self._rebuild()
+        self.on_changed()
+
+    # ---- Companions ----
 
     def _build_companion_group(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
         installed = is_companion_installed(spec)
@@ -279,6 +435,8 @@ class GameDetailView(Gtk.ScrolledWindow):
             self._rebuild()
         return False
 
+    # ---- Playback & Uninstall ----
+
     def _apply_cover(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
         tex = texture_from_path(path)
         if tex:
@@ -334,52 +492,84 @@ class GameDetailView(Gtk.ScrolledWindow):
         dialog.connect("response", on_resp)
         dialog.present(self.window)
 
-    def _fetch_remote_installers(self) -> None:
+    # ---- Remote Installers & Bonus Content (Extras) ----
+
+    def _auto_load_downloads(self, pid: int, gen: int) -> None:
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    return
+                installers, extras = fetch_game_downloads(tokens, pid)
+                GLib.idle_add(self._show_remote_downloads, installers, extras, gen)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _fetch_remote_downloads(self) -> None:
         if not self.entry or not self.entry.product_id:
             return
         pid = self.entry.product_id
-        self.on_toast("Fetching available GOG installers…")
+        gen = self._load_gen
+        self.on_toast("Fetching installers & bonus content from GOG…")
 
         def worker() -> None:
             try:
                 tokens = ensure_valid_tokens()
                 if not tokens:
-                    GLib.idle_add(self.on_toast, "Sign in to GOG first to download installers.")
+                    GLib.idle_add(self.on_toast, "Sign in to GOG first to download files.")
                     return
-                installers = fetch_game_installers(tokens, pid)
-                GLib.idle_add(self._show_remote_installers, installers)
+                installers, extras = fetch_game_downloads(tokens, pid)
+                GLib.idle_add(self._show_remote_downloads, installers, extras, gen)
             except Exception as exc:
-                GLib.idle_add(self.on_toast, f"Could not fetch installers: {exc}")
+                GLib.idle_add(self.on_toast, f"Could not fetch downloads: {exc}")
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _show_remote_installers(self, installers: list[RemoteInstaller]) -> bool:
-        child = self.remote_box.get_first_child()
-        while child is not None:
-            nxt = child.get_next_sibling()
-            self.remote_box.remove(child)
-            child = nxt
-
-        if not installers:
-            self.on_toast("No offline installers listed for this game.")
+    def _show_remote_downloads(
+        self,
+        installers: list[RemoteInstaller],
+        extras: list[RemoteExtra],
+        gen: int,
+    ) -> bool:
+        if gen != self._load_gen:
             return False
+        self._clear_box(self.remote_box)
 
-        # Prefer Linux installers first
-        ordered = sorted(installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name))
-        rows = []
-        for inst in ordered:
-            subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
-            if inst.version:
-                subtitle = f"v{inst.version} • {subtitle}"
-            dl_btn = button(
-                "Download & Install",
-                lambda item=inst: self._download_and_install(item),
-                icon="folder-download-symbolic",
-                styles=("suggested-action",),
+        if installers:
+            ordered = sorted(installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name))
+            rows = []
+            for inst in ordered:
+                subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
+                if inst.version:
+                    subtitle = f"v{inst.version} • {subtitle}"
+                dl_btn = button(
+                    "Download & Install",
+                    lambda item=inst: self._download_and_install(item),
+                    icon="folder-download-symbolic",
+                    styles=("suggested-action",),
+                )
+                rows.append(action_row(inst.name or "Offline Installer", subtitle, dl_btn))
+            self.remote_box.append(group("Download from GOG", "", *rows))
+
+        if extras:
+            extra_rows = []
+            for ex in extras:
+                sub = " • ".join(p for p in (ex.extra_type, ex.size_text) if p)
+                dl_btn = button(
+                    "Download",
+                    lambda item=ex: self._download_extra(item),
+                    icon="folder-download-symbolic",
+                )
+                extra_rows.append(action_row(ex.name, sub, dl_btn))
+            self.remote_box.append(
+                group(
+                    "Bonus Content & Extras",
+                    "Wallpapers, soundtracks, manuals, artworks, and other owned extras.",
+                    *extra_rows,
+                )
             )
-            rows.append(action_row(inst.name or "Offline Installer", subtitle, dl_btn))
-
-        self.remote_box.append(group("Download from GOG", "", *rows))
         return False
 
     def _download_and_install(self, inst: RemoteInstaller) -> None:
@@ -417,6 +607,40 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _download_extra(self, extra: RemoteExtra) -> None:
+        if not self.entry:
+            return
+        safe_title = re.sub(r'[<>:"/\\|?*]+', "", self.entry.title).strip(" .") or "Game"
+        dest_dir = default_downloads_dir() / "GOG Extras" / safe_title
+        self._cancel_dl.clear()
+        self.on_toast(f"Downloading {extra.name}…")
+
+        prog_bar = Gtk.ProgressBar(show_text=True, text=f"Downloading {extra.name}…")
+        self.remote_box.prepend(prog_bar)
+
+        def on_prog(done: int, total: int, fname: str) -> None:
+            frac = (done / total) if total > 0 else 0.0
+            label = f"Downloading {fname}… ({done / 1048576:.1f} / {total / 1048576:.1f} MiB)" if total > 0 else f"Downloading {fname}…"
+            GLib.idle_add(self._set_dl_prog, prog_bar, frac, label)
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    raise RuntimeError("Not signed in to GOG.")
+                downloaded = download_installer(
+                    tokens,
+                    extra.downlink,
+                    dest_dir,
+                    on_progress=on_prog,
+                    cancel_event=self._cancel_dl,
+                )
+                GLib.idle_add(self._on_extra_done, prog_bar, downloaded)
+            except Exception as exc:
+                GLib.idle_add(self._on_dl_err, prog_bar, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _set_dl_prog(self, bar: Gtk.ProgressBar, frac: float, text: str) -> bool:
         bar.set_fraction(max(0.0, min(1.0, frac)))
         bar.set_text(text)
@@ -426,6 +650,12 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.remote_box.remove(bar)
         self.on_toast(f"Downloaded {path.name}")
         self.on_install_file(path, pid)
+        return False
+
+    def _on_extra_done(self, bar: Gtk.ProgressBar, path: Path) -> bool:
+        self.remote_box.remove(bar)
+        self.on_toast(f"Saved bonus content to {path.parent}")
+        open_folder(self.window, path.parent)
         return False
 
     def _on_dl_err(self, bar: Gtk.ProgressBar, msg: str) -> bool:

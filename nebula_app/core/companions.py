@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .config import config_dir
+from .config import config_dir, default_downloads_dir
 from .runner import wrap_host_command
 
 USER_AGENT = "Nebula/0.1 (Linux)"
@@ -191,7 +191,11 @@ def download_and_install_companion(
     if on_log:
         on_log(f"Downloading {spec.name} ({tag}): {filename}")
 
-    with tempfile.TemporaryDirectory(prefix="nebula-companion-") as tmp:
+    # Download into a host-visible directory (~/Downloads) so `flatpak-spawn --host`
+    # can see the bundle when Nebula itself is running inside a Flatpak sandbox.
+    stage_parent = default_downloads_dir()
+    stage_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".nebula-companion-", dir=str(stage_parent)) as tmp:
         bundle_path = Path(tmp) / filename
         req = urllib.request.Request(dl_url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -215,7 +219,7 @@ def download_and_install_companion(
             on_log(f"Installing Flatpak bundle {filename}…")
 
         cmd = wrap_host_command(
-            ["flatpak", "install", "--user", "-y", "--noninteractive", "--reinstall", str(bundle_path)]
+            ["flatpak", "install", "--user", "-y", "--noninteractive", "--or-update", str(bundle_path)]
         )
         proc = subprocess.run(
             cmd,
@@ -228,9 +232,9 @@ def download_and_install_companion(
             for line in proc.stdout.splitlines():
                 on_log(line)
         if proc.returncode != 0:
-            raise RuntimeError(
-                f"Failed to install {spec.name} (flatpak exited {proc.returncode})."
-            )
+            detail = (proc.stdout or "").strip().splitlines()
+            reason = detail[-1] if detail else f"flatpak exited {proc.returncode}"
+            raise RuntimeError(f"Failed to install {spec.name}: {reason}")
 
     if on_progress:
         on_progress(1.0, f"{spec.name} installed")

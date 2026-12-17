@@ -15,6 +15,14 @@ from ..core.config import default_downloads_dir, load_config, save_config  # noq
 from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
 from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
+from ..core.tags import (  # noqa: E402
+    SavedView,
+    add_saved_view,
+    all_known_tags,
+    delete_saved_view,
+    load_saved_views,
+    make_view_id,
+)
 from .game_detail import GameDetailView  # noqa: E402
 from .install_wizard import InstallWizard  # noqa: E402
 from .login_dialog import LoginDialog  # noqa: E402
@@ -62,6 +70,10 @@ class _GameRow(GObject.Object):
         return self.entry.version or "—"
 
     @property
+    def tags_text(self) -> str:
+        return ", ".join(self.entry.tags) if self.entry.tags else "—"
+
+    @property
     def location_text(self) -> str:
         if self.entry.installed and self.entry.install_dir:
             return self.entry.install_dir
@@ -81,6 +93,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.remote_games: list[RemoteGame] = []
         self.all_games: list[GameEntry] = []
         self.active_filter = "all"
+        self.selected_tags: set[str] = set()
+        self.active_saved_view_name = ""
         self.search_text = ""
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
@@ -272,12 +286,32 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.nav_list.append(row)
         self.nav_list.connect("row-selected", self._on_nav_selected)
 
+        # Saved custom views section in sidebar
+        side_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        side_box.append(self.nav_list)
+
+        self.saved_views_heading = Gtk.Label(
+            label="Saved Views",
+            xalign=0,
+            css_classes=["caption-heading", "dim-label"],
+            margin_start=16,
+            margin_top=8,
+            visible=False,
+        )
+        side_box.append(self.saved_views_heading)
+
+        self.saved_views_list = Gtk.ListBox(
+            css_classes=["navigation-sidebar"],
+            selection_mode=Gtk.SelectionMode.NONE,
+        )
+        side_box.append(self.saved_views_list)
+
         side_toolbar = Adw.ToolbarView()
         side_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=APP_NAME))
         side_header.pack_end(self._build_menu_button())
         side_toolbar.add_top_bar(side_header)
         side_toolbar.set_content(
-            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.nav_list)
+            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=side_box)
         )
 
         # Quick Install button pinned cleanly at the bottom of the sidebar
@@ -333,10 +367,12 @@ class LauncherWindow(Adw.ApplicationWindow):
         content_header.pack_start(view_box)
 
         # Display & sort options popover
+        self.view_opts_popover = self._build_view_options_popover()
+        self.view_opts_popover.connect("show", lambda *_: self._refresh_tag_filter_box())
         view_opts_btn = Gtk.MenuButton(
             icon_name="view-more-symbolic",
-            tooltip_text="Display & Sort Options",
-            popover=self._build_view_options_popover(),
+            tooltip_text="Display, Tags & Saved Views",
+            popover=self.view_opts_popover,
         )
         content_header.pack_end(view_opts_btn)
 
@@ -513,8 +549,167 @@ class LauncherWindow(Adw.ApplicationWindow):
         badge_row.append(badge_sw)
         box.append(badge_row)
 
+        box.append(Gtk.Separator())
+
+        # Tag filter section
+        tag_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        tag_hdr.append(Gtk.Label(label="Filter by Tags", xalign=0, hexpand=True, css_classes=["caption-heading", "dim-label"]))
+        clear_tags_btn = button("Clear", self._clear_tag_filters, styles=("flat",))
+        tag_hdr.append(clear_tags_btn)
+        box.append(tag_hdr)
+
+        self.tag_filter_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        tag_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            max_content_height=150,
+            propagate_natural_height=True,
+            child=self.tag_filter_box,
+        )
+        box.append(tag_scroll)
+
+        save_view_btn = button(
+            "Save Current View…",
+            lambda: (pop.popdown(), self._prompt_save_view()),
+            icon="bookmark-new-symbolic",
+            styles=("suggested-action",),
+        )
+        box.append(save_view_btn)
+
         pop.set_child(box)
         return pop
+
+    def _refresh_tag_filter_box(self) -> None:
+        self._clear_container(self.tag_filter_box)
+        tags = all_known_tags()
+        if not tags:
+            self.tag_filter_box.append(
+                Gtk.Label(
+                    label="Add tags on any game page to filter here.",
+                    xalign=0,
+                    wrap=True,
+                    css_classes=["dim-label", "caption"],
+                )
+            )
+            return
+        for tag in tags:
+            cb = Gtk.CheckButton(label=tag, active=(tag in self.selected_tags))
+            cb.connect("toggled", self._on_tag_filter_toggled, tag)
+            self.tag_filter_box.append(cb)
+
+    def _on_tag_filter_toggled(self, cb: Gtk.CheckButton, tag: str) -> None:
+        if cb.get_active():
+            self.selected_tags.add(tag)
+        else:
+            self.selected_tags.discard(tag)
+        self.active_saved_view_name = ""
+        self._update_content_title()
+        self._render_library()
+
+    def _clear_tag_filters(self) -> None:
+        self.selected_tags.clear()
+        self.active_saved_view_name = ""
+        self._refresh_tag_filter_box()
+        self._update_content_title()
+        self._render_library()
+
+    def _prompt_save_view(self) -> None:
+        dialog = Adw.AlertDialog(
+            heading="Save Current View",
+            body="Saves your active filter, selected tags, search, layout, and sort order to the sidebar.",
+        )
+        entry = Gtk.Entry(placeholder_text="e.g. Favorites, Cozy Deck Games, Backlog")
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("save", "Save View")
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("save")
+
+        def on_resp(_dlg, resp: str) -> None:
+            if resp != "save":
+                return
+            name = entry.get_text().strip()
+            if not name:
+                return
+            existing = load_saved_views()
+            sv = SavedView(
+                id=make_view_id(name, existing),
+                name=name,
+                base_filter=self.active_filter,
+                tags=sorted(self.selected_tags),
+                search_text=self.search_text,
+                view_mode=self.cfg.get("view_mode", "grid"),
+                sort_by=self.cfg.get("sort_by", "installed"),
+            )
+            add_saved_view(sv)
+            self.active_saved_view_name = sv.name
+            self._rebuild_saved_views_sidebar()
+            self._update_content_title()
+            self.show_toast(f"Saved view “{sv.name}”")
+
+        dialog.connect("response", on_resp)
+        dialog.present(self)
+
+    def _rebuild_saved_views_sidebar(self) -> None:
+        self._clear_container(self.saved_views_list)
+        views = load_saved_views()
+        self.saved_views_heading.set_visible(bool(views))
+        for sv in views:
+            row_box = Gtk.Box(spacing=8, margin_top=4, margin_bottom=4, margin_start=6, margin_end=4)
+            apply_btn = Gtk.Button(css_classes=["flat"], hexpand=True)
+            lbl_box = Gtk.Box(spacing=10)
+            lbl_box.append(Gtk.Image.new_from_icon_name("starred-symbolic"))
+            lbl_box.append(Gtk.Label(label=sv.name, xalign=0, ellipsize=3, hexpand=True))
+            apply_btn.set_child(lbl_box)
+            apply_btn.connect("clicked", lambda *_, view=sv: self._apply_saved_view(view))
+            row_box.append(apply_btn)
+
+            rm_btn = Gtk.Button(
+                icon_name="window-close-symbolic",
+                css_classes=["flat", "circular"],
+                tooltip_text=f"Delete saved view “{sv.name}”",
+                valign=Gtk.Align.CENTER,
+            )
+            rm_btn.connect("clicked", lambda *_, vid=sv.id, vname=sv.name: self._delete_saved_view(vid, vname))
+            row_box.append(rm_btn)
+
+            self.saved_views_list.append(Gtk.ListBoxRow(child=row_box, activatable=False))
+
+    def _apply_saved_view(self, sv: SavedView) -> None:
+        self.active_filter = sv.base_filter
+        self.selected_tags = set(sv.tags)
+        self.search_text = sv.search_text
+        self.search_entry.set_text(sv.search_text)
+        self.active_saved_view_name = sv.name
+        self.cfg["view_mode"] = sv.view_mode
+        self.cfg["sort_by"] = sv.sort_by
+        save_config(self.cfg)
+        if sv.view_mode in self.view_buttons:
+            self.view_buttons[sv.view_mode].set_active(True)
+        if self.nav_view.get_visible_page() == self.detail_nav_page:
+            self.nav_view.pop()
+        self.split_view.set_show_content(True)
+        self._update_content_title()
+        self._render_library()
+
+    def _delete_saved_view(self, view_id: str, view_name: str) -> None:
+        delete_saved_view(view_id)
+        if self.active_saved_view_name == view_name:
+            self.active_saved_view_name = ""
+            self._update_content_title()
+        self._rebuild_saved_views_sidebar()
+        self.show_toast(f"Removed view “{view_name}”")
+
+    def _update_content_title(self) -> None:
+        if self.active_saved_view_name:
+            self.content_title.set_title(self.active_saved_view_name)
+            return
+        title_map = {k: lbl for k, lbl, _ in FILTERS}
+        base = title_map.get(self.active_filter, "Library")
+        if self.selected_tags:
+            tags_str = ", ".join(sorted(self.selected_tags))
+            self.content_title.set_title(f"{base} • {tags_str}")
+        else:
+            self.content_title.set_title(base)
 
     def _set_display_opt(self, key: str, value) -> None:
         if self.cfg.get(key) == value:
@@ -531,8 +726,9 @@ class LauncherWindow(Adw.ApplicationWindow):
         if not row:
             return
         self.active_filter = getattr(row, "_filter_key", "all")
-        title_map = {k: lbl for k, lbl, _ in FILTERS}
-        self.content_title.set_title(title_map.get(self.active_filter, "Library"))
+        self.selected_tags.clear()
+        self.active_saved_view_name = ""
+        self._update_content_title()
         if self.nav_view.get_visible_page() == self.detail_nav_page:
             self.nav_view.pop()
         self.split_view.set_show_content(True)
@@ -547,6 +743,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         if load_tokens() is None:
             self.remote_games = []
         self._refresh_menu()
+        self._rebuild_saved_views_sidebar()
         self.all_games = build_library(
             library_dir=self.cfg.get("library_dir", ""),
             remote_games=self.remote_games,
@@ -562,8 +759,14 @@ class LauncherWindow(Adw.ApplicationWindow):
                 continue
             if self.active_filter == "windows" and not g.works_on_windows:
                 continue
-            if self.search_text and self.search_text not in g.title.lower():
-                continue
+            if self.selected_tags:
+                game_tags_low = {t.lower() for t in g.tags}
+                if not any(sel.lower() in game_tags_low for sel in self.selected_tags):
+                    continue
+            if self.search_text:
+                haystack = " ".join([g.title, g.category, *g.tags]).lower()
+                if self.search_text not in haystack:
+                    continue
             out.append(g)
 
         sort_by = self.cfg.get("sort_by", "installed")
@@ -793,11 +996,12 @@ class LauncherWindow(Adw.ApplicationWindow):
             return col
 
         title_col = _add_text_col("Title", lambda r: r.entry.title, expand=True, bold=True)
-        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=140)
-        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=130)
-        _add_text_col("Status", lambda r: r.status_text, fixed_width=125)
-        _add_text_col("Version", lambda r: r.version_text, fixed_width=110, dim=True)
-        _add_text_col("Location", lambda r: r.location_text, fixed_width=220, dim=True)
+        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=130)
+        _add_text_col("Tags", lambda r: r.tags_text, fixed_width=150)
+        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=120)
+        _add_text_col("Status", lambda r: r.status_text, fixed_width=120)
+        _add_text_col("Version", lambda r: r.version_text, fixed_width=100, dim=True)
+        _add_text_col("Location", lambda r: r.location_text, fixed_width=200, dim=True)
 
         cv.sort_by_column(title_col, Gtk.SortType.ASCENDING)
         return cv

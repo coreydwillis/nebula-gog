@@ -16,6 +16,7 @@ from .config import (
 )
 from .gog_auth import RemoteGame
 from .shortcut import remove_shortcut
+from .tags import load_all_tags
 
 
 @dataclass
@@ -34,6 +35,7 @@ class GameEntry:
     icon_path: str = ""
     cover_url: str = ""
     local_installers: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
     @property
     def has_local_linux(self) -> bool:
@@ -146,6 +148,10 @@ def build_library(
                 entry.works_on_linux = True
             elif inst.suffix.lower() == ".exe":
                 entry.works_on_windows = True
+
+    tags_map = load_all_tags()
+    for key, entry in by_key.items():
+        entry.tags = list(tags_map.get(key, []))
 
     return sorted(by_key.values(), key=lambda g: (not g.installed, g.title.lower()))
 

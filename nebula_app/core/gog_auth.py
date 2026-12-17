@@ -300,13 +300,24 @@ class RemoteInstaller:
     downlink: str
 
 
-def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInstaller]:
-    """Returns offline installers available for a GOG product."""
+@dataclass
+class RemoteExtra:
+    name: str
+    extra_type: str
+    size_text: str
+    downlink: str
+
+
+def fetch_game_downloads(
+    tokens: GogTokens, product_id: int
+) -> tuple[list[RemoteInstaller], list[RemoteExtra]]:
+    """Returns (offline_installers, bonus_extras) available for a GOG product."""
     if tokens.is_expired:
         tokens = refresh_tokens(tokens)
     url = f"https://embed.gog.com/account/gameDetails/{product_id}.json"
     data = _http_json(url, headers=_auth_headers(tokens))
-    results: list[RemoteInstaller] = []
+
+    installers: list[RemoteInstaller] = []
     for entry in data.get("downloads") or []:
         if not isinstance(entry, list) or len(entry) < 2:
             continue
@@ -323,7 +334,7 @@ def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInst
                     continue
                 if manual_url.startswith("/"):
                     manual_url = "https://www.gog.com" + manual_url
-                results.append(
+                installers.append(
                     RemoteInstaller(
                         os_name=os_key,
                         name=str(item.get("name") or ""),
@@ -333,7 +344,31 @@ def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInst
                         downlink=manual_url,
                     )
                 )
-    return results
+
+    extras: list[RemoteExtra] = []
+    for item in data.get("extras") or []:
+        if not isinstance(item, dict):
+            continue
+        manual_url = str(item.get("manualUrl") or "")
+        if not manual_url:
+            continue
+        if manual_url.startswith("/"):
+            manual_url = "https://www.gog.com" + manual_url
+        extras.append(
+            RemoteExtra(
+                name=str(item.get("name") or "Bonus Content"),
+                extra_type=str(item.get("type") or "extra").replace("_", " ").title(),
+                size_text=str(item.get("info") or item.get("size") or ""),
+                downlink=manual_url,
+            )
+        )
+    return installers, extras
+
+
+def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInstaller]:
+    """Returns offline installers available for a GOG product."""
+    installers, _ = fetch_game_downloads(tokens, product_id)
+    return installers
 
 
 def download_installer(
