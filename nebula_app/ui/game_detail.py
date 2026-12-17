@@ -358,59 +358,90 @@ class GameDetailView(Gtk.ScrolledWindow):
 
     def _build_companion_group(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
         installed = is_companion_installed(spec)
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
-        prog_bar = Gtk.ProgressBar(show_text=True, visible=False, margin_top=6)
+        ver = get_installed_companion_version(spec) if installed else ""
+
+        card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=10,
+            margin_top=14,
+            margin_bottom=14,
+            margin_start=16,
+            margin_end=16,
+        )
+
+        # Header line: Title + optional Update badge + subtle GitHub icon button
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr.append(Gtk.Label(label=spec.name, css_classes=["heading"], xalign=0))
+
         update_badge = Gtk.Label(
             label="Update Available",
             css_classes=["gog-pill-badge", "gog-pill-update"],
             visible=False,
             valign=Gtk.Align.CENTER,
         )
-        btn_box.append(update_badge)
+        hdr.append(update_badge)
+        hdr.append(Gtk.Box(hexpand=True))
 
+        repo_btn = Gtk.Button(
+            icon_name="external-link-symbolic",
+            css_classes=["flat", "circular"],
+            tooltip_text=f"View {spec.name} on GitHub",
+            valign=Gtk.Align.CENTER,
+        )
+        repo_btn.connect("clicked", lambda *_, u=spec.repo_url: open_uri(self.window, u))
+        hdr.append(repo_btn)
+        card.append(hdr)
+
+        # Full-width readable description
+        desc_text = spec.description
+        if ver:
+            desc_text = f"Installed ({ver}) • {spec.description}"
+        desc_lbl = Gtk.Label(
+            label=desc_text,
+            xalign=0,
+            wrap=True,
+            css_classes=["dim-label", "caption"],
+        )
+        card.append(desc_lbl)
+
+        # Compact action buttons row (at most one primary suggested-action)
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=2)
+        prog_bar = Gtk.ProgressBar(show_text=True, visible=False, margin_top=4)
+
+        launch_btn: Gtk.Button | None = None
         update_btn: Gtk.Button | None = None
         if installed:
             launch_btn = button(
-                f"Open {spec.name}",
+                "Open",
                 lambda s=spec, e=entry: self._launch_companion(s, e),
                 icon="media-playback-start-symbolic",
                 styles=("suggested-action",),
             )
             btn_box.append(launch_btn)
             update_btn = button(
-                "Update",
+                "Check / Reinstall",
                 lambda s=spec, bar=prog_bar: self._install_companion(s, bar),
                 styles=("flat",),
             )
             btn_box.append(update_btn)
         else:
             inst_btn = button(
-                "Install (Recommended)",
+                "Install",
                 lambda s=spec, bar=prog_bar: self._install_companion(s, bar),
                 icon="folder-download-symbolic",
                 styles=("suggested-action",),
             )
             btn_box.append(inst_btn)
 
-        repo_btn = button(
-            "GitHub",
-            lambda u=spec.repo_url: open_uri(self.window, u),
-            icon="external-link-symbolic",
-            styles=("flat",),
-        )
-        btn_box.append(repo_btn)
+        card.append(btn_box)
+        card.append(prog_bar)
 
-        ver = get_installed_companion_version(spec) if installed else ""
-        subtitle = spec.description
-        if ver:
-            subtitle = f"Installed ({ver}) • {spec.description}"
-        row = action_row(spec.name, subtitle, btn_box)
+        row = Adw.PreferencesRow(activatable=False, child=card)
         grp = group(
             "Recommended Enhancement",
             "Community launcher for a better experience with this game.",
             row,
         )
-        grp.add(prog_bar)
 
         if installed and update_btn is not None:
             gen = self._load_gen
@@ -422,9 +453,10 @@ class GameDetailView(Gtk.ScrolledWindow):
                         GLib.idle_add(
                             self._flag_companion_update,
                             gen,
-                            row,
+                            desc_lbl,
                             spec,
                             update_badge,
+                            launch_btn,
                             update_btn,
                             inst_v,
                             latest_tag,
@@ -439,9 +471,10 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _flag_companion_update(
         self,
         gen: int,
-        row: Adw.ActionRow,
+        desc_lbl: Gtk.Label,
         spec: CompanionSpec,
         badge: Gtk.Label,
+        launch_btn: Gtk.Button | None,
         update_btn: Gtk.Button,
         installed_v: str,
         latest_tag: str,
@@ -450,11 +483,14 @@ class GameDetailView(Gtk.ScrolledWindow):
             return False
         badge.set_label(f"Update {latest_tag}")
         badge.set_visible(True)
-        update_btn.set_label(f"Update to {latest_tag}")
+        if launch_btn is not None:
+            launch_btn.remove_css_class("suggested-action")
+        update_btn.set_label("Update")
+        update_btn.set_tooltip_text(f"Update to {latest_tag}")
         update_btn.remove_css_class("flat")
         update_btn.add_css_class("suggested-action")
         ver_note = f"{installed_v} → {latest_tag}" if installed_v else f"New release {latest_tag}"
-        row.set_subtitle(esc(f"Out of date ({ver_note}) • {spec.description}"))
+        desc_lbl.set_label(f"Out of date ({ver_note}) • {spec.description}")
         return False
 
     def _launch_companion(self, spec: CompanionSpec, entry: GameEntry) -> None:
