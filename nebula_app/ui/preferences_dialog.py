@@ -1,0 +1,174 @@
+"""Preferences dialog: GOG account, folders, Wine/Proton runners, GE-Proton downloader."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Callable
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+from ..core.config import load_config, save_config  # noqa: E402
+from ..core.gog_auth import clear_tokens, load_tokens  # noqa: E402
+from ..core.runner import discover_runners, download_ge_proton  # noqa: E402
+from .widgets import action_row, button, esc, group  # noqa: E402
+
+
+class PreferencesDialog(Adw.PreferencesDialog):
+    def __init__(
+        self,
+        parent: Gtk.Window,
+        on_sign_in: Callable[[], None],
+        on_changed: Callable[[], None],
+    ):
+        super().__init__(title="Preferences")
+        self.parent_window = parent
+        self.on_sign_in = on_sign_in
+        self.on_changed = on_changed
+        self.cfg = load_config()
+
+        page = Adw.PreferencesPage(title="General", icon_name="preferences-system-symbolic")
+        self.add(page)
+
+        # ---- GOG Account ----
+        tokens = load_tokens()
+        if tokens:
+            who = tokens.username or "Connected"
+            acc_btn = button("Sign Out", self._on_sign_out, styles=("destructive-action",))
+            self.account_row = action_row("GOG Account", f"Signed in as {who}", acc_btn)
+        else:
+            acc_btn = button("Sign In…", self._on_sign_in_clicked, styles=("suggested-action",))
+            self.account_row = action_row("GOG Account", "Not signed in", acc_btn)
+        page.add(group("Account", "Connect your GOG account to browse and download games.", self.account_row))
+
+        # ---- Folders ----
+        self.install_row = action_row(
+            "Default Install Folder",
+            self.cfg.get("install_root", ""),
+            button("Choose…", lambda: self._pick_folder("install_root", self.install_row)),
+        )
+        self.library_row = action_row(
+            "Offline Installers Folder",
+            self.cfg.get("library_dir") or "Not set (optional)",
+            button("Choose…", lambda: self._pick_folder("library_dir", self.library_row)),
+        )
+        shortcut_row = Adw.SwitchRow(
+            title="Create Application Shortcuts",
+            subtitle="Automatically create desktop menu entries when installing games.",
+            active=bool(self.cfg.get("create_desktop_shortcut", True)),
+        )
+        shortcut_row.connect("notify::active", self._on_shortcut_default_changed)
+        page.add(group("Folders & Installs", "", self.install_row, self.library_row, shortcut_row))
+
+        # ---- Runners & GE-Proton ----
+        runners = discover_runners()
+        runner_summary = ", ".join(r.name for r in runners[:4]) if runners else "None found"
+        if len(runners) > 4:
+            runner_summary += f" (+{len(runners) - 4} more)"
+
+        self.ge_btn = button(
+            "Download Latest GE-Proton",
+            self._on_download_ge,
+            icon="folder-download-symbolic",
+            styles=("suggested-action",),
+        )
+        self.runners_row = action_row("Detected Runners", runner_summary, self.ge_btn)
+        self.ge_progress = Gtk.ProgressBar(show_text=True, visible=False, margin_top=6)
+        runners_group = group(
+            "Windows Compatibility (Wine & Proton)",
+            "Used when installing or playing Windows GOG games.",
+            self.runners_row,
+        )
+        runners_group.add(self.ge_progress)
+        page.add(runners_group)
+
+        # ---- Appearance ----
+        theme_row = Adw.ComboRow(
+            title="Theme",
+            model=Gtk.StringList.new(["Follow System", "Light", "Dark"]),
+        )
+        current_theme = self.cfg.get("theme", "system")
+        theme_row.set_selected({"system": 0, "light": 1, "dark": 2}.get(current_theme, 0))
+        theme_row.connect("notify::selected", self._on_theme_changed)
+        page.add(group("Appearance", "", theme_row))
+
+    def _on_sign_in_clicked(self) -> None:
+        self.close()
+        self.on_sign_in()
+
+    def _on_sign_out(self) -> None:
+        clear_tokens()
+        self.account_row.set_subtitle("Signed out")
+        self.on_changed()
+
+    def _pick_folder(self, key: str, row: Adw.ActionRow) -> None:
+        dialog = Gtk.FileDialog(title="Choose Folder")
+        cur = self.cfg.get(key)
+        if cur and Path(cur).is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(cur))
+
+        def on_done(dlg, res) -> None:
+            try:
+                folder = dlg.select_folder_finish(res)
+            except Exception:
+                return
+            if folder and folder.get_path():
+                self.cfg[key] = folder.get_path()
+                save_config(self.cfg)
+                row.set_subtitle(esc(folder.get_path()))
+                self.on_changed()
+
+        dialog.select_folder(self.parent_window, None, on_done)
+
+    def _on_shortcut_default_changed(self, row: Adw.SwitchRow, _param) -> None:
+        self.cfg["create_desktop_shortcut"] = row.get_active()
+        save_config(self.cfg)
+
+    def _on_theme_changed(self, row: Adw.ComboRow, _param) -> None:
+        choice = ("system", "light", "dark")[row.get_selected()]
+        self.cfg["theme"] = choice
+        save_config(self.cfg)
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(
+            {
+                "system": Adw.ColorScheme.DEFAULT,
+                "light": Adw.ColorScheme.FORCE_LIGHT,
+                "dark": Adw.ColorScheme.FORCE_DARK,
+            }[choice]
+        )
+
+    def _on_download_ge(self) -> None:
+        self.ge_btn.set_sensitive(False)
+        self.ge_progress.set_visible(True)
+        self.ge_progress.set_fraction(0.0)
+        self.ge_progress.set_text("Checking GitHub releases…")
+
+        def on_prog(frac: float, msg: str) -> None:
+            GLib.idle_add(self._set_ge_prog, frac, msg)
+
+        def worker() -> None:
+            try:
+                installed = download_ge_proton(on_progress=on_prog)
+                GLib.idle_add(self._on_ge_done, installed.name, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_ge_done, "", str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_ge_prog(self, frac: float, msg: str) -> bool:
+        self.ge_progress.set_fraction(max(0.0, min(1.0, frac)))
+        self.ge_progress.set_text(msg)
+        return False
+
+    def _on_ge_done(self, name: str, err: str) -> bool:
+        self.ge_btn.set_sensitive(True)
+        if err:
+            self.ge_progress.set_text(f"Failed: {err}")
+        else:
+            self.ge_progress.set_text(f"Installed {name}")
+            runners = discover_runners()
+            self.runners_row.set_subtitle(esc(", ".join(r.name for r in runners[:4])))
+        return False

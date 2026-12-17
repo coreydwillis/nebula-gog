@@ -1,0 +1,204 @@
+"""Unified game library combining installed games, local installers, and GOG account."""
+from __future__ import annotations
+
+import re
+import shutil
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .config import (
+    covers_cache_dir,
+    load_installed_games,
+    record_installed_game,
+    remove_installed_game,
+)
+from .gog_auth import RemoteGame
+from .shortcut import remove_shortcut
+
+
+@dataclass
+class GameEntry:
+    key: str
+    title: str
+    product_id: int = 0
+    version: str = ""
+    category: str = ""
+    works_on_linux: bool = False
+    works_on_windows: bool = False
+    installed: bool = False
+    install_dir: str = ""
+    runner_kind: str = "native"
+    runner_path: str = ""
+    icon_path: str = ""
+    cover_url: str = ""
+    local_installers: list[str] = field(default_factory=list)
+
+    @property
+    def has_local_linux(self) -> bool:
+        return any(p.lower().endswith(".sh") for p in self.local_installers)
+
+    @property
+    def has_local_windows(self) -> bool:
+        return any(p.lower().endswith(".exe") for p in self.local_installers)
+
+
+def make_game_key(title: str, product_id: int = 0) -> str:
+    if product_id:
+        return f"gog-{product_id}"
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return f"local-{slug or 'game'}"
+
+
+def _pretty_title(path: Path) -> str:
+    stem = path.stem
+    stem = re.sub(r"^(gog_|setup_)", "", stem, flags=re.IGNORECASE)
+    stem = re.sub(r"_[0-9][0-9._-]+$", "", stem)
+    return stem.replace("_", " ").strip().title() or path.stem
+
+
+def scan_local_installers(folder: Path) -> list[Path]:
+    """Finds GOG .sh and .exe installers in a folder (up to 2 levels deep)."""
+    if not folder or not folder.is_dir():
+        return []
+    found: list[Path] = []
+    for p in folder.iterdir():
+        if p.is_file() and p.suffix.lower() in (".sh", ".exe"):
+            found.append(p)
+        elif p.is_dir() and not p.name.startswith("."):
+            for child in p.iterdir():
+                if child.is_file() and child.suffix.lower() in (".sh", ".exe"):
+                    found.append(child)
+    return sorted(found)
+
+
+def build_library(
+    library_dir: str = "",
+    remote_games: list[RemoteGame] | None = None,
+) -> list[GameEntry]:
+    """Merges installed games, local installers, and signed-in GOG account games."""
+    by_key: dict[str, GameEntry] = {}
+    by_title: dict[str, str] = {}
+
+    def _norm(title: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "", title.lower())
+
+    # 1. Signed-in GOG account games
+    for rg in remote_games or []:
+        key = make_game_key(rg.title, rg.product_id)
+        entry = GameEntry(
+            key=key,
+            title=rg.title,
+            product_id=rg.product_id,
+            category=rg.category,
+            works_on_linux=rg.works_on_linux,
+            works_on_windows=rg.works_on_windows,
+            cover_url=rg.cover_url,
+        )
+        by_key[key] = entry
+        by_title[_norm(rg.title)] = key
+
+    # 2. Installed games from local state
+    for key, rec in load_installed_games().items():
+        install_dir = str(rec.get("install_dir") or "")
+        if not install_dir or not Path(install_dir).is_dir():
+            continue
+        title = str(rec.get("title") or key)
+        pid = int(rec.get("product_id") or 0)
+        target_key = key
+        if key not in by_key and _norm(title) in by_title:
+            target_key = by_title[_norm(title)]
+        entry = by_key.get(target_key)
+        if not entry:
+            entry = GameEntry(key=target_key, title=title, product_id=pid)
+            by_key[target_key] = entry
+            by_title[_norm(title)] = target_key
+        entry.installed = True
+        entry.install_dir = install_dir
+        entry.version = str(rec.get("version") or entry.version)
+        entry.runner_kind = str(rec.get("runner_kind") or "native")
+        entry.runner_path = str(rec.get("runner_path") or "")
+        if entry.runner_kind == "native":
+            entry.works_on_linux = True
+        else:
+            entry.works_on_windows = True
+        icon = Path(install_dir) / "support" / "icon.png"
+        if icon.is_file():
+            entry.icon_path = str(icon)
+
+    # 3. Local offline installers in library_dir
+    if library_dir:
+        for inst in scan_local_installers(Path(library_dir)):
+            title = _pretty_title(inst)
+            norm = _norm(title)
+            target_key = by_title.get(norm)
+            if not target_key:
+                target_key = make_game_key(title)
+                entry = GameEntry(key=target_key, title=title)
+                by_key[target_key] = entry
+                by_title[norm] = target_key
+            else:
+                entry = by_key[target_key]
+            if str(inst) not in entry.local_installers:
+                entry.local_installers.append(str(inst))
+            if inst.suffix.lower() == ".sh":
+                entry.works_on_linux = True
+            elif inst.suffix.lower() == ".exe":
+                entry.works_on_windows = True
+
+    return sorted(by_key.values(), key=lambda g: (not g.installed, g.title.lower()))
+
+
+def save_install_record(
+    title: str,
+    install_dir: Path,
+    version: str = "",
+    product_id: int = 0,
+    runner_kind: str = "native",
+    runner_path: str = "",
+) -> str:
+    key = make_game_key(title, product_id)
+    record_installed_game(
+        key,
+        {
+            "title": title,
+            "product_id": product_id,
+            "version": version,
+            "install_dir": str(install_dir),
+            "runner_kind": runner_kind,
+            "runner_path": runner_path,
+        },
+    )
+    return key
+
+
+def uninstall_game(entry: GameEntry) -> None:
+    if entry.install_dir:
+        target = Path(entry.install_dir).resolve()
+        # Safety guard against deleting home or root
+        if target not in (Path("/"), Path.home().resolve()) and target.is_dir():
+            shutil.rmtree(target)
+    remove_shortcut(entry.key)
+    remove_installed_game(entry.key)
+
+
+def fetch_cached_cover(entry: GameEntry) -> Path | None:
+    """Downloads and caches a game's cover art if available."""
+    if entry.icon_path and Path(entry.icon_path).is_file():
+        return Path(entry.icon_path)
+    if not entry.cover_url:
+        return None
+    dest = covers_cache_dir() / f"{entry.key}.jpg"
+    if dest.is_file():
+        return dest
+    try:
+        req = urllib.request.Request(
+            entry.cover_url,
+            headers={"User-Agent": "Nebula/0.1 (Linux)"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            dest.write_bytes(resp.read())
+        return dest
+    except Exception:
+        return None

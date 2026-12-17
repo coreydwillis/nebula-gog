@@ -1,0 +1,305 @@
+"""Wine and Proton runner discovery, GE-Proton downloader, and Windows game execution.
+
+Runner discovery locations and GE-Proton workflow reference frebergguru/gog-manager
+(GPL-3.0-or-later): https://github.com/frebergguru/gog-manager
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .config import proton_tools_dir
+
+GE_PROTON_RELEASES_URL = (
+    "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases?per_page=20"
+)
+USER_AGENT = "Nebula/0.1 (Linux)"
+
+
+@dataclass
+class RunnerInfo:
+    kind: str  # "native" | "proton" | "wine"
+    name: str
+    bin_path: str  # proton dir containing 'proton', or wine executable path
+
+
+def _proton_sort_key(name: str) -> tuple[int, list[int | str]]:
+    is_ge = 0 if name.startswith("GE-Proton") else 1
+    parts: list[int | str] = []
+    for tok in re.split(r"([0-9]+)", name):
+        if tok.isdigit():
+            parts.append(int(tok))
+        elif tok:
+            parts.append(tok.lower())
+    return (is_ge, parts)
+
+
+def _proton_search_dirs() -> list[Path]:
+    home = Path.home()
+    return [
+        proton_tools_dir(),
+        home / ".local/share/Steam/compatibilitytools.d",
+        home / ".steam/root/compatibilitytools.d",
+        home / ".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d",
+        home / ".config/heroic/tools/proton",
+        home / ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton",
+        home / ".local/share/gog-manager/proton",
+    ]
+
+
+def discover_runners() -> list[RunnerInfo]:
+    """Discovers available Proton builds and system Wine."""
+    protons: list[RunnerInfo] = []
+    seen_paths: set[str] = set()
+
+    for root in _proton_search_dirs():
+        if not root.is_dir():
+            continue
+        for child in root.iterdir():
+            if not child.is_dir():
+                continue
+            proton_bin = child / "proton"
+            if not proton_bin.is_file():
+                continue
+            resolved = str(child.resolve())
+            if resolved in seen_paths:
+                continue
+            seen_paths.add(resolved)
+            protons.append(RunnerInfo(kind="proton", name=child.name, bin_path=str(child)))
+
+    protons.sort(key=lambda r: _proton_sort_key(r.name))
+    # Reverse numeric order for newest-first within GE / non-GE groups
+    ge = sorted(
+        [r for r in protons if r.name.startswith("GE-Proton")],
+        key=lambda r: _proton_sort_key(r.name),
+        reverse=True,
+    )
+    other = sorted(
+        [r for r in protons if not r.name.startswith("GE-Proton")],
+        key=lambda r: _proton_sort_key(r.name),
+        reverse=True,
+    )
+    runners = ge + other
+
+    wine_bin = shutil.which("wine")
+    if wine_bin:
+        runners.append(RunnerInfo(kind="wine", name="System Wine", bin_path=wine_bin))
+
+    return runners
+
+
+def pick_default_runner(preferred: str = "newest-proton") -> RunnerInfo | None:
+    runners = discover_runners()
+    if not runners:
+        return None
+    if preferred and preferred != "newest-proton":
+        for r in runners:
+            if r.bin_path == preferred or r.name == preferred:
+                return r
+    for r in runners:
+        if r.kind == "proton":
+            return r
+    return runners[0]
+
+
+def fetch_latest_ge_proton_release() -> tuple[str, str]:
+    """Returns (tag_name, download_url) for the newest GE-Proton archive."""
+    arch = platform.machine().lower()
+    arch_token = "aarch64" if arch in ("aarch64", "arm64") else "x86_64"
+
+    req = urllib.request.Request(
+        GE_PROTON_RELEASES_URL,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        releases = json.loads(resp.read().decode("utf-8"))
+
+    for rel in releases:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        tag = str(rel.get("tag_name") or "")
+        assets = rel.get("assets") or []
+        best_url = ""
+        fallback_url = ""
+        for asset in assets:
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if not name.endswith(".tar.gz"):
+                continue
+            if arch_token in name:
+                best_url = url
+                break
+            if not fallback_url and "aarch64" not in name and "x86_64" not in name:
+                fallback_url = url
+        chosen = best_url or fallback_url
+        if chosen and tag:
+            return tag, chosen
+
+    raise RuntimeError("Could not find a downloadable GE-Proton release for this CPU.")
+
+
+def download_ge_proton(
+    on_progress: Callable[[float, str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Path:
+    """Downloads and extracts the newest GE-Proton into proton_tools_dir()."""
+    if on_progress:
+        on_progress(0.0, "Checking latest GE-Proton release…")
+    tag, url = fetch_latest_ge_proton_release()
+    tools = proton_tools_dir()
+    dest = tools / tag
+    if (dest / "proton").is_file():
+        if on_progress:
+            on_progress(1.0, f"{tag} is already installed.")
+        return dest
+
+    with tempfile.TemporaryDirectory(prefix=".ge-proton-", dir=str(tools)) as tmp:
+        archive = Path(tmp) / f"{tag}.tar.gz"
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            downloaded = 0
+            with open(archive, "wb") as out:
+                while True:
+                    if cancel_event and cancel_event.is_set():
+                        raise RuntimeError("Download cancelled.")
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    downloaded += len(chunk)
+                    if on_progress and total > 0:
+                        frac = 0.75 * (downloaded / total)
+                        on_progress(
+                            frac,
+                            f"Downloading {tag}… ({downloaded / 1048576:.0f} / {total / 1048576:.0f} MiB)",
+                        )
+
+        if on_progress:
+            on_progress(0.8, f"Extracting {tag}…")
+        with tarfile.open(archive, "r:gz") as tf:
+            tf.extractall(path=tools)
+
+    # Locate extracted folder (some archives have a top-level folder matching tag)
+    if (dest / "proton").is_file():
+        result = dest
+    else:
+        matches = [p for p in tools.iterdir() if p.is_dir() and tag in p.name and (p / "proton").is_file()]
+        result = matches[0] if matches else dest
+
+    if on_progress:
+        on_progress(1.0, f"Installed {result.name}")
+    return result
+
+
+def prefix_dir_for_install(kind: str, install_dir: Path) -> Path:
+    return install_dir / ("proton-prefix" if kind == "proton" else "prefix")
+
+
+def build_runner_env(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    prefix = prefix_dir_for_install(runner.kind, install_dir)
+    prefix.mkdir(parents=True, exist_ok=True)
+    if runner.kind == "proton":
+        env["STEAM_COMPAT_DATA_PATH"] = str(prefix)
+        env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(Path.home() / ".local/share/Steam")
+    else:
+        env["WINEPREFIX"] = str(prefix)
+    return env
+
+
+def run_windows_installer(
+    runner: RunnerInfo,
+    installer_exe: Path,
+    install_dir: Path,
+    on_progress: Callable[[float, str], None] | None = None,
+    on_log: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Runs a Windows GOG Inno Setup installer under Proton or Wine."""
+    install_dir = Path(install_dir)
+    install_dir.mkdir(parents=True, exist_ok=True)
+    env = build_runner_env(runner, install_dir)
+
+    if runner.kind == "proton":
+        cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR=Z:{install_dir}"]
+    else:
+        cmd = [runner.bin_path, str(installer_exe), f"/DIR=Z:{install_dir}"]
+
+    if on_progress:
+        on_progress(-1.0, f"Running Windows installer via {runner.name}…")
+    if on_log:
+        on_log(f"Running: {' '.join(cmd)}")
+
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        if cancel_event and cancel_event.is_set():
+            proc.terminate()
+            raise RuntimeError("Installation cancelled.")
+        if on_log:
+            on_log(line.rstrip())
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(f"Windows installer exited with code {rc}.")
+    if on_progress:
+        on_progress(1.0, "Installation complete")
+
+
+def launch_installed_game(
+    install_dir: Path,
+    runner_kind: str = "native",
+    runner_path: str = "",
+    exe_relpath: str = "",
+) -> subprocess.Popen:
+    """Launches an installed native Linux or Windows game."""
+    install_dir = Path(install_dir)
+    if runner_kind == "native" or not runner_kind:
+        start_sh = install_dir / "start.sh"
+        if start_sh.is_file():
+            start_sh.chmod(start_sh.stat().st_mode | 0o755)
+            return subprocess.Popen([str(start_sh)], cwd=str(install_dir))
+        raise RuntimeError(f"Could not find start.sh in {install_dir}")
+
+    if not exe_relpath:
+        # Find the first plausible .exe inside install_dir
+        exes = sorted(
+            p for p in install_dir.glob("*.exe")
+            if not p.name.lower().startswith(("unins", "setup"))
+        )
+        if not exes:
+            exes = sorted(
+                p for p in install_dir.rglob("*.exe")
+                if "prefix" not in p.parts and "proton-prefix" not in p.parts
+                and not p.name.lower().startswith(("unins", "setup"))
+            )
+        if not exes:
+            raise RuntimeError(f"No executable found in {install_dir}")
+        target_exe = exes[0]
+    else:
+        target_exe = install_dir / exe_relpath
+
+    runner = RunnerInfo(kind=runner_kind, name=runner_kind, bin_path=runner_path)
+    env = build_runner_env(runner, install_dir)
+    if runner_kind == "proton":
+        cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe)]
+    else:
+        cmd = [runner_path or "wine", str(target_exe)]
+    return subprocess.Popen(cmd, cwd=str(target_exe.parent), env=env)

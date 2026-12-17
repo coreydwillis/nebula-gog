@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.coreydwillis.Nebula</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Nebula</name>
+  <summary>Clean GOG companion and installer wizard for Linux</summary>
+  <description>
+    <p>
+      Nebula is a modern GTK4 and libadwaita GOG companion for Linux, including
+      Bazzite and SteamOS.
+    </p>
+    <p>
+      It reads GOG Linux .sh installers directly without requiring chmod +x, GTK2,
+      or terminal EULA prompts, presenting a clean scrollable license agreement,
+      destination picker, byte-accurate progress bar, and native split-file reassembly.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.coreydwillis.Nebula.desktop</launchable>
+  <releases>
+    <release version="0.1.0" date="2026-12-17">
+      <description>
+        <p>Initial release with GOG OAuth2 sign-in, Linux .sh installer wizard, Wine/Proton runner discovery, GE-Proton downloader, and Flatpak/AppImage packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

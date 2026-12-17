@@ -1,0 +1,376 @@
+"""Native GOG OAuth2 authentication and library/download API client.
+
+OAuth2 client parameters, token schema compatibility, and GOG API endpoints
+reference Sude-/lgogdownloader (WTFPL): https://github.com/Sude-/lgogdownloader
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from .config import _atomic_write_json, config_dir
+
+# GOG Galaxy public OAuth2 client (referenced from Sude-/lgogdownloader).
+GALAXY_CLIENT_ID = "46899977096215655"
+GALAXY_CLIENT_SECRET = (
+    "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"
+)
+REDIRECT_URI = "https://embed.gog.com/on_login_success?origin=client"
+SUCCESS_PREFIX = "https://embed.gog.com/on_login_success"
+TOKEN_URL = "https://auth.gog.com/token"
+USER_AGENT = "Nebula/0.1 (Linux)"
+
+
+class GogAuthError(RuntimeError):
+    """Raised when GOG authentication or an API request fails."""
+
+
+@dataclass
+class GogTokens:
+    access_token: str
+    refresh_token: str
+    expires_at: float
+    user_id: str = ""
+    username: str = ""
+
+    @property
+    def is_expired(self) -> bool:
+        return time.time() >= (self.expires_at - 60)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "access_token": self.access_token,
+            "refresh_token": self.refresh_token,
+            "expires_at": self.expires_at,
+            "user_id": self.user_id,
+            "username": self.username,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "GogTokens | None":
+        access = data.get("access_token")
+        refresh = data.get("refresh_token")
+        if not access or not refresh:
+            return None
+        expires_at = float(data.get("expires_at") or 0)
+        if not expires_at and data.get("expires_in"):
+            expires_at = time.time() + float(data["expires_in"])
+        return cls(
+            access_token=str(access),
+            refresh_token=str(refresh),
+            expires_at=expires_at,
+            user_id=str(data.get("user_id") or ""),
+            username=str(data.get("username") or ""),
+        )
+
+
+def build_login_url() -> str:
+    params = urllib.parse.urlencode(
+        {
+            "client_id": GALAXY_CLIENT_ID,
+            "redirect_uri": REDIRECT_URI,
+            "response_type": "code",
+            "layout": "client2",
+        }
+    )
+    return f"https://auth.gog.com/auth?{params}"
+
+
+def extract_auth_code(url_or_code: str) -> str | None:
+    """Extracts the OAuth authorization code from a redirect URL or raw code."""
+    text = (url_or_code or "").strip()
+    if not text:
+        return None
+    if "://" in text or "?" in text:
+        parsed = urllib.parse.urlparse(text)
+        query = urllib.parse.parse_qs(parsed.query)
+        codes = query.get("code")
+        if codes and codes[0].strip():
+            return codes[0].strip()
+        return None
+    # Bare code fallback (no whitespace, reasonable length)
+    if any(ch.isspace() for ch in text) or len(text) < 8:
+        return None
+    return text
+
+
+def tokens_path() -> Path:
+    return config_dir() / "tokens.json"
+
+
+def lgogdownloader_tokens_path() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "lgogdownloader" / "galaxy_tokens.json"
+
+
+def load_tokens() -> GogTokens | None:
+    """Loads saved tokens, falling back to an existing lgogdownloader session."""
+    for path in (tokens_path(), lgogdownloader_tokens_path()):
+        if not path.is_file():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(raw, dict):
+            # lgogdownloader stores tokens either top-level or under client_id
+            if GALAXY_CLIENT_ID in raw and isinstance(raw[GALAXY_CLIENT_ID], dict):
+                raw = raw[GALAXY_CLIENT_ID]
+            tokens = GogTokens.from_dict(raw)
+            if tokens:
+                return tokens
+    return None
+
+
+def save_tokens(tokens: GogTokens) -> None:
+    _atomic_write_json(tokens_path(), tokens.to_dict(), mode=0o600)
+
+
+def clear_tokens() -> None:
+    path = tokens_path()
+    if path.exists():
+        path.unlink()
+
+
+def _http_json(
+    url: str,
+    headers: dict[str, str] | None = None,
+    timeout: float = 20.0,
+) -> Any:
+    req_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, headers=req_headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            pass
+        raise GogAuthError(f"GOG returned HTTP {exc.code}: {body or exc.reason}") from exc
+    except urllib.error.URLError as exc:
+        raise GogAuthError(f"Could not reach GOG: {exc.reason}") from exc
+    except ValueError as exc:
+        raise GogAuthError(f"Invalid response from GOG: {exc}") from exc
+
+
+def exchange_code(code: str) -> GogTokens:
+    """Exchanges an OAuth2 authorization code for access and refresh tokens."""
+    params = urllib.parse.urlencode(
+        {
+            "client_id": GALAXY_CLIENT_ID,
+            "client_secret": GALAXY_CLIENT_SECRET,
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT_URI,
+        }
+    )
+    data = _http_json(f"{TOKEN_URL}?{params}")
+    tokens = GogTokens.from_dict(data)
+    if not tokens:
+        raise GogAuthError("GOG did not return an access token.")
+    try:
+        info = fetch_user_info(tokens)
+        tokens.username = info.get("username") or tokens.username
+        tokens.user_id = str(info.get("userId") or tokens.user_id)
+    except GogAuthError:
+        pass
+    save_tokens(tokens)
+    return tokens
+
+
+def refresh_tokens(tokens: GogTokens) -> GogTokens:
+    """Refreshes an expired access token using the saved refresh token."""
+    params = urllib.parse.urlencode(
+        {
+            "client_id": GALAXY_CLIENT_ID,
+            "client_secret": GALAXY_CLIENT_SECRET,
+            "grant_type": "refresh_token",
+            "refresh_token": tokens.refresh_token,
+        }
+    )
+    data = _http_json(f"{TOKEN_URL}?{params}")
+    refreshed = GogTokens.from_dict(data)
+    if not refreshed:
+        raise GogAuthError("Could not refresh your GOG session. Please sign in again.")
+    if not refreshed.username:
+        refreshed.username = tokens.username
+    if not refreshed.user_id:
+        refreshed.user_id = tokens.user_id
+    save_tokens(refreshed)
+    return refreshed
+
+
+def ensure_valid_tokens() -> GogTokens | None:
+    tokens = load_tokens()
+    if not tokens:
+        return None
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+    return tokens
+
+
+def _auth_headers(tokens: GogTokens) -> dict[str, str]:
+    return {"Authorization": f"Bearer {tokens.access_token}"}
+
+
+def fetch_user_info(tokens: GogTokens) -> dict[str, Any]:
+    return _http_json("https://embed.gog.com/userData.json", headers=_auth_headers(tokens))
+
+
+@dataclass
+class RemoteGame:
+    product_id: int
+    title: str
+    slug: str
+    cover_url: str
+    works_on_linux: bool
+    works_on_windows: bool
+    works_on_mac: bool
+    category: str = ""
+
+
+def fetch_owned_games(
+    tokens: GogTokens,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> list[RemoteGame]:
+    """Fetches all owned games from the signed-in GOG account."""
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+
+    games: list[RemoteGame] = []
+    page = 1
+    total_pages = 1
+    while page <= total_pages:
+        url = (
+            "https://embed.gog.com/account/getFilteredProducts"
+            f"?mediaType=1&sortBy=title&page={page}"
+        )
+        data = _http_json(url, headers=_auth_headers(tokens))
+        total_pages = max(1, int(data.get("totalPages") or 1))
+        if on_progress:
+            on_progress(page, total_pages)
+        for item in data.get("products") or []:
+            if not isinstance(item, dict):
+                continue
+            pid = int(item.get("id") or 0)
+            title = str(item.get("title") or "").strip()
+            if not pid or not title:
+                continue
+            image = str(item.get("image") or "")
+            if image.startswith("//"):
+                image = "https:" + image
+            if image and not image.endswith((".jpg", ".png", ".webp")):
+                image = image + "_product_tile_256.jpg"
+            works = item.get("worksOn") or {}
+            games.append(
+                RemoteGame(
+                    product_id=pid,
+                    title=title,
+                    slug=str(item.get("slug") or ""),
+                    cover_url=image,
+                    works_on_linux=bool(works.get("Linux")),
+                    works_on_windows=bool(works.get("Windows")),
+                    works_on_mac=bool(works.get("Mac")),
+                    category=str(item.get("category") or ""),
+                )
+            )
+        page += 1
+    return games
+
+
+@dataclass
+class RemoteInstaller:
+    os_name: str  # "linux" | "windows" | "mac"
+    name: str
+    version: str
+    language: str
+    size_text: str
+    downlink: str
+
+
+def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInstaller]:
+    """Returns offline installers available for a GOG product."""
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+    url = f"https://embed.gog.com/account/gameDetails/{product_id}.json"
+    data = _http_json(url, headers=_auth_headers(tokens))
+    results: list[RemoteInstaller] = []
+    for entry in data.get("downloads") or []:
+        if not isinstance(entry, list) or len(entry) < 2:
+            continue
+        language = str(entry[0])
+        by_os = entry[1]
+        if not isinstance(by_os, dict):
+            continue
+        for os_key in ("linux", "windows", "mac"):
+            for item in by_os.get(os_key) or []:
+                if not isinstance(item, dict):
+                    continue
+                manual_url = str(item.get("manualUrl") or "")
+                if not manual_url:
+                    continue
+                if manual_url.startswith("/"):
+                    manual_url = "https://www.gog.com" + manual_url
+                results.append(
+                    RemoteInstaller(
+                        os_name=os_key,
+                        name=str(item.get("name") or ""),
+                        version=str(item.get("version") or ""),
+                        language=language,
+                        size_text=str(item.get("size") or ""),
+                        downlink=manual_url,
+                    )
+                )
+    return results
+
+
+def download_installer(
+    tokens: GogTokens,
+    downlink: str,
+    dest_dir: Path,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Path:
+    """Downloads an offline installer from GOG with Bearer auth and progress."""
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(
+        downlink,
+        headers={"User-Agent": USER_AGENT, **_auth_headers(tokens)},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        final_url = resp.geturl()
+        filename = Path(urllib.parse.urlparse(final_url).path).name or "gog_installer.sh"
+        filename = urllib.parse.unquote(filename)
+        total = int(resp.headers.get("Content-Length") or 0)
+        dest_path = dest_dir / filename
+        part_path = dest_dir / (filename + ".part")
+        downloaded = 0
+        with open(part_path, "wb") as out:
+            while True:
+                if cancel_event and cancel_event.is_set():
+                    out.close()
+                    part_path.unlink(missing_ok=True)
+                    raise GogAuthError("Download cancelled.")
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                downloaded += len(chunk)
+                if on_progress:
+                    on_progress(downloaded, total, filename)
+        os.replace(part_path, dest_path)
+        return dest_path

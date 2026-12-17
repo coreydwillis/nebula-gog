@@ -1,0 +1,341 @@
+"""Game detail view with Play, Install, Download from GOG, Shortcuts, and Uninstall."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Callable
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from ..core.config import default_downloads_dir, load_config  # noqa: E402
+from ..core.gog_auth import (  # noqa: E402
+    RemoteInstaller,
+    download_installer,
+    ensure_valid_tokens,
+    fetch_game_installers,
+)
+from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
+from ..core.runner import launch_installed_game  # noqa: E402
+from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
+from .widgets import action_row, button, esc, group, open_folder, texture_from_path  # noqa: E402
+
+
+class GameDetailView(Gtk.ScrolledWindow):
+    """Clean, responsive detail page for a single game."""
+
+    def __init__(
+        self,
+        window: Gtk.Window,
+        on_install_file: Callable[[Path, int], None],
+        on_changed: Callable[[], None],
+        on_toast: Callable[[str], None],
+    ):
+        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.window = window
+        self.on_install_file = on_install_file
+        self.on_changed = on_changed
+        self.on_toast = on_toast
+        self.entry: GameEntry | None = None
+        self._cancel_dl = threading.Event()
+
+        self.clamp = Adw.Clamp(
+            maximum_size=760,
+            margin_top=24,
+            margin_bottom=24,
+            margin_start=18,
+            margin_end=18,
+        )
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        self.clamp.set_child(self.body)
+        self.set_child(self.clamp)
+
+    def show_game(self, entry: GameEntry) -> None:
+        self.entry = entry
+        self._rebuild()
+
+    def _clear_body(self) -> None:
+        child = self.body.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.body.remove(child)
+            child = nxt
+
+    def _rebuild(self) -> None:
+        self._clear_body()
+        entry = self.entry
+        if not entry:
+            return
+
+        # Hero header
+        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        cover_pic = Gtk.Picture(
+            content_fit=Gtk.ContentFit.COVER,
+            can_shrink=True,
+            css_classes=["gog-cover"],
+        )
+        cover_pic.set_size_request(96, 96)
+        fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
+        fallback.set_pixel_size(72)
+        cover_stack = Gtk.Stack()
+        cover_stack.add_named(fallback, "fallback")
+        cover_stack.add_named(cover_pic, "cover")
+        hero.append(cover_stack)
+
+        def load_cover() -> None:
+            p = fetch_cached_cover(entry)
+            if p:
+                GLib.idle_add(self._apply_cover, cover_pic, cover_stack, p)
+
+        threading.Thread(target=load_cover, daemon=True).start()
+
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER, hexpand=True)
+        info_box.append(Gtk.Label(label=entry.title, css_classes=["title-1"], xalign=0, wrap=True))
+
+        badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        if entry.installed:
+            badges.append(Gtk.Label(label="Installed", css_classes=["gog-pill-badge", "gog-pill-installed"]))
+        if entry.works_on_linux:
+            badges.append(Gtk.Label(label="Linux Native", css_classes=["gog-pill-badge"]))
+        if entry.works_on_windows:
+            badges.append(Gtk.Label(label="Windows", css_classes=["gog-pill-badge"]))
+        if entry.version:
+            badges.append(Gtk.Label(label=f"v{entry.version}", css_classes=["gog-pill-badge"]))
+        info_box.append(badges)
+
+        # Primary action row
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=6)
+        if entry.installed:
+            actions.append(
+                button(
+                    "Play",
+                    self._on_play,
+                    icon="media-playback-start-symbolic",
+                    styles=("suggested-action", "pill"),
+                )
+            )
+            actions.append(
+                button(
+                    "Open Folder",
+                    lambda: open_folder(self.window, entry.install_dir),
+                    styles=("pill",),
+                )
+            )
+        elif entry.local_installers:
+            preferred = next(
+                (p for p in entry.local_installers if p.lower().endswith(".sh")),
+                entry.local_installers[0],
+            )
+            actions.append(
+                button(
+                    "Install",
+                    lambda p=preferred: self.on_install_file(Path(p), entry.product_id),
+                    icon="document-save-symbolic",
+                    styles=("suggested-action", "pill"),
+                )
+            )
+        elif entry.product_id:
+            actions.append(
+                button(
+                    "Fetch Installers from GOG",
+                    self._fetch_remote_installers,
+                    icon="folder-download-symbolic",
+                    styles=("suggested-action", "pill"),
+                )
+            )
+        info_box.append(actions)
+        hero.append(info_box)
+        self.body.append(hero)
+
+        # Installed management group
+        if entry.installed:
+            shortcut_row = Adw.SwitchRow(
+                title="Application Menu Shortcut",
+                subtitle="Show this game in your desktop launcher.",
+                active=shortcut_exists(entry.key),
+            )
+            shortcut_row.connect("notify::active", self._on_shortcut_toggled)
+
+            uninstall_btn = button("Uninstall", self._on_uninstall, styles=("destructive-action",))
+            rows = [
+                action_row("Install Location", entry.install_dir),
+                action_row("Runner", "Native Linux" if entry.runner_kind == "native" else entry.runner_kind.title()),
+                shortcut_row,
+                action_row("Remove Game", "Deletes the game files and shortcut.", uninstall_btn),
+            ]
+            self.body.append(group("Installation", "", *rows))
+
+        # Local installers group
+        if entry.local_installers:
+            inst_rows = []
+            for path_str in entry.local_installers:
+                p = Path(path_str)
+                kind = "Linux .sh Installer" if p.suffix.lower() == ".sh" else "Windows .exe Installer"
+                inst_btn = button(
+                    "Install…",
+                    lambda fp=p: self.on_install_file(fp, entry.product_id),
+                    styles=("suggested-action",),
+                )
+                inst_rows.append(action_row(p.name, kind, inst_btn))
+            self.body.append(group("Local Installers", "", *inst_rows))
+
+        # Remote GOG installers placeholder container
+        self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.remote_box)
+
+    def _apply_cover(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
+        tex = texture_from_path(path)
+        if tex:
+            pic.set_paintable(tex)
+            stack.set_visible_child_name("cover")
+        return False
+
+    def _on_play(self) -> None:
+        if not self.entry:
+            return
+        try:
+            launch_installed_game(
+                Path(self.entry.install_dir),
+                runner_kind=self.entry.runner_kind,
+                runner_path=self.entry.runner_path,
+            )
+            self.on_toast(f"Launching {self.entry.title}…")
+        except Exception as exc:
+            self.on_toast(f"Could not launch: {exc}")
+
+    def _on_shortcut_toggled(self, row: Adw.SwitchRow, _param) -> None:
+        if not self.entry:
+            return
+        if row.get_active():
+            create_shortcut(self.entry.key, self.entry.title, Path(self.entry.install_dir))
+            self.on_toast("Shortcut created")
+        else:
+            remove_shortcut(self.entry.key)
+            self.on_toast("Shortcut removed")
+
+    def _on_uninstall(self) -> None:
+        if not self.entry:
+            return
+        entry = self.entry
+        dialog = Adw.AlertDialog(
+            heading=f"Uninstall {entry.title}?",
+            body=f"This will permanently delete {entry.install_dir}.",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("uninstall", "Uninstall")
+        dialog.set_response_appearance("uninstall", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+
+        def on_resp(_dlg, response: str) -> None:
+            if response == "uninstall":
+                try:
+                    uninstall_game(entry)
+                    self.on_toast(f"Uninstalled {entry.title}")
+                    self.on_changed()
+                except Exception as exc:
+                    self.on_toast(f"Uninstall failed: {exc}")
+
+        dialog.connect("response", on_resp)
+        dialog.present(self.window)
+
+    def _fetch_remote_installers(self) -> None:
+        if not self.entry or not self.entry.product_id:
+            return
+        pid = self.entry.product_id
+        self.on_toast("Fetching available GOG installers…")
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    GLib.idle_add(self.on_toast, "Sign in to GOG first to download installers.")
+                    return
+                installers = fetch_game_installers(tokens, pid)
+                GLib.idle_add(self._show_remote_installers, installers)
+            except Exception as exc:
+                GLib.idle_add(self.on_toast, f"Could not fetch installers: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_remote_installers(self, installers: list[RemoteInstaller]) -> bool:
+        child = self.remote_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.remote_box.remove(child)
+            child = nxt
+
+        if not installers:
+            self.on_toast("No offline installers listed for this game.")
+            return False
+
+        # Prefer Linux installers first
+        ordered = sorted(installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name))
+        rows = []
+        for inst in ordered:
+            subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
+            if inst.version:
+                subtitle = f"v{inst.version} • {subtitle}"
+            dl_btn = button(
+                "Download & Install",
+                lambda item=inst: self._download_and_install(item),
+                icon="folder-download-symbolic",
+                styles=("suggested-action",),
+            )
+            rows.append(action_row(inst.name or "Offline Installer", subtitle, dl_btn))
+
+        self.remote_box.append(group("Download from GOG", "", *rows))
+        return False
+
+    def _download_and_install(self, inst: RemoteInstaller) -> None:
+        if not self.entry:
+            return
+        pid = self.entry.product_id
+        cfg = load_config()
+        dest_dir = Path(cfg.get("library_dir") or default_downloads_dir())
+        self._cancel_dl.clear()
+        self.on_toast(f"Downloading {inst.name}…")
+
+        prog_bar = Gtk.ProgressBar(show_text=True, text="Connecting to GOG…")
+        self.remote_box.prepend(prog_bar)
+
+        def on_prog(done: int, total: int, fname: str) -> None:
+            frac = (done / total) if total > 0 else 0.0
+            label = f"Downloading {fname}… ({done / 1048576:.0f} / {total / 1048576:.0f} MiB)" if total > 0 else f"Downloading {fname}…"
+            GLib.idle_add(self._set_dl_prog, prog_bar, frac, label)
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    raise RuntimeError("Not signed in to GOG.")
+                downloaded = download_installer(
+                    tokens,
+                    inst.downlink,
+                    dest_dir,
+                    on_progress=on_prog,
+                    cancel_event=self._cancel_dl,
+                )
+                GLib.idle_add(self._on_dl_done, prog_bar, downloaded, pid)
+            except Exception as exc:
+                GLib.idle_add(self._on_dl_err, prog_bar, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_dl_prog(self, bar: Gtk.ProgressBar, frac: float, text: str) -> bool:
+        bar.set_fraction(max(0.0, min(1.0, frac)))
+        bar.set_text(text)
+        return False
+
+    def _on_dl_done(self, bar: Gtk.ProgressBar, path: Path, pid: int) -> bool:
+        self.remote_box.remove(bar)
+        self.on_toast(f"Downloaded {path.name}")
+        self.on_install_file(path, pid)
+        return False
+
+    def _on_dl_err(self, bar: Gtk.ProgressBar, msg: str) -> bool:
+        self.remote_box.remove(bar)
+        self.on_toast(f"Download failed: {msg}")
+        return False

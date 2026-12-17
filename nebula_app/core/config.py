@@ -1,0 +1,141 @@
+"""Configuration, XDG paths, and installed-game state persistence."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+APP_DIR_NAME = "nebula"
+
+
+def config_dir() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    path = base / APP_DIR_NAME
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def data_dir() -> Path:
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    path = base / APP_DIR_NAME
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def cache_dir() -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    path = base / APP_DIR_NAME
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def default_install_root() -> Path:
+    return Path.home() / "Games" / "GOG"
+
+
+def default_downloads_dir() -> Path:
+    return Path.home() / "Downloads"
+
+
+def proton_tools_dir() -> Path:
+    path = data_dir() / "proton"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def icons_cache_dir() -> Path:
+    path = cache_dir() / "icons"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def covers_cache_dir() -> Path:
+    path = cache_dir() / "covers"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _atomic_write_json(path: Path, payload: Any, mode: int | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        if mode is not None:
+            os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "install_root": str(default_install_root()),
+    "library_dir": "",
+    "default_runner": "newest-proton",
+    "create_desktop_shortcut": True,
+    "onboarding_completed": False,
+    "theme": "system",
+}
+
+
+def config_path() -> Path:
+    return config_dir() / "config.json"
+
+
+def load_config() -> dict[str, Any]:
+    cfg = dict(DEFAULT_CONFIG)
+    path = config_path()
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cfg.update(loaded)
+        except (OSError, ValueError):
+            pass
+    return cfg
+
+
+def save_config(cfg: dict[str, Any]) -> None:
+    _atomic_write_json(config_path(), cfg)
+
+
+def state_path() -> Path:
+    return data_dir() / "installed.json"
+
+
+def load_installed_games() -> dict[str, dict[str, Any]]:
+    """Returns mapping of game_key -> install metadata dict."""
+    path = state_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_installed_games(games: dict[str, dict[str, Any]]) -> None:
+    _atomic_write_json(state_path(), games)
+
+
+def record_installed_game(game_key: str, entry: dict[str, Any]) -> None:
+    games = load_installed_games()
+    games[game_key] = entry
+    save_installed_games(games)
+
+
+def remove_installed_game(game_key: str) -> None:
+    games = load_installed_games()
+    if game_key in games:
+        del games[game_key]
+        save_installed_games(games)

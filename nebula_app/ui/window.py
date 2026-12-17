@@ -1,0 +1,575 @@
+"""Main resizable libadwaita window with GOG onboarding, library grid, and drag-and-drop."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+
+from .. import APP_NAME, VERSION  # noqa: E402
+from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
+from ..core.gog_auth import RemoteGame, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
+from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
+from .game_detail import GameDetailView  # noqa: E402
+from .install_wizard import InstallWizard  # noqa: E402
+from .login_dialog import LoginDialog  # noqa: E402
+from .preferences_dialog import PreferencesDialog  # noqa: E402
+from .widgets import button, esc, texture_from_path  # noqa: E402
+
+FILTERS = (
+    ("all", "All Games", "view-grid-symbolic"),
+    ("installed", "Installed", "emblem-ok-symbolic"),
+    ("linux", "Linux Native", "computer-symbolic"),
+    ("windows", "Windows", "application-x-executable-symbolic"),
+)
+
+
+class LauncherWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application, initial_installer: Path | None = None):
+        super().__init__(application=app, title=APP_NAME)
+        self.set_default_size(1040, 720)
+        self.set_size_request(360, 480)
+
+        self.cfg = load_config()
+        self.remote_games: list[RemoteGame] = []
+        self.all_games: list[GameEntry] = []
+        self.active_filter = "all"
+        self.search_text = ""
+        self._syncing = False
+
+        self._register_actions()
+
+        self.toast_overlay = Adw.ToastOverlay()
+        self.root_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.toast_overlay.set_child(self.root_stack)
+        self.set_content(self.toast_overlay)
+
+        self.root_stack.add_named(self._build_welcome(), "welcome")
+        self.root_stack.add_named(self._build_main(), "main")
+
+        # Responsive breakpoint: collapse sidebar smoothly on narrow windows
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 680sp"))
+        bp.add_setter(self.split_view, "collapsed", True)
+        self.add_breakpoint(bp)
+
+        # Drag-and-drop .sh / .exe installers directly onto the window
+        self._setup_drop_target()
+
+        # Decide initial view: prompt to sign in on first run unless already signed in
+        has_tokens = load_tokens() is not None
+        show_welcome = (
+            not initial_installer
+            and not has_tokens
+            and not self.cfg.get("onboarding_completed")
+        )
+        self.root_stack.set_visible_child_name("welcome" if show_welcome else "main")
+
+        self.reload_library()
+        if has_tokens:
+            self.sync_gog_library(silent=True)
+
+        if initial_installer:
+            GLib.idle_add(self.open_install_wizard, initial_installer, 0)
+
+    # ---- actions & menu ----
+
+    def _register_actions(self) -> None:
+        actions = {
+            "install-file": lambda *_: self.pick_installer_file(),
+            "sign-in": lambda *_: self.open_login_dialog(),
+            "sync": lambda *_: self.sync_gog_library(silent=False),
+            "preferences": lambda *_: self.open_preferences(),
+            "about": lambda *_: self.open_about(),
+        }
+        for name, cb in actions.items():
+            act = Gio.SimpleAction.new(name, None)
+            act.connect("activate", cb)
+            self.add_action(act)
+
+    def _build_menu_button(self) -> Gtk.MenuButton:
+        menu = Gio.Menu()
+        s1 = Gio.Menu()
+        s1.append("Install Local File…", "win.install-file")
+        s1.append("Sign In to GOG…", "win.sign-in")
+        s1.append("Sync GOG Library", "win.sync")
+        menu.append_section(None, s1)
+
+        s2 = Gio.Menu()
+        s2.append("Preferences", "win.preferences")
+        s2.append(f"About {APP_NAME}", "win.about")
+        menu.append_section(None, s2)
+
+        return Gtk.MenuButton(
+            icon_name="open-menu-symbolic",
+            menu_model=menu,
+            tooltip_text="Main Menu",
+        )
+
+    # ---- drag and drop ----
+
+    def _setup_drop_target(self) -> None:
+        drop = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
+        drop.connect("enter", lambda *_: self._set_drop_highlight(True))
+        drop.connect("leave", lambda *_: self._set_drop_highlight(False))
+        drop.connect("drop", self._on_file_dropped)
+        self.toast_overlay.add_controller(drop)
+
+    def _set_drop_highlight(self, active: bool) -> Gdk.DragAction:
+        if active:
+            self.toast_overlay.add_css_class("gog-drop-active")
+        else:
+            self.toast_overlay.remove_css_class("gog-drop-active")
+        return Gdk.DragAction.COPY
+
+    def _on_file_dropped(self, _target, value, _x, _y) -> bool:
+        self._set_drop_highlight(False)
+        if not isinstance(value, Gio.File) or not value.get_path():
+            return False
+        path = Path(value.get_path())
+        if path.suffix.lower() not in (".sh", ".exe"):
+            self.show_toast("Drop a GOG .sh or .exe installer file.")
+            return False
+        self._enter_main()
+        self.open_install_wizard(path)
+        return True
+
+    # ---- welcome / onboarding ----
+
+    def _build_welcome(self) -> Gtk.Widget:
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar(show_title=False)
+        header.pack_end(self._build_menu_button())
+        toolbar.add_top_bar(header)
+
+        page = Adw.StatusPage(
+            icon_name="applications-games-symbolic",
+            title=f"Welcome to {APP_NAME}",
+            description=(
+                "Sign in to your GOG account to browse and download your library, "
+                "or install any local GOG .sh or .exe installer right away — no terminal required."
+            ),
+        )
+
+        btn_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=10,
+            halign=Gtk.Align.CENTER,
+        )
+        btn_box.append(
+            button(
+                "Sign In to GOG",
+                self.open_login_dialog,
+                icon="avatar-default-symbolic",
+                styles=("suggested-action", "pill"),
+            )
+        )
+        btn_box.append(
+            button(
+                "Install Local .sh / .exe File…",
+                self.pick_installer_file,
+                icon="document-open-symbolic",
+                styles=("pill",),
+            )
+        )
+        btn_box.append(
+            button(
+                "Continue to Library",
+                self._enter_main,
+                styles=("flat",),
+            )
+        )
+        page.set_child(btn_box)
+        toolbar.set_content(page)
+        return toolbar
+
+    def _enter_main(self) -> None:
+        if not self.cfg.get("onboarding_completed"):
+            self.cfg["onboarding_completed"] = True
+            save_config(self.cfg)
+        self.root_stack.set_visible_child_name("main")
+
+    # ---- main view ----
+
+    def _build_main(self) -> Gtk.Widget:
+        self.split_view = Adw.NavigationSplitView(
+            min_sidebar_width=210,
+            max_sidebar_width=260,
+        )
+
+        # Sidebar
+        self.nav_list = Gtk.ListBox(css_classes=["navigation-sidebar"])
+        self.nav_rows: dict[str, Gtk.ListBoxRow] = {}
+        for key, label, icon_name in FILTERS:
+            row_box = Gtk.Box(spacing=12, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
+            row_box.append(Gtk.Image.new_from_icon_name(icon_name))
+            row_box.append(Gtk.Label(label=label, xalign=0, hexpand=True))
+            row = Gtk.ListBoxRow(child=row_box)
+            row._filter_key = key  # type: ignore[attr-defined]
+            self.nav_rows[key] = row
+            self.nav_list.append(row)
+        self.nav_list.connect("row-selected", self._on_nav_selected)
+        self.nav_list.select_row(self.nav_rows["all"])
+
+        side_toolbar = Adw.ToolbarView()
+        side_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=APP_NAME))
+        side_header.pack_end(self._build_menu_button())
+        side_toolbar.add_top_bar(side_header)
+        side_toolbar.set_content(
+            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.nav_list)
+        )
+
+        # Quick Install button pinned cleanly at the bottom of the sidebar
+        install_side_btn = button(
+            "Install File…",
+            self.pick_installer_file,
+            icon="list-add-symbolic",
+            styles=("suggested-action",),
+        )
+        install_side_btn.set_margin_top(8)
+        install_side_btn.set_margin_bottom(12)
+        install_side_btn.set_margin_start(12)
+        install_side_btn.set_margin_end(12)
+        side_toolbar.add_bottom_bar(install_side_btn)
+
+        self.split_view.set_sidebar(Adw.NavigationPage(child=side_toolbar, title=APP_NAME))
+
+        # Content: NavigationView (Library -> Game Detail)
+        self.nav_view = Adw.NavigationView()
+
+        # Library page
+        lib_toolbar = Adw.ToolbarView()
+        self.content_title = Adw.WindowTitle(title="All Games")
+        content_header = Adw.HeaderBar(title_widget=self.content_title)
+
+        self.search_toggle = Gtk.ToggleButton(
+            icon_name="system-search-symbolic",
+            tooltip_text="Search Library",
+        )
+        content_header.pack_start(self.search_toggle)
+
+        self.sync_btn = Gtk.Button(
+            icon_name="emblem-synchronizing-symbolic",
+            tooltip_text="Sync GOG Library",
+        )
+        self.sync_btn.connect("clicked", lambda *_: self.sync_gog_library(silent=False))
+        content_header.pack_end(self.sync_btn)
+        lib_toolbar.add_top_bar(content_header)
+
+        self.search_entry = Gtk.SearchEntry(placeholder_text="Search games…")
+        self.search_entry.connect("search-changed", self._on_search_changed)
+        self.search_bar = Gtk.SearchBar(child=self.search_entry, key_capture_widget=self)
+        self.search_toggle.bind_property(
+            "active",
+            self.search_bar,
+            "search-mode-enabled",
+            Gio.BindingFlags.BIDIRECTIONAL,
+        )
+        lib_toolbar.add_top_bar(self.search_bar)
+
+        self.lib_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+
+        # Empty library state
+        self.empty_status = Adw.StatusPage(
+            icon_name="applications-games-symbolic",
+            title="No Games Yet",
+            description="Drop a GOG .sh or .exe installer here, or sign in to your GOG account.",
+        )
+        empty_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, halign=Gtk.Align.CENTER)
+        empty_btns.append(
+            button(
+                "Sign In to GOG",
+                self.open_login_dialog,
+                icon="avatar-default-symbolic",
+                styles=("suggested-action", "pill"),
+            )
+        )
+        empty_btns.append(
+            button(
+                "Install File…",
+                self.pick_installer_file,
+                icon="document-open-symbolic",
+                styles=("pill",),
+            )
+        )
+        self.empty_status.set_child(empty_btns)
+        self.lib_stack.add_named(self.empty_status, "empty")
+
+        # Responsive FlowBox grid
+        self.flow_box = Gtk.FlowBox(
+            valign=Gtk.Align.START,
+            selection_mode=Gtk.SelectionMode.NONE,
+            column_spacing=12,
+            row_spacing=12,
+            homogeneous=True,
+            min_children_per_line=1,
+            max_children_per_line=6,
+            margin_top=16,
+            margin_bottom=16,
+            margin_start=16,
+            margin_end=16,
+        )
+        grid_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            child=self.flow_box,
+        )
+        self.lib_stack.add_named(grid_scroll, "grid")
+
+        lib_toolbar.set_content(self.lib_stack)
+        self.library_nav_page = Adw.NavigationPage(child=lib_toolbar, title="Library", tag="library")
+        self.nav_view.add(self.library_nav_page)
+
+        # Detail page
+        detail_toolbar = Adw.ToolbarView()
+        self.detail_title = Adw.WindowTitle(title="Game")
+        detail_toolbar.add_top_bar(Adw.HeaderBar(title_widget=self.detail_title))
+        self.detail_view = GameDetailView(
+            window=self,
+            on_install_file=self.open_install_wizard,
+            on_changed=self._on_game_changed,
+            on_toast=self.show_toast,
+        )
+        detail_toolbar.set_content(self.detail_view)
+        self.detail_nav_page = Adw.NavigationPage(child=detail_toolbar, title="Details", tag="detail")
+
+        self.split_view.set_content(Adw.NavigationPage(child=self.nav_view, title="Library"))
+        return self.split_view
+
+    # ---- library rendering ----
+
+    def _on_nav_selected(self, _box, row: Gtk.ListBoxRow | None) -> None:
+        if not row:
+            return
+        self.active_filter = getattr(row, "_filter_key", "all")
+        title_map = {k: lbl for k, lbl, _ in FILTERS}
+        self.content_title.set_title(title_map.get(self.active_filter, "Library"))
+        if self.nav_view.get_visible_page() == self.detail_nav_page:
+            self.nav_view.pop()
+        self.split_view.set_show_content(True)
+        self._render_grid()
+
+    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self.search_text = entry.get_text().strip().lower()
+        self._render_grid()
+
+    def reload_library(self) -> None:
+        self.cfg = load_config()
+        self.all_games = build_library(
+            library_dir=self.cfg.get("library_dir", ""),
+            remote_games=self.remote_games,
+        )
+        self._render_grid()
+
+    def _filtered_games(self) -> list[GameEntry]:
+        out: list[GameEntry] = []
+        for g in self.all_games:
+            if self.active_filter == "installed" and not g.installed:
+                continue
+            if self.active_filter == "linux" and not g.works_on_linux:
+                continue
+            if self.active_filter == "windows" and not g.works_on_windows:
+                continue
+            if self.search_text and self.search_text not in g.title.lower():
+                continue
+            out.append(g)
+        return out
+
+    def _render_grid(self) -> None:
+        child = self.flow_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.flow_box.remove(child)
+            child = nxt
+
+        games = self._filtered_games()
+        if not games:
+            self.lib_stack.set_visible_child_name("empty")
+            self.content_title.set_subtitle("")
+            return
+
+        self.content_title.set_subtitle(f"{len(games)} {'game' if len(games) == 1 else 'games'}")
+        for entry in games:
+            self.flow_box.append(self._make_game_card(entry))
+        self.lib_stack.set_visible_child_name("grid")
+
+    def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["gog-card"])
+        card.set_size_request(156, -1)
+
+        cover_pic = Gtk.Picture(
+            content_fit=Gtk.ContentFit.COVER,
+            can_shrink=True,
+            css_classes=["gog-cover"],
+        )
+        cover_pic.set_size_request(140, 140)
+        fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
+        fallback.set_pixel_size(56)
+        fallback.set_size_request(140, 140)
+        stack = Gtk.Stack()
+        stack.add_named(fallback, "fallback")
+        stack.add_named(cover_pic, "cover")
+        card.append(stack)
+
+        def load_art() -> None:
+            p = fetch_cached_cover(entry)
+            if p:
+                GLib.idle_add(self._apply_card_art, cover_pic, stack, p)
+
+        threading.Thread(target=load_art, daemon=True).start()
+
+        title = Gtk.Label(
+            label=entry.title,
+            xalign=0,
+            ellipsize=3,  # PANGO_ELLIPSIZE_END
+            max_width_chars=20,
+            css_classes=["heading"],
+        )
+        card.append(title)
+
+        badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        if entry.installed:
+            badges.append(Gtk.Label(label="Installed", css_classes=["gog-pill-badge", "gog-pill-installed"]))
+        if entry.works_on_linux:
+            badges.append(Gtk.Label(label="Linux", css_classes=["gog-pill-badge"]))
+        elif entry.works_on_windows:
+            badges.append(Gtk.Label(label="Windows", css_classes=["gog-pill-badge"]))
+        card.append(badges)
+
+        btn = Gtk.Button(child=card, css_classes=["flat"])
+        btn.connect("clicked", lambda *_, g=entry: self._open_detail(g))
+        return btn
+
+    def _apply_card_art(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
+        tex = texture_from_path(path)
+        if tex:
+            pic.set_paintable(tex)
+            stack.set_visible_child_name("cover")
+        return False
+
+    def _open_detail(self, entry: GameEntry) -> None:
+        self.detail_title.set_title(entry.title)
+        self.detail_view.show_game(entry)
+        if self.nav_view.get_visible_page() != self.detail_nav_page:
+            self.nav_view.push(self.detail_nav_page)
+
+    def _on_game_changed(self) -> None:
+        self.reload_library()
+        if self.nav_view.get_visible_page() == self.detail_nav_page:
+            self.nav_view.pop()
+
+    # ---- dialogs & actions ----
+
+    def show_toast(self, text: str) -> None:
+        self.toast_overlay.add_toast(Adw.Toast.new(text))
+
+    def open_login_dialog(self) -> None:
+        def on_success(tokens) -> None:
+            self._enter_main()
+            who = f"Signed in as {tokens.username}" if tokens.username else "Signed in to GOG"
+            self.show_toast(who)
+            self.sync_gog_library(silent=False)
+
+        dlg = LoginDialog(self, on_success=on_success)
+        dlg.present()
+
+    def sync_gog_library(self, silent: bool = False) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        self.sync_btn.set_sensitive(False)
+        if not silent:
+            self.show_toast("Syncing GOG library…")
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    GLib.idle_add(self._on_sync_done, None, "Sign in to GOG first." if not silent else "")
+                    return
+                games = fetch_owned_games(tokens)
+                GLib.idle_add(self._on_sync_done, games, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_sync_done, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_sync_done(self, games: list[RemoteGame] | None, err: str) -> bool:
+        self._syncing = False
+        self.sync_btn.set_sensitive(True)
+        if games is not None:
+            self.remote_games = games
+            self.reload_library()
+            self.show_toast(f"Loaded {len(games)} games from GOG")
+        elif err:
+            self.show_toast(err)
+        return False
+
+    def pick_installer_file(self) -> None:
+        dialog = Gtk.FileDialog(title="Choose a GOG Installer (.sh or .exe)")
+        flt = Gtk.FileFilter()
+        flt.set_name("GOG Installers (*.sh, *.exe)")
+        flt.add_pattern("*.sh")
+        flt.add_pattern("*.exe")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(flt)
+        dialog.set_filters(filters)
+
+        dl = default_downloads_dir()
+        if dl.is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(str(dl)))
+
+        def on_done(dlg, res) -> None:
+            try:
+                f = dlg.open_finish(res)
+            except Exception:
+                return
+            if f and f.get_path():
+                self._enter_main()
+                self.open_install_wizard(Path(f.get_path()))
+
+        dialog.open(self, None, on_done)
+
+    def open_install_wizard(self, path: Path, product_id: int = 0) -> bool:
+        wiz = InstallWizard(
+            self,
+            installer_path=path,
+            product_id=product_id,
+            on_installed=self.reload_library,
+        )
+        wiz.present()
+        return False
+
+    def open_preferences(self) -> None:
+        dlg = PreferencesDialog(
+            self,
+            on_sign_in=self.open_login_dialog,
+            on_changed=self.reload_library,
+        )
+        dlg.present(self)
+
+    def open_about(self) -> None:
+        about = Adw.AboutDialog(
+            application_name=APP_NAME,
+            application_icon="applications-games-symbolic",
+            version=VERSION,
+            developer_name="Corey Willis",
+            comments=(
+                "A clean GTK4/libadwaita GOG companion and installer wizard for Linux. "
+                "Installs GOG Linux .sh scripts cleanly without terminal EULA prompts or GTK2, "
+                "and supports Windows games via Proton/Wine."
+            ),
+            license_type=Gtk.License.GPL_3_0,
+            website="https://github.com/coreydwillis/nebula-gog",
+        )
+        about.add_credit_section(
+            "Inspired by & Referencing",
+            [
+                "frebergguru/gog-manager https://github.com/frebergguru/gog-manager",
+                "Sude-/lgogdownloader https://github.com/Sude-/lgogdownloader",
+                "GloriousEggroll/proton-ge-custom https://github.com/GloriousEggroll/proton-ge-custom",
+            ],
+        )
+        about.present(self)

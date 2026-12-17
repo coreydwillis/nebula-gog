@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula
+Comment=Clean GOG companion and installer wizard for Linux
+Exec=nebula %f
+Icon=io.github.coreydwillis.Nebula
+Terminal=false
+Categories=Game;Utility;
+MimeType=application/x-shellscript;application/x-ms-dos-executable;
+StartupNotify=true
