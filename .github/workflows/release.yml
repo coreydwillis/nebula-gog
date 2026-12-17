@@ -17,7 +17,7 @@ jobs:
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Install packaging dependencies
-        run: sudo apt-get update && sudo apt-get install -y flatpak appstream desktop-file-utils wget file
+        run: sudo apt-get update && sudo apt-get install -y flatpak appstream desktop-file-utils librsvg2-common wget file
       - name: Build Flatpak bundle
         run: ./packaging/flatpak.sh
       - name: Build AppImage

@@ -21,43 +21,43 @@ def current_os() -> str:
 
 
 def config_dir() -> Path:
-    os_name = current_os()
-    if os_name == "windows":
+    if os.environ.get("XDG_CONFIG_HOME"):
+        path = Path(os.environ["XDG_CONFIG_HOME"]) / APP_DIR_NAME
+    elif current_os() == "windows":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
         path = base / "Nebula"
-    elif os_name == "macos":
+    elif current_os() == "macos":
         path = Path.home() / "Library" / "Application Support" / "Nebula"
     else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        path = base / APP_DIR_NAME
+        path = Path.home() / ".config" / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def data_dir() -> Path:
-    os_name = current_os()
-    if os_name == "windows":
+    if os.environ.get("XDG_DATA_HOME"):
+        path = Path(os.environ["XDG_DATA_HOME"]) / APP_DIR_NAME
+    elif current_os() == "windows":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
         path = base / "Nebula"
-    elif os_name == "macos":
+    elif current_os() == "macos":
         path = Path.home() / "Library" / "Application Support" / "Nebula" / "Data"
     else:
-        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-        path = base / APP_DIR_NAME
+        path = Path.home() / ".local" / "share" / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def cache_dir() -> Path:
-    os_name = current_os()
-    if os_name == "windows":
+    if os.environ.get("XDG_CACHE_HOME"):
+        path = Path(os.environ["XDG_CACHE_HOME"]) / APP_DIR_NAME
+    elif current_os() == "windows":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
         path = base / "Nebula" / "Cache"
-    elif os_name == "macos":
+    elif current_os() == "macos":
         path = Path.home() / "Library" / "Caches" / "Nebula"
     else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-        path = base / APP_DIR_NAME
+        path = Path.home() / ".cache" / APP_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 

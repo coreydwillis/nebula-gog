@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from nebula_app.core.cloud_saves import (
     _gzip_and_md5,
@@ -50,8 +51,8 @@ class TestCloudSaves(unittest.TestCase):
             try:
                 set_cloud_folder("gog-123", "/home/user/.local/share/Psychonauts/Profiles")
                 self.assertEqual(
-                    str(get_cloud_folder("gog-123")),
-                    "/home/user/.local/share/Psychonauts/Profiles",
+                    get_cloud_folder("gog-123"),
+                    Path("/home/user/.local/share/Psychonauts/Profiles"),
                 )
             finally:
                 if old_cfg is None:

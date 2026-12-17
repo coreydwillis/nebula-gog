@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import stat
+import os
 import tempfile
 import unittest
 import zipfile
@@ -71,7 +72,8 @@ class TestShInstaller(unittest.TestCase):
 
             self.assertEqual(info.title, "Test Adventure")
             self.assertTrue((dest / "start.sh").is_file())
-            self.assertTrue(bool((dest / "start.sh").stat().st_mode & 0o111))
+            if os.name != "nt":
+                self.assertTrue(bool((dest / "start.sh").stat().st_mode & 0o111))
             # Split parts should be reassembled and removed
             self.assertEqual((dest / "game" / "big.pak").read_bytes(), b"HELLO_WORLD!")
             self.assertFalse((dest / "game" / "big.pak.split00").exists())

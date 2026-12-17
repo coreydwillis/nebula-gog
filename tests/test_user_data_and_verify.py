@@ -65,7 +65,8 @@ class TestUserDataAndVerify(unittest.TestCase):
             self.assertEqual(rep.fixed_permissions, 1)
             self.assertEqual(rep.repaired_files, 1)
             self.assertTrue((dest / "game" / "data.bin").is_file())
-            self.assertTrue(bool((dest / "start.sh").stat().st_mode & 0o111))
+            if os.name != "nt":
+                self.assertTrue(bool((dest / "start.sh").stat().st_mode & 0o111))
 
 
 if __name__ == "__main__":

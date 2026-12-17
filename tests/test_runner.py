@@ -32,7 +32,7 @@ class TestRunner(unittest.TestCase):
             use_flatpak_spawn=True,
         )
         self.assertEqual(wrapped[0:2], ["flatpak-spawn", "--host"])
-        self.assertIn("--directory=/games/Test", wrapped)
+        self.assertIn(f"--directory={Path('/games/Test')}", wrapped)
         self.assertIn("--env=WINEPREFIX=/games/Test/prefix", wrapped)
         self.assertEqual(wrapped[-3:], cmd)
 
