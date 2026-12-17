@@ -40,6 +40,8 @@ public partial class MainWindow : Window
 
     private void ApplyFilter()
     {
+        if (SearchBox is null || GamesGrid is null || StatusText is null)
+            return;
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
         var filtered = _allGames.Where(g =>
         {
@@ -107,11 +109,7 @@ public partial class MainWindow : Window
         {
             var login = await NebulaBridge.RunAsync<LoginUrlResponse>("login-url");
             Process.Start(new ProcessStartInfo(login.Url) { UseShellExecute = true });
-            var redirect = Microsoft.VisualBasic.Interaction.InputBox(
-                "Sign in to GOG in your browser, then paste the full redirect URL (embed.gog.com/on_login_success?...) below:",
-                "Sign In to GOG",
-                ""
-            );
+            var redirect = PromptForRedirectUrl();
             if (!string.IsNullOrWhiteSpace(redirect))
             {
                 await NebulaBridge.RunAsync<Dictionary<string, string>>("exchange-code", redirect);
@@ -122,5 +120,40 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(ex.Message, "Sign-In Failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private string? PromptForRedirectUrl()
+    {
+        var dialog = new Window
+        {
+            Title = "Sign In to GOG",
+            Width = 480,
+            Height = 190,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Owner = this,
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Sign in to GOG in your browser, then paste the full redirect URL (embed.gog.com/on_login_success?...) below:",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10),
+        });
+
+        var inputBox = new TextBox { Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 12) };
+        panel.Children.Add(inputBox);
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+        var okBtn = new Button { Content = "Complete Sign-In", Padding = new Thickness(14, 5, 14, 5), IsDefault = true };
+        okBtn.Click += (_, _) => { dialog.DialogResult = true; dialog.Close(); };
+        btnRow.Children.Add(cancelBtn);
+        btnRow.Children.Add(okBtn);
+        panel.Children.Add(btnRow);
+
+        dialog.Content = panel;
+        return dialog.ShowDialog() == true ? inputBox.Text.Trim() : null;
     }
 }

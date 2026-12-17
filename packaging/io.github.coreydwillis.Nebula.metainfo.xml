@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.1" date="2026-12-17">
+      <description>
+        <p>Adds native macOS SwiftUI and Windows WPF builds, direct one-click Install button, Backup and Restore, self-update checker, Thumbnail Size slider, and GE-Proton extraction fixes.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-17">
       <description>
         <p>Initial release with GOG OAuth2 sign-in, Linux .sh installer wizard, GOG Cloud Saves, tags and saved views, companion launchers, and GE-Proton support.</p>
