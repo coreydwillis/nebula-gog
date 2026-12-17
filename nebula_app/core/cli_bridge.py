@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .achievements import fetch_game_achievements
+from .backup import export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
 from .companions import find_companion_for_game
 from .config import load_config
@@ -190,6 +191,16 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
     return {"pid": proc.pid}
 
 
+def _cmd_backup_export(args: argparse.Namespace) -> Any:
+    s = export_backup(Path(args.dest))
+    return {"files": s.files_count, "covers": s.covers_count, "path": str(s.path)}
+
+
+def _cmd_backup_import(args: argparse.Namespace) -> Any:
+    s = import_backup(Path(args.src))
+    return {"files": s.files_count, "covers": s.covers_count, "path": str(s.path)}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nebula-bridge")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -250,6 +261,14 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--runner-kind", default="native")
     p_run.add_argument("--runner-path", default="")
     p_run.set_defaults(fn=_cmd_launch)
+
+    p_be = sub.add_parser("backup-export")
+    p_be.add_argument("dest")
+    p_be.set_defaults(fn=_cmd_backup_export)
+
+    p_bi = sub.add_parser("backup-import")
+    p_bi.add_argument("src")
+    p_bi.set_defaults(fn=_cmd_backup_import)
 
     args = parser.parse_args(argv)
     try:

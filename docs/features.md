@@ -45,3 +45,4 @@ Under **GOG Cloud Saves** on a game page:
 - **Launch Parameters:** Set per-game **Extra Launch Arguments** and **Environment Variables** (such as `MANGOHUD=1`).
 - **Verify & Repair:** Checks installed files, restores executable bits on `start.sh` and support scripts, flags incomplete `.split*` parts, and repairs missing or mismatched files when the original `.sh` installer is present.
 - **Playtime:** Automatically records session length and last-played time when you launch a game.
+- **Backup & Restore:** Open **Preferences** -> **Backup & Restore** to export or restore a portable `.zip` backup of your tags, saved views, ratings, notes, custom covers, playtime, cloud-save folders, companion settings, and preferences (GOG login tokens are excluded for safety).

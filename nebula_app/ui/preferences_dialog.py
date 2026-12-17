@@ -11,7 +11,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from ..core.config import load_config, save_config  # noqa: E402
+from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
+from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
 from ..core.gog_auth import clear_tokens, ensure_valid_tokens, fetch_wishlist_ids, load_tokens  # noqa: E402
 from ..core.runner import discover_runners, download_ge_proton  # noqa: E402
 from .widgets import action_row, button, esc, group  # noqa: E402
@@ -96,6 +97,30 @@ class PreferencesDialog(Adw.PreferencesDialog):
         theme_row.connect("notify::selected", self._on_theme_changed)
         page.add(group("Appearance", "", theme_row))
 
+        # ---- Backup & Restore ----
+        backup_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        backup_btns.append(
+            button(
+                "Export Backup…",
+                self._on_export_backup,
+                icon="document-save-symbolic",
+                styles=("suggested-action",),
+            )
+        )
+        backup_btns.append(
+            button(
+                "Restore Backup…",
+                self._on_import_backup,
+                icon="document-open-symbolic",
+            )
+        )
+        self.backup_row = action_row(
+            "Local Library Database",
+            "Backs up tags, saved views, ratings, notes, custom covers, playtime, and settings (excludes GOG login tokens).",
+            backup_btns,
+        )
+        page.add(group("Backup & Restore", "", self.backup_row))
+
     def _load_wishlist_count(self, who: str) -> None:
         def worker() -> None:
             try:
@@ -157,6 +182,55 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 "dark": Adw.ColorScheme.FORCE_DARK,
             }[choice]
         )
+
+    def _on_export_backup(self) -> None:
+        dialog = Gtk.FileDialog(title="Export Nebula Backup")
+        dialog.set_initial_name(default_backup_filename())
+        dl = nebula_downloads_dir()
+        if dl.is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(str(dl)))
+
+        def on_done(dlg, res) -> None:
+            try:
+                f = dlg.save_finish(res)
+            except Exception:
+                return
+            if f and f.get_path():
+                try:
+                    summary = export_backup(Path(f.get_path()))
+                    self.backup_row.set_subtitle(
+                        esc(f"Exported {summary.files_count} databases and {summary.covers_count} covers to {summary.path.name}")
+                    )
+                except Exception as exc:
+                    self.backup_row.set_subtitle(esc(f"Export failed: {exc}"))
+
+        dialog.save(self.parent_window, None, on_done)
+
+    def _on_import_backup(self) -> None:
+        dialog = Gtk.FileDialog(title="Restore Nebula Backup")
+        flt = Gtk.FileFilter()
+        flt.set_name("Nebula Backups (*.zip)")
+        flt.add_pattern("*.zip")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(flt)
+        dialog.set_filters(filters)
+
+        def on_done(dlg, res) -> None:
+            try:
+                f = dlg.open_finish(res)
+            except Exception:
+                return
+            if f and f.get_path():
+                try:
+                    summary = import_backup(Path(f.get_path()))
+                    self.backup_row.set_subtitle(
+                        esc(f"Restored {summary.files_count} databases and {summary.covers_count} covers.")
+                    )
+                    self.on_changed()
+                except Exception as exc:
+                    self.backup_row.set_subtitle(esc(f"Restore failed: {exc}"))
+
+        dialog.open(self.parent_window, None, on_done)
 
     def _on_download_ge(self) -> None:
         self.ge_btn.set_sensitive(False)
