@@ -16,19 +16,21 @@ from pathlib import Path
 from typing import Any
 
 from .achievements import fetch_game_achievements
-from .backup import export_backup, import_backup
+from .backup import default_backup_filename, export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
-from .companions import find_companion_for_game
-from .config import load_config
+from .companions import find_companion_for_game, find_companions_for_game
+from .config import load_config, nebula_downloads_dir, save_config
 from .gog_auth import (
     build_login_url,
     clear_tokens,
+    download_installer,
     ensure_valid_tokens,
     exchange_code,
     extract_auth_code,
     fetch_game_account_details,
     fetch_owned_games,
     load_tokens,
+    pick_preferred_installer,
 )
 from .gog_metadata import fetch_store_metadata
 from .library import (
@@ -39,6 +41,7 @@ from .library import (
 )
 from .playtime import format_playtime, track_process_playtime
 from .runner import launch_installed_game
+from .selfupdate import check_for_update
 from .tags import (
     SavedView,
     add_game_tag,
@@ -95,17 +98,25 @@ def _cmd_library(args: argparse.Namespace) -> Any:
             remote = fetch_owned_games(tok)
             save_cached_remote_games(remote)
     games = build_library(library_dir=cfg.get("library_dir", ""), remote_games=remote)
+    def _serialize_companion(c) -> dict[str, Any]:
+        d = asdict(c)
+        d["is_gog_mod"] = c.is_gog_mod
+        d["repo_url"] = c.repo_url
+        return d
+
     return {
         "games": [
             {
                 **asdict(g),
                 "playtime_text": format_playtime(g.playtime_seconds),
-                "companion": asdict(c) if (c := find_companion_for_game(g.title, g.product_id)) else None,
+                "companion": _serialize_companion(c) if (c := find_companion_for_game(g.title, g.product_id)) else None,
+                "companions": [_serialize_companion(c) for c in find_companions_for_game(g.title, g.product_id)],
             }
             for g in games
         ],
         "known_tags": all_known_tags(),
         "saved_views": [v.to_dict() for v in load_saved_views()],
+        "config": cfg,
     }
 
 
@@ -113,12 +124,71 @@ def _cmd_game_details(args: argparse.Namespace) -> Any:
     pid = int(args.product_id)
     meta = fetch_store_metadata(pid)
     tok = ensure_valid_tokens()
-    account = fetch_game_account_details(tok, pid) if (tok and pid) else None
+    include_account = bool(args.include_account) or bool(load_config().get("auto_fetch_bonus_content", False))
+    account = fetch_game_account_details(tok, pid) if (tok and pid and include_account) else None
     achs = fetch_game_achievements(pid, tok) if (tok and pid) else []
     return {
         "store": asdict(meta) if meta else None,
         "account": asdict(account) if account else None,
         "achievements": [asdict(a) for a in achs],
+    }
+
+
+def _cmd_download_installer(args: argparse.Namespace) -> Any:
+    pid = int(args.product_id)
+    tok = ensure_valid_tokens()
+    if not tok:
+        raise RuntimeError("Sign in to GOG first to download installers.")
+    details = fetch_game_account_details(tok, pid)
+    chosen = pick_preferred_installer(details.installers)
+    if not chosen:
+        raise RuntimeError("No downloadable installer found for this game.")
+    cfg = load_config()
+    dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
+    path = download_installer(tok, chosen.downlink, dest_dir)
+    extras_downloaded: list[str] = []
+    if cfg.get("auto_fetch_bonus_content", False) and details.extras:
+        extras_dir = nebula_downloads_dir() / "Extras" / str(pid)
+        for ex in details.extras:
+            try:
+                ep = download_installer(tok, ex.downlink, extras_dir)
+                extras_downloaded.append(str(ep))
+            except Exception:
+                pass
+    return {
+        "path": str(path),
+        "installer_name": chosen.name,
+        "extras_downloaded": extras_downloaded,
+    }
+
+
+def _cmd_config_get(_args: argparse.Namespace) -> Any:
+    cfg = load_config()
+    cfg["default_backup_filename"] = default_backup_filename()
+    return cfg
+
+
+def _cmd_config_set(args: argparse.Namespace) -> Any:
+    cfg = load_config()
+    if args.auto_fetch_bonus_content is not None:
+        cfg["auto_fetch_bonus_content"] = args.auto_fetch_bonus_content.lower() in ("1", "true", "yes")
+    if args.install_root is not None:
+        cfg["install_root"] = args.install_root
+    if args.grid_thumb_size is not None:
+        cfg["grid_thumb_size"] = max(90, min(240, int(args.grid_thumb_size)))
+    save_config(cfg)
+    return cfg
+
+
+def _cmd_check_update(_args: argparse.Namespace) -> Any:
+    upd = check_for_update()
+    if not upd:
+        return {"update_available": False}
+    return {
+        "update_available": True,
+        "current": upd.current_tag,
+        "latest": upd.latest_tag,
+        "release_url": upd.release_url,
     }
 
 
@@ -218,7 +288,22 @@ def main(argv: list[str] | None = None) -> int:
 
     p_det = sub.add_parser("game-details")
     p_det.add_argument("product_id", type=int)
+    p_det.add_argument("--include-account", action="store_true")
     p_det.set_defaults(fn=_cmd_game_details)
+
+    p_dl = sub.add_parser("download-installer")
+    p_dl.add_argument("product_id", type=int)
+    p_dl.set_defaults(fn=_cmd_download_installer)
+
+    sub.add_parser("config-get").set_defaults(fn=_cmd_config_get)
+
+    p_cfg = sub.add_parser("config-set")
+    p_cfg.add_argument("--auto-fetch-bonus-content", default=None)
+    p_cfg.add_argument("--install-root", default=None)
+    p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
+    p_cfg.set_defaults(fn=_cmd_config_set)
+
+    sub.add_parser("check-update").set_defaults(fn=_cmd_check_update)
 
     p_cs = sub.add_parser("cloud-sync")
     p_cs.add_argument("product_id", type=int)
