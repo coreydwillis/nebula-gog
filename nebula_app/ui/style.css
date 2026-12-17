@@ -28,6 +28,11 @@
   color: @success_color;
 }
 
+.gog-pill-update {
+  background-color: alpha(@warning_bg_color, 0.25);
+  color: @warning_color;
+}
+
 .gog-eula-text {
   font-family: monospace;
   font-size: 0.9em;

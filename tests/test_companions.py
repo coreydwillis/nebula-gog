@@ -3,10 +3,18 @@ from __future__ import annotations
 
 import unittest
 
-from nebula_app.core.companions import find_companion_for_game
+from nebula_app.core.companions import find_companion_for_game, is_version_outdated
 
 
 class TestCompanions(unittest.TestCase):
+    def test_version_outdated_comparison(self) -> None:
+        self.assertTrue(is_version_outdated("v0.1.0-alpha.1", "v0.1.1-alpha.1"))
+        self.assertTrue(is_version_outdated("v0.1.0-alpha.1", "v0.1.0"))
+        self.assertTrue(is_version_outdated("0.1.0", "v0.1.1-alpha.1"))
+        self.assertFalse(is_version_outdated("v0.1.1-alpha.1", "v0.1.1-alpha.1"))
+        self.assertFalse(is_version_outdated("0.1.1", "v0.1.1-alpha.1"))
+        self.assertFalse(is_version_outdated("v0.2.0", "v0.1.1"))
+
     def test_matches_psychonauts_but_not_psychonauts_2(self) -> None:
         c1 = find_companion_for_game("Psychonauts")
         self.assertIsNotNone(c1)

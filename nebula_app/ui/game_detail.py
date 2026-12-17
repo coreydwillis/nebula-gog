@@ -14,8 +14,10 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from ..core.companions import (  # noqa: E402
     CompanionSpec,
+    check_companion_update,
     download_and_install_companion,
     find_companion_for_game,
+    get_installed_companion_version,
     is_companion_installed,
     launch_companion,
 )
@@ -358,7 +360,15 @@ class GameDetailView(Gtk.ScrolledWindow):
         installed = is_companion_installed(spec)
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
         prog_bar = Gtk.ProgressBar(show_text=True, visible=False, margin_top=6)
+        update_badge = Gtk.Label(
+            label="Update Available",
+            css_classes=["gog-pill-badge", "gog-pill-update"],
+            visible=False,
+            valign=Gtk.Align.CENTER,
+        )
+        btn_box.append(update_badge)
 
+        update_btn: Gtk.Button | None = None
         if installed:
             launch_btn = button(
                 f"Open {spec.name}",
@@ -390,14 +400,62 @@ class GameDetailView(Gtk.ScrolledWindow):
         )
         btn_box.append(repo_btn)
 
-        row = action_row(spec.name, spec.description, btn_box)
+        ver = get_installed_companion_version(spec) if installed else ""
+        subtitle = spec.description
+        if ver:
+            subtitle = f"Installed ({ver}) • {spec.description}"
+        row = action_row(spec.name, subtitle, btn_box)
         grp = group(
             "Recommended Enhancement",
             "Community launcher for a better experience with this game.",
             row,
         )
         grp.add(prog_bar)
+
+        if installed and update_btn is not None:
+            gen = self._load_gen
+
+            def check_worker() -> None:
+                try:
+                    outdated, inst_v, latest_tag = check_companion_update(spec)
+                    if outdated:
+                        GLib.idle_add(
+                            self._flag_companion_update,
+                            gen,
+                            row,
+                            spec,
+                            update_badge,
+                            update_btn,
+                            inst_v,
+                            latest_tag,
+                        )
+                except Exception:
+                    pass
+
+            threading.Thread(target=check_worker, daemon=True).start()
+
         return grp
+
+    def _flag_companion_update(
+        self,
+        gen: int,
+        row: Adw.ActionRow,
+        spec: CompanionSpec,
+        badge: Gtk.Label,
+        update_btn: Gtk.Button,
+        installed_v: str,
+        latest_tag: str,
+    ) -> bool:
+        if gen != self._load_gen:
+            return False
+        badge.set_label(f"Update {latest_tag}")
+        badge.set_visible(True)
+        update_btn.set_label(f"Update to {latest_tag}")
+        update_btn.remove_css_class("flat")
+        update_btn.add_css_class("suggested-action")
+        ver_note = f"{installed_v} → {latest_tag}" if installed_v else f"New release {latest_tag}"
+        row.set_subtitle(esc(f"Out of date ({ver_note}) • {spec.description}"))
+        return False
 
     def _launch_companion(self, spec: CompanionSpec, entry: GameEntry) -> None:
         try:

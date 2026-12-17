@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .config import config_dir, default_downloads_dir
+from .config import _atomic_write_json, config_dir, data_dir, default_downloads_dir
 from .runner import wrap_host_command
 
 USER_AGENT = "Nebula/0.1 (Linux)"
@@ -136,6 +136,85 @@ def find_companion_for_game(title: str, product_id: int = 0) -> CompanionSpec | 
     return None
 
 
+def companion_versions_path() -> Path:
+    return data_dir() / "companion_versions.json"
+
+
+def _load_companion_versions() -> dict[str, str]:
+    p = companion_versions_path()
+    if not p.is_file():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return {str(k): str(v) for k, v in raw.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def record_companion_version(spec_id: str, tag: str) -> None:
+    if not tag:
+        return
+    versions = _load_companion_versions()
+    versions[spec_id] = tag
+    _atomic_write_json(companion_versions_path(), versions)
+
+
+def get_installed_companion_version(spec: CompanionSpec) -> str:
+    """Returns the installed tag/version for a companion, or empty string if unknown."""
+    saved = _load_companion_versions().get(spec.id, "")
+    if saved:
+        return saved
+    if not spec.flatpak_app_id:
+        return ""
+    cmd = wrap_host_command(["flatpak", "info", "--show-version", spec.flatpak_app_id])
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _version_tuple(tag: str) -> tuple[tuple[int, ...], int, str]:
+    """Parses tags like 'v0.1.0-alpha.1' or '0.1.1' for reliable comparison."""
+    clean = (tag or "").strip().lstrip("vV")
+    if "-" in clean:
+        base, pre = clean.split("-", 1)
+        is_final = 0
+    else:
+        base, pre = clean, ""
+        is_final = 1
+    nums = tuple(int(p) for p in re.findall(r"[0-9]+", base)) or (0,)
+    return (nums, is_final, pre.lower())
+
+
+def is_version_outdated(installed: str, latest: str) -> bool:
+    """Returns True when latest GitHub tag is newer than installed version."""
+    if not latest:
+        return False
+    if not installed:
+        return True
+    if installed.strip().lstrip("vV").lower() == latest.strip().lstrip("vV").lower():
+        return False
+    inst_t = _version_tuple(installed)
+    lat_t = _version_tuple(latest)
+    # If base versions match and installed came from flatpak (no prerelease suffix),
+    # treat equal base versions as up to date unless latest has a newer base version.
+    if inst_t[0] == lat_t[0] and inst_t[1] == 1 and lat_t[1] == 0:
+        return False
+    return lat_t > inst_t
+
+
+def check_companion_update(spec: CompanionSpec) -> tuple[bool, str, str]:
+    """Returns (update_available, installed_version, latest_tag)."""
+    installed = get_installed_companion_version(spec)
+    latest_tag, _, _ = fetch_latest_companion_asset(spec)
+    return is_version_outdated(installed, latest_tag), installed, latest_tag
+
+
 def is_companion_installed(spec: CompanionSpec) -> bool:
     if not spec.flatpak_app_id:
         return False
@@ -236,6 +315,7 @@ def download_and_install_companion(
             reason = detail[-1] if detail else f"flatpak exited {proc.returncode}"
             raise RuntimeError(f"Failed to install {spec.name}: {reason}")
 
+    record_companion_version(spec.id, tag)
     if on_progress:
         on_progress(1.0, f"{spec.name} installed")
     return tag
