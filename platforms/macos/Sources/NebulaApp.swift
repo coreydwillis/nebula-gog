@@ -27,6 +27,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
     @Published var loginRedirectInput = ""
+    @Published var hasLoaded = false
+    @Published var dismissedOnboarding = false
 
     var filteredGames: [GameItem] {
         games.filter { g in
@@ -67,6 +69,7 @@ final class NebulaViewModel: ObservableObject {
                     self.games = lib.games
                     self.savedViews = lib.saved_views
                 }
+                self.hasLoaded = true
             }
         }
     }
@@ -112,11 +115,112 @@ final class NebulaViewModel: ObservableObject {
     }
 }
 
+struct WelcomeOnboardingView: View {
+    @ObservedObject var vm: NebulaViewModel
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+                .shadow(radius: 8, y: 4)
+
+            VStack(spacing: 8) {
+                Text("Welcome to Nebula")
+                    .font(.largeTitle.bold())
+                Text("Sign in with your GOG account to browse your game library, sync cloud saves, track achievements, and organize games with tags and saved views.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Browse your full GOG library in Grid, List, or sortable Details view", systemImage: "square.grid.2x2")
+                Label("Sync official GOG Galaxy Cloud Saves with automatic local backups", systemImage: "icloud.and.arrow.up")
+                Label("Organize games with custom tags, ratings, notes, and saved views", systemImage: "tag")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 6)
+
+            VStack(spacing: 10) {
+                Button {
+                    vm.statusMessage = ""
+                    vm.showLoginSheet = true
+                } label: {
+                    Label("Sign In with GOG", systemImage: "person.crop.circle.badge.checkmark")
+                        .frame(minWidth: 200)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+
+                Button("Continue Without Signing In") {
+                    vm.dismissedOnboarding = true
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 struct ContentView: View {
     @StateObject private var vm = NebulaViewModel()
     @State private var sortOrder = [KeyPathComparator(\GameItem.title)]
 
     var body: some View {
+        Group {
+            if !vm.hasLoaded {
+                ProgressView("Loading Nebula…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !vm.signedIn && vm.games.isEmpty && !vm.dismissedOnboarding {
+                WelcomeOnboardingView(vm: vm)
+            } else {
+                librarySplitView
+            }
+        }
+        .sheet(isPresented: $vm.showLoginSheet) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Sign In with GOG").font(.title2.bold())
+                Text("1. Click below to sign in to GOG in your browser.\n2. Copy the full redirect URL (starting with embed.gog.com/on_login_success) and paste it here.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button {
+                    vm.openLoginBrowser()
+                } label: {
+                    Label("Open GOG Sign-In in Browser", systemImage: "safari")
+                }
+                .buttonStyle(.borderedProminent)
+
+                TextField("Paste redirect URL here…", text: $vm.loginRedirectInput)
+                    .textFieldStyle(.roundedBorder)
+
+                if !vm.statusMessage.isEmpty {
+                    Text(vm.statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                HStack {
+                    Button("Cancel") { vm.showLoginSheet = false }
+                    Spacer()
+                    Button("Complete Sign-In") { vm.completeLogin() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(vm.loginRedirectInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(24)
+            .frame(width: 460)
+        }
+        .onAppear { vm.load(sync: false) }
+    }
+
+    private var librarySplitView: some View {
         NavigationSplitView {
             List(selection: $vm.selectedSection) {
                 Section("Library") {
@@ -219,24 +323,6 @@ struct ContentView: View {
                 ContentUnavailableView("Select a Game", systemImage: "gamecontroller")
             }
         }
-        .sheet(isPresented: $vm.showLoginSheet) {
-            VStack(spacing: 14) {
-                Text("Sign In to GOG").font(.title2.bold())
-                Button("Open GOG Sign-In in Browser") { vm.openLoginBrowser() }
-                    .buttonStyle(.borderedProminent)
-                TextField("Paste redirect URL here…", text: $vm.loginRedirectInput)
-                    .textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("Cancel") { vm.showLoginSheet = false }
-                    Spacer()
-                    Button("Complete Sign-In") { vm.completeLogin() }
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-            .padding(24)
-            .frame(width: 440)
-        }
-        .onAppear { vm.load(sync: false) }
     }
 }
 
