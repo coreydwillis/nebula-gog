@@ -11,6 +11,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from ..core.companions import (  # noqa: E402
+    CompanionSpec,
+    download_and_install_companion,
+    find_companion_for_game,
+    launch_companion,
+)
 from ..core.config import load_config  # noqa: E402
 from ..core.library import save_install_record  # noqa: E402
 from ..core.runner import (  # noqa: E402
@@ -64,6 +70,8 @@ class InstallWizard(Adw.Window):
 
         self.info: ShInstallerInfo | None = None
         self.runners: list[RunnerInfo] = []
+        self.companion: CompanionSpec | None = None
+        self.companion_installed = False
         self.install_dir: Path = Path(self.cfg["install_root"]) / self.installer_path.stem
         self.cancel_event = threading.Event()
         self.installing = False
@@ -221,6 +229,19 @@ class InstallWizard(Adw.Window):
         )
         box.append(self.options_group)
 
+        self.companion_row = Adw.SwitchRow(
+            title="Install Recommended Launcher",
+            subtitle="",
+            active=True,
+        )
+        self.companion_group = group(
+            "Recommended Enhancement",
+            "Optional community launcher that improves display, graphics, and compatibility.",
+            self.companion_row,
+        )
+        self.companion_group.set_visible(False)
+        box.append(self.companion_group)
+
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.back_eula_btn = button(
             "Back to EULA",
@@ -376,6 +397,7 @@ class InstallWizard(Adw.Window):
 
             self.install_dir = root / info.suggested_folder_name
             self._refresh_dest_info()
+            self._configure_companion(info.title)
 
             if info.eula_text:
                 self.eula_heading.set_text(f"{info.title} — License Agreement")
@@ -393,6 +415,7 @@ class InstallWizard(Adw.Window):
             self.meta_label.set_text(f"Windows Installer • {format_bytes(size)}")
             self.install_dir = root / self.installer_path.stem
             self._refresh_dest_info()
+            self._configure_companion(title)
 
             if runners:
                 self.runner_row.set_model(Gtk.StringList.new([r.name for r in runners]))
@@ -411,6 +434,19 @@ class InstallWizard(Adw.Window):
 
             self.stack.set_visible_child_name("options")
         return False
+
+    def _configure_companion(self, title: str) -> None:
+        pid = self.product_id or (
+            int(self.info.gog_id) if (self.info and self.info.gog_id.isdigit()) else 0
+        )
+        self.companion = find_companion_for_game(title, pid)
+        if self.companion:
+            self.companion_row.set_title(esc(f"Install {self.companion.name} (Recommended)"))
+            self.companion_row.set_subtitle(esc(self.companion.description))
+            self.companion_row.set_active(self.companion.recommended_by_default)
+            self.companion_group.set_visible(True)
+        else:
+            self.companion_group.set_visible(False)
 
     def _refresh_dest_info(self) -> None:
         self.dest_row.set_subtitle(esc(str(self.install_dir)))
@@ -464,6 +500,7 @@ class InstallWizard(Adw.Window):
         self.stack.set_visible_child_name("progress")
 
         create_menu_entry = self.shortcut_row.get_active()
+        want_companion = bool(self.companion and self.companion_row.get_active())
         chosen_runner: RunnerInfo | None = None
         if not self.is_linux_sh and self.runners:
             idx = self.runner_row.get_selected()
@@ -519,7 +556,30 @@ class InstallWizard(Adw.Window):
                 if create_menu_entry:
                     create_shortcut(key, game_title, self.install_dir)
 
-                GLib.idle_add(self._on_install_success, key, game_title, runner_kind, runner_path)
+                companion_ok = False
+                if want_companion and self.companion and not self.cancel_event.is_set():
+                    try:
+                        download_and_install_companion(
+                            self.companion,
+                            on_progress=on_progress,
+                            on_log=on_log,
+                            cancel_event=self.cancel_event,
+                        )
+                        companion_ok = True
+                    except Exception as comp_exc:
+                        on_log(
+                            f"Could not install {self.companion.name} ({comp_exc}). "
+                            "You can install it later from the game's page."
+                        )
+
+                GLib.idle_add(
+                    self._on_install_success,
+                    key,
+                    game_title,
+                    runner_kind,
+                    runner_path,
+                    companion_ok,
+                )
             except Exception as exc:
                 GLib.idle_add(self._on_install_failed, str(exc))
 
@@ -547,13 +607,22 @@ class InstallWizard(Adw.Window):
         self.cancel_event.set()
 
     def _on_install_success(
-        self, key: str, title: str, runner_kind: str, runner_path: str
+        self,
+        key: str,
+        title: str,
+        runner_kind: str,
+        runner_path: str,
+        companion_ok: bool = False,
     ) -> bool:
         self.installing = False
         self.installed_key = key
+        self.companion_installed = companion_ok
         self._installed_runner = (runner_kind, runner_path)
         self.done_page.set_title(f"{title} Installed")
-        self.done_page.set_description(esc(f"Installed to {self.install_dir}"))
+        desc = f"Installed to {self.install_dir}"
+        if companion_ok and self.companion:
+            desc += f"\n{self.companion.name} is also installed and ready."
+        self.done_page.set_description(esc(desc))
         self.stack.set_visible_child_name("done")
         if self.on_installed:
             self.on_installed()
@@ -571,6 +640,13 @@ class InstallWizard(Adw.Window):
         return False
 
     def _play_now(self) -> None:
+        if self.companion_installed and self.companion:
+            try:
+                launch_companion(self.companion, self.install_dir)
+                self.close()
+                return
+            except Exception:
+                pass
         kind, path = getattr(self, "_installed_runner", ("native", ""))
         try:
             launch_installed_game(self.install_dir, runner_kind=kind, runner_path=path)

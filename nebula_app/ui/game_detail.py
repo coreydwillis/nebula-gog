@@ -11,6 +11,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from ..core.companions import (  # noqa: E402
+    CompanionSpec,
+    download_and_install_companion,
+    find_companion_for_game,
+    is_companion_installed,
+    launch_companion,
+)
 from ..core.config import default_downloads_dir, load_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     RemoteInstaller,
@@ -21,7 +28,7 @@ from ..core.gog_auth import (  # noqa: E402
 from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
-from .widgets import action_row, button, esc, group, open_folder, texture_from_path  # noqa: E402
+from .widgets import action_row, button, esc, group, open_folder, open_uri, texture_from_path  # noqa: E402
 
 
 class GameDetailView(Gtk.ScrolledWindow):
@@ -150,6 +157,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         hero.append(info_box)
         self.body.append(hero)
 
+        # Recommended companion / enhancement launcher card
+        companion = find_companion_for_game(entry.title, entry.product_id)
+        if companion:
+            self.body.append(self._build_companion_group(companion, entry))
+
         # Installed management group
         if entry.installed:
             shortcut_row = Adw.SwitchRow(
@@ -185,6 +197,87 @@ class GameDetailView(Gtk.ScrolledWindow):
         # Remote GOG installers placeholder container
         self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.remote_box)
+
+    def _build_companion_group(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
+        installed = is_companion_installed(spec)
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        prog_bar = Gtk.ProgressBar(show_text=True, visible=False, margin_top=6)
+
+        if installed:
+            launch_btn = button(
+                f"Open {spec.name}",
+                lambda s=spec, e=entry: self._launch_companion(s, e),
+                icon="media-playback-start-symbolic",
+                styles=("suggested-action",),
+            )
+            btn_box.append(launch_btn)
+            update_btn = button(
+                "Update",
+                lambda s=spec, bar=prog_bar: self._install_companion(s, bar),
+                styles=("flat",),
+            )
+            btn_box.append(update_btn)
+        else:
+            inst_btn = button(
+                "Install (Recommended)",
+                lambda s=spec, bar=prog_bar: self._install_companion(s, bar),
+                icon="folder-download-symbolic",
+                styles=("suggested-action",),
+            )
+            btn_box.append(inst_btn)
+
+        repo_btn = button(
+            "GitHub",
+            lambda u=spec.repo_url: open_uri(self.window, u),
+            icon="external-link-symbolic",
+            styles=("flat",),
+        )
+        btn_box.append(repo_btn)
+
+        row = action_row(spec.name, spec.description, btn_box)
+        grp = group(
+            "Recommended Enhancement",
+            "Community launcher for a better experience with this game.",
+            row,
+        )
+        grp.add(prog_bar)
+        return grp
+
+    def _launch_companion(self, spec: CompanionSpec, entry: GameEntry) -> None:
+        try:
+            gdir = Path(entry.install_dir) if entry.install_dir else None
+            launch_companion(spec, gdir)
+            self.on_toast(f"Launching {spec.name}…")
+        except Exception as exc:
+            self.on_toast(f"Could not launch {spec.name}: {exc}")
+
+    def _install_companion(self, spec: CompanionSpec, prog_bar: Gtk.ProgressBar) -> None:
+        prog_bar.set_visible(True)
+        prog_bar.set_fraction(0.0)
+        prog_bar.set_text(f"Downloading {spec.name}…")
+
+        def on_prog(frac: float, msg: str) -> None:
+            GLib.idle_add(self._set_dl_prog, prog_bar, frac, msg)
+
+        def worker() -> None:
+            try:
+                tag = download_and_install_companion(spec, on_progress=on_prog)
+                GLib.idle_add(self._on_companion_done, prog_bar, spec.name, tag, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_companion_done, prog_bar, spec.name, "", str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_companion_done(
+        self, prog_bar: Gtk.ProgressBar, name: str, tag: str, err: str
+    ) -> bool:
+        prog_bar.set_visible(False)
+        if err:
+            self.on_toast(f"Could not install {name}: {err}")
+        else:
+            self.on_toast(f"Installed {name} ({tag})")
+            self._rebuild()
+        return False
 
     def _apply_cover(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
         tex = texture_from_path(path)

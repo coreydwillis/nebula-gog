@@ -1,0 +1,246 @@
+"""Extensible registry of recommended game launchers, mods, and enhancements.
+
+Links GOG games (such as Psychonauts and Call of Cthulhu: Dark Corners of the Earth)
+to companion Flatpak launchers/enhancers hosted on GitHub Releases. Users can also
+extend this list via ~/.config/nebula/companions.json.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import tempfile
+import threading
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .config import config_dir
+from .runner import wrap_host_command
+
+USER_AGENT = "Nebula/0.1 (Linux)"
+
+
+@dataclass
+class CompanionSpec:
+    id: str
+    name: str
+    description: str
+    github_repo: str
+    flatpak_app_id: str
+    asset_suffix: str = ".flatpak"
+    match_titles: tuple[str, ...] = ()
+    exclude_titles: tuple[str, ...] = ()
+    match_product_ids: tuple[int, ...] = ()
+    recommended_by_default: bool = True
+    passes_game_dir_flag: bool = False
+    website: str = ""
+
+    @property
+    def repo_url(self) -> str:
+        return self.website or f"https://github.com/{self.github_repo}"
+
+
+BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
+    CompanionSpec(
+        id="psychonauts-launcher",
+        name="Psychonauts Launcher",
+        description=(
+            "Configure resolution, fullscreen, VSync, shadows, anti-aliasing, gamma, "
+            "and SDL video driver before launching Psychonauts."
+        ),
+        github_repo="coreydwillis/psychonauts-launcher",
+        flatpak_app_id="io.github.coreydwillis.PsychonautsLauncher",
+        asset_suffix=".flatpak",
+        match_titles=("psychonauts",),
+        exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
+        recommended_by_default=True,
+        passes_game_dir_flag=True,
+    ),
+    CompanionSpec(
+        id="dcote-launcher",
+        name="Dark Corners of the Earth Launcher",
+        description=(
+            "Native Linux enhancement launcher with widescreen, modern controller support, "
+            "graphics fixes, and mod packs for Call of Cthulhu: Dark Corners of the Earth."
+        ),
+        github_repo="coreydwillis/DCotE-Launcher",
+        flatpak_app_id="io.github.coreydwillis.DCoTELauncher",
+        asset_suffix=".flatpak",
+        match_titles=(
+            "call of cthulhu dark corners of the earth",
+            "dark corners of the earth",
+            "dcote",
+        ),
+        recommended_by_default=True,
+        passes_game_dir_flag=False,
+    ),
+)
+
+
+def _normalize_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def custom_companions_path() -> Path:
+    return config_dir() / "companions.json"
+
+
+def all_companions() -> list[CompanionSpec]:
+    """Returns built-in companions plus any user-defined entries in companions.json."""
+    items = list(BUILTIN_COMPANIONS)
+    custom_file = custom_companions_path()
+    if custom_file.is_file():
+        try:
+            raw = json.loads(custom_file.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                for entry in raw:
+                    if not isinstance(entry, dict) or not entry.get("github_repo"):
+                        continue
+                    items.append(
+                        CompanionSpec(
+                            id=str(entry.get("id") or entry["github_repo"]),
+                            name=str(entry.get("name") or entry["github_repo"]),
+                            description=str(entry.get("description") or ""),
+                            github_repo=str(entry["github_repo"]),
+                            flatpak_app_id=str(entry.get("flatpak_app_id") or ""),
+                            asset_suffix=str(entry.get("asset_suffix") or ".flatpak"),
+                            match_titles=tuple(entry.get("match_titles") or ()),
+                            exclude_titles=tuple(entry.get("exclude_titles") or ()),
+                            match_product_ids=tuple(int(x) for x in (entry.get("match_product_ids") or ())),
+                            recommended_by_default=bool(entry.get("recommended_by_default", True)),
+                            passes_game_dir_flag=bool(entry.get("passes_game_dir_flag", False)),
+                            website=str(entry.get("website") or ""),
+                        )
+                    )
+        except (OSError, ValueError):
+            pass
+    return items
+
+
+def find_companion_for_game(title: str, product_id: int = 0) -> CompanionSpec | None:
+    """Finds a matching recommended launcher/mod companion for a game."""
+    norm = _normalize_title(title)
+    for spec in all_companions():
+        if product_id and product_id in spec.match_product_ids:
+            return spec
+        if any(_normalize_title(ex) in norm for ex in spec.exclude_titles):
+            continue
+        for pat in spec.match_titles:
+            norm_pat = _normalize_title(pat)
+            if not norm_pat:
+                continue
+            if norm == norm_pat or norm_pat in norm:
+                return spec
+    return None
+
+
+def is_companion_installed(spec: CompanionSpec) -> bool:
+    if not spec.flatpak_app_id:
+        return False
+    cmd = wrap_host_command(["flatpak", "info", spec.flatpak_app_id])
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+def fetch_latest_companion_asset(spec: CompanionSpec) -> tuple[str, str, str]:
+    """Returns (tag, filename, download_url) from the companion's GitHub Releases."""
+    url = f"https://api.github.com/repos/{spec.github_repo}/releases?per_page=10"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        releases = json.loads(resp.read().decode("utf-8"))
+
+    suffix = spec.asset_suffix.lower()
+    for rel in releases:
+        if rel.get("draft"):
+            continue
+        tag = str(rel.get("tag_name") or "")
+        for asset in rel.get("assets") or []:
+            name = str(asset.get("name") or "")
+            dl = str(asset.get("browser_download_url") or "")
+            if name.lower().endswith(suffix) and dl:
+                return tag, name, dl
+
+    raise RuntimeError(
+        f"No downloadable '{spec.asset_suffix}' release asset found in {spec.github_repo}."
+    )
+
+
+def download_and_install_companion(
+    spec: CompanionSpec,
+    on_progress: Callable[[float, str], None] | None = None,
+    on_log: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """Downloads the latest Flatpak release of a companion and installs it for the user."""
+    if on_progress:
+        on_progress(0.0, f"Checking latest {spec.name} release…")
+    tag, filename, dl_url = fetch_latest_companion_asset(spec)
+    if on_log:
+        on_log(f"Downloading {spec.name} ({tag}): {filename}")
+
+    with tempfile.TemporaryDirectory(prefix="nebula-companion-") as tmp:
+        bundle_path = Path(tmp) / filename
+        req = urllib.request.Request(dl_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(bundle_path, "wb") as out:
+                while True:
+                    if cancel_event and cancel_event.is_set():
+                        raise RuntimeError("Companion install cancelled.")
+                    chunk = resp.read(128 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if on_progress and total > 0:
+                        on_progress(0.65 * (done / total), f"Downloading {spec.name}…")
+
+        if on_progress:
+            on_progress(0.75, f"Installing {spec.name}…")
+        if on_log:
+            on_log(f"Installing Flatpak bundle {filename}…")
+
+        cmd = wrap_host_command(
+            ["flatpak", "install", "--user", "-y", "--noninteractive", "--reinstall", str(bundle_path)]
+        )
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if proc.stdout and on_log:
+            for line in proc.stdout.splitlines():
+                on_log(line)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"Failed to install {spec.name} (flatpak exited {proc.returncode})."
+            )
+
+    if on_progress:
+        on_progress(1.0, f"{spec.name} installed")
+    return tag
+
+
+def launch_companion(spec: CompanionSpec, game_dir: Path | None = None) -> subprocess.Popen:
+    """Launches an installed companion Flatpak."""
+    raw = ["flatpak", "run", spec.flatpak_app_id]
+    if spec.passes_game_dir_flag and game_dir:
+        raw.extend(["--game-dir", str(game_dir)])
+    cmd = wrap_host_command(raw)
+    return subprocess.Popen(cmd)
