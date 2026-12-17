@@ -7,6 +7,7 @@ import unittest
 
 from nebula_app.core.companions import (
     find_companion_for_game,
+    find_companions_for_game,
     get_use_companion_on_play,
     is_version_outdated,
     set_use_companion_on_play,
@@ -24,6 +25,9 @@ class TestCompanions(unittest.TestCase):
                 self.assertFalse(get_use_companion_on_play("gog-1"))
                 set_use_companion_on_play("gog-1", True)
                 self.assertTrue(get_use_companion_on_play("gog-1"))
+                set_use_companion_on_play("gog-1", True, spec_id="psycoopdx")
+                self.assertTrue(get_use_companion_on_play("gog-1", spec_id="psycoopdx"))
+                self.assertFalse(get_use_companion_on_play("gog-1", spec_id="psychonauts-launcher"))
             finally:
                 if old_cfg is None:
                     os.environ.pop("XDG_CONFIG_HOME", None)
@@ -45,8 +49,16 @@ class TestCompanions(unittest.TestCase):
         self.assertEqual(c1.id, "psychonauts-launcher")
         self.assertTrue(c1.recommended_by_default)
 
+        all_psy = find_companions_for_game("Psychonauts")
+        ids = [c.id for c in all_psy]
+        self.assertEqual(ids, ["psychonauts-launcher", "psycoopdx"])
+        coop = all_psy[1]
+        self.assertEqual(coop.badge, "Early Preview")
+        self.assertFalse(coop.recommended_by_default)
+
         c2 = find_companion_for_game("Psychonauts 2")
         self.assertIsNone(c2)
+        self.assertEqual(find_companions_for_game("Psychonauts 2"), [])
 
     def test_matches_dark_corners_of_the_earth(self) -> None:
         c = find_companion_for_game("Call of Cthulhu: Dark Corners of the Earth")

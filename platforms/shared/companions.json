@@ -12,6 +12,19 @@
     "passes_game_dir_flag": true
   },
   {
+    "id": "psycoopdx",
+    "name": "psycoopdx Multiplayer Mod",
+    "description": "Early Preview: online co-op campaign, Hide & Seek, and Tag multiplayer mod for Psychonauts (2005) with shared progression and LAN/Invite Code lobbies. Under active development; expect rough edges.",
+    "github_repo": "coreydwillis/psycoopdx",
+    "flatpak_app_id": "io.github.coreydwillis.PsyCoopDX",
+    "asset_suffix": ".flatpak",
+    "match_titles": ["psychonauts"],
+    "exclude_titles": ["psychonauts 2", "psychonauts in the rhombus"],
+    "recommended_by_default": false,
+    "passes_game_dir_flag": true,
+    "badge": "Early Preview"
+  },
+  {
     "id": "dcote-launcher",
     "name": "Dark Corners of the Earth Launcher",
     "description": "Enhanced launcher with widescreen, modern controller support, graphics fixes, multiplayer, and mod packs for Call of Cthulhu: Dark Corners of the Earth.",

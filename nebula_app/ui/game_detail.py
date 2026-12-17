@@ -24,7 +24,7 @@ from ..core.companions import (  # noqa: E402
     CompanionSpec,
     check_companion_update,
     download_and_install_companion,
-    find_companion_for_game,
+    find_companions_for_game,
     get_installed_companion_version,
     get_use_companion_on_play,
     is_companion_installed,
@@ -201,10 +201,10 @@ class GameDetailView(Gtk.ScrolledWindow):
         if entry.product_id:
             self._load_store_metadata_async(entry.product_id, gen)
 
-        # ---- Recommended companion / enhancement launcher card ----
-        companion = find_companion_for_game(entry.title, entry.product_id)
-        if companion:
-            self.body.append(self._build_companion_group(companion, entry))
+        # ---- Recommended companion / enhancement launcher cards ----
+        companions = find_companions_for_game(entry.title, entry.product_id)
+        if companions:
+            self.body.append(self._build_companions_group(companions, entry))
 
         # ---- User Tags ----
         self.body.append(self._build_tags_group(entry))
@@ -814,7 +814,19 @@ class GameDetailView(Gtk.ScrolledWindow):
 
     # ---- Companions ----
 
-    def _build_companion_group(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
+    def _build_companions_group(
+        self, specs: list[CompanionSpec], entry: GameEntry
+    ) -> Gtk.Widget:
+        rows = [self._build_companion_row(spec, entry) for spec in specs]
+        heading = "Recommended Enhancements" if len(specs) > 1 else "Recommended Enhancement"
+        subtitle = (
+            "Community launchers and mods for a better experience with this game."
+            if len(specs) > 1
+            else "Community launcher for a better experience with this game."
+        )
+        return group(heading, subtitle, *rows)
+
+    def _build_companion_row(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
         installed = is_companion_installed(spec)
         ver = get_installed_companion_version(spec) if installed else ""
 
@@ -827,9 +839,18 @@ class GameDetailView(Gtk.ScrolledWindow):
             margin_end=16,
         )
 
-        # Header line: Title + optional Update badge + subtle GitHub icon button
+        # Header line: Title + optional status/Early Preview badge + Update badge + GitHub link
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         hdr.append(Gtk.Label(label=spec.name, css_classes=["heading"], xalign=0))
+
+        if spec.badge:
+            hdr.append(
+                Gtk.Label(
+                    label=spec.badge,
+                    css_classes=["gog-pill-badge", "gog-pill-update"],
+                    valign=Gtk.Align.CENTER,
+                )
+            )
 
         update_badge = Gtk.Label(
             label="Update Available",
@@ -900,22 +921,23 @@ class GameDetailView(Gtk.ScrolledWindow):
         if installed:
             use_cb = Gtk.CheckButton(
                 label=f"Launch {spec.name} when pressing Play",
-                active=get_use_companion_on_play(entry.key, default=True),
+                active=get_use_companion_on_play(
+                    entry.key,
+                    default=spec.recommended_by_default,
+                    spec_id=spec.id,
+                ),
                 margin_top=2,
             )
             use_cb.connect(
                 "toggled",
-                lambda cb, k=entry.key: self._on_use_companion_toggled(k, cb.get_active()),
+                lambda cb, k=entry.key, s=spec: self._on_use_companion_toggled(
+                    k, cb.get_active(), s
+                ),
             )
             card.append(use_cb)
         card.append(prog_bar)
 
         row = Adw.PreferencesRow(activatable=False, child=card)
-        grp = group(
-            "Recommended Enhancement",
-            "Community launcher for a better experience with this game.",
-            row,
-        )
 
         if installed and update_btn is not None:
             gen = self._load_gen
@@ -940,7 +962,7 @@ class GameDetailView(Gtk.ScrolledWindow):
 
             threading.Thread(target=check_worker, daemon=True).start()
 
-        return grp
+        return row
 
     def _flag_companion_update(
         self,
@@ -1012,11 +1034,14 @@ class GameDetailView(Gtk.ScrolledWindow):
             stack.set_visible_child_name("cover")
         return False
 
-    def _on_use_companion_toggled(self, game_key: str, active: bool) -> None:
-        set_use_companion_on_play(game_key, active)
+    def _on_use_companion_toggled(
+        self, game_key: str, active: bool, spec: CompanionSpec
+    ) -> None:
+        set_use_companion_on_play(game_key, active, spec_id=spec.id)
         self.on_toast(
-            "Play will launch this enhancement" if active else "Play will launch the game directly"
+            f"Play will launch {spec.name}" if active else "Play will launch the game directly"
         )
+        self._rebuild()
 
     def _on_play(self) -> None:
         if not self.entry:

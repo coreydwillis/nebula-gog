@@ -37,6 +37,7 @@ class CompanionSpec:
     recommended_by_default: bool = True
     passes_game_dir_flag: bool = False
     website: str = ""
+    badge: str = ""
 
     @property
     def repo_url(self) -> str:
@@ -58,6 +59,23 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
         recommended_by_default=True,
         passes_game_dir_flag=True,
+    ),
+    CompanionSpec(
+        id="psycoopdx",
+        name="psycoopdx Multiplayer Mod",
+        description=(
+            "Early Preview: online co-op campaign, Hide & Seek, and Tag multiplayer mod "
+            "for Psychonauts (2005) with shared progression and LAN/Invite Code lobbies. "
+            "Under active development; expect rough edges."
+        ),
+        github_repo="coreydwillis/psycoopdx",
+        flatpak_app_id="io.github.coreydwillis.PsyCoopDX",
+        asset_suffix=".flatpak",
+        match_titles=("psychonauts",),
+        exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
+        recommended_by_default=False,
+        passes_game_dir_flag=True,
+        badge="Early Preview",
     ),
     CompanionSpec(
         id="dcote-launcher",
@@ -113,6 +131,7 @@ def all_companions() -> list[CompanionSpec]:
                             recommended_by_default=bool(entry.get("recommended_by_default", True)),
                             passes_game_dir_flag=bool(entry.get("passes_game_dir_flag", False)),
                             website=str(entry.get("website") or ""),
+                            badge=str(entry.get("badge") or ""),
                         )
                     )
         except (OSError, ValueError):
@@ -120,12 +139,18 @@ def all_companions() -> list[CompanionSpec]:
     return items
 
 
-def find_companion_for_game(title: str, product_id: int = 0) -> CompanionSpec | None:
-    """Finds a matching recommended launcher/mod companion for a game."""
+def find_companions_for_game(title: str, product_id: int = 0) -> list[CompanionSpec]:
+    """Returns all matching recommended launchers/mods for a game."""
     norm = _normalize_title(title)
+    matches: list[CompanionSpec] = []
+    seen: set[str] = set()
     for spec in all_companions():
+        if spec.id in seen:
+            continue
         if product_id and product_id in spec.match_product_ids:
-            return spec
+            matches.append(spec)
+            seen.add(spec.id)
+            continue
         if any(_normalize_title(ex) in norm for ex in spec.exclude_titles):
             continue
         for pat in spec.match_titles:
@@ -133,8 +158,16 @@ def find_companion_for_game(title: str, product_id: int = 0) -> CompanionSpec | 
             if not norm_pat:
                 continue
             if norm == norm_pat or norm_pat in norm:
-                return spec
-    return None
+                matches.append(spec)
+                seen.add(spec.id)
+                break
+    return matches
+
+
+def find_companion_for_game(title: str, product_id: int = 0) -> CompanionSpec | None:
+    """Finds the primary matching recommended launcher/mod companion for a game."""
+    matches = find_companions_for_game(title, product_id)
+    return matches[0] if matches else None
 
 
 def companion_versions_path() -> Path:
@@ -347,27 +380,44 @@ def companion_prefs_path() -> Path:
     return config_dir() / "companion_prefs.json"
 
 
-def _load_companion_prefs() -> dict[str, bool]:
+def _load_companion_prefs() -> dict[str, bool | str]:
     p = companion_prefs_path()
     if not p.is_file():
         return {}
     try:
         raw = json.loads(p.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            return {str(k): bool(v) for k, v in raw.items()}
+            out: dict[str, bool | str] = {}
+            for k, v in raw.items():
+                out[str(k)] = v if isinstance(v, (bool, str)) else bool(v)
+            return out
     except (OSError, ValueError):
         pass
     return {}
 
 
-def get_use_companion_on_play(game_key: str, default: bool = True) -> bool:
+def get_use_companion_on_play(
+    game_key: str, default: bool = True, spec_id: str | None = None
+) -> bool:
     prefs = _load_companion_prefs()
-    return prefs.get(game_key, default)
+    val = prefs.get(game_key, default)
+    if isinstance(val, str):
+        if not val:
+            return False
+        return True if spec_id is None else (val == spec_id)
+    return bool(val)
 
 
-def set_use_companion_on_play(game_key: str, enabled: bool) -> None:
+def set_use_companion_on_play(
+    game_key: str, enabled: bool, spec_id: str | None = None
+) -> None:
     prefs = _load_companion_prefs()
-    prefs[game_key] = bool(enabled)
+    if enabled and spec_id:
+        prefs[game_key] = spec_id
+    elif enabled:
+        prefs[game_key] = True
+    else:
+        prefs[game_key] = False
     _atomic_write_json(companion_prefs_path(), prefs)
 
 
@@ -375,14 +425,25 @@ def should_launch_with_companion(
     title: str, game_key: str, product_id: int = 0
 ) -> CompanionSpec | None:
     """Returns the CompanionSpec if Play should launch it instead of the raw game."""
-    spec = find_companion_for_game(title, product_id)
-    if not spec:
+    specs = find_companions_for_game(title, product_id)
+    if not specs:
         return None
-    if not get_use_companion_on_play(game_key, default=True):
+    prefs = _load_companion_prefs()
+    pref = prefs.get(game_key, True)
+    if pref is False or pref == "":
         return None
-    if not is_companion_installed(spec):
+    if isinstance(pref, str):
+        for spec in specs:
+            if spec.id == pref and is_companion_installed(spec):
+                return spec
         return None
-    return spec
+    for spec in specs:
+        if spec.recommended_by_default and is_companion_installed(spec):
+            return spec
+    for spec in specs:
+        if is_companion_installed(spec):
+            return spec
+    return None
 
 
 def launch_companion(spec: CompanionSpec, game_dir: Path | None = None) -> subprocess.Popen:

@@ -14,7 +14,7 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 from ..core.companions import (  # noqa: E402
     CompanionSpec,
     download_and_install_companion,
-    find_companion_for_game,
+    find_companions_for_game,
     launch_companion,
 )
 from ..core.config import load_config  # noqa: E402
@@ -229,15 +229,10 @@ class InstallWizard(Adw.Window):
         )
         box.append(self.options_group)
 
-        self.companion_row = Adw.SwitchRow(
-            title="Install Recommended Launcher",
-            subtitle="",
-            active=True,
-        )
+        self.companion_rows: list[tuple[CompanionSpec, Adw.SwitchRow]] = []
         self.companion_group = group(
-            "Recommended Enhancement",
-            "Optional community launcher that improves display, graphics, and compatibility.",
-            self.companion_row,
+            "Recommended Enhancements",
+            "Optional community launchers and mods for this game.",
         )
         self.companion_group.set_visible(False)
         box.append(self.companion_group)
@@ -443,11 +438,22 @@ class InstallWizard(Adw.Window):
         pid = self.product_id or (
             int(self.info.gog_id) if (self.info and self.info.gog_id.isdigit()) else 0
         )
-        self.companion = find_companion_for_game(title, pid)
-        if self.companion:
-            self.companion_row.set_title(esc(f"Install {self.companion.name} (Recommended)"))
-            self.companion_row.set_subtitle(esc(self.companion.description))
-            self.companion_row.set_active(self.companion.recommended_by_default)
+        for _spec, row in self.companion_rows:
+            self.companion_group.remove(row)
+        self.companion_rows.clear()
+
+        specs = find_companions_for_game(title, pid)
+        self.companion = specs[0] if specs else None
+        if specs:
+            for spec in specs:
+                tag = spec.badge or ("Recommended" if spec.recommended_by_default else "Optional")
+                row = Adw.SwitchRow(
+                    title=esc(f"Install {spec.name} ({tag})"),
+                    subtitle=esc(spec.description),
+                    active=spec.recommended_by_default,
+                )
+                self.companion_group.add(row)
+                self.companion_rows.append((spec, row))
             self.companion_group.set_visible(True)
         else:
             self.companion_group.set_visible(False)
@@ -504,7 +510,9 @@ class InstallWizard(Adw.Window):
         self.stack.set_visible_child_name("progress")
 
         create_menu_entry = self.shortcut_row.get_active()
-        want_companion = bool(self.companion and self.companion_row.get_active())
+        wanted_companions = [
+            spec for spec, row in self.companion_rows if row.get_active()
+        ]
         chosen_runner: RunnerInfo | None = None
         if not self.is_linux_sh and self.runners:
             idx = self.runner_row.get_selected()
@@ -561,10 +569,12 @@ class InstallWizard(Adw.Window):
                     create_shortcut(key, game_title, self.install_dir)
 
                 companion_ok = False
-                if want_companion and self.companion and not self.cancel_event.is_set():
+                for comp in wanted_companions:
+                    if self.cancel_event.is_set():
+                        break
                     try:
                         download_and_install_companion(
-                            self.companion,
+                            comp,
                             on_progress=on_progress,
                             on_log=on_log,
                             cancel_event=self.cancel_event,
@@ -572,7 +582,7 @@ class InstallWizard(Adw.Window):
                         companion_ok = True
                     except Exception as comp_exc:
                         on_log(
-                            f"Could not install {self.companion.name} ({comp_exc}). "
+                            f"Could not install {comp.name} ({comp_exc}). "
                             "You can install it later from the game's page."
                         )
 
