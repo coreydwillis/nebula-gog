@@ -443,29 +443,35 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         self.lib_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
 
-        # Empty library state
+        # Empty library state (dynamically updated based on active filter & auth state)
         self.empty_status = Adw.StatusPage(
             icon_name="applications-games-symbolic",
             title="No Games Yet",
             description="Drop a GOG .sh or .exe installer here, or sign in to your GOG account.",
         )
         empty_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, halign=Gtk.Align.CENTER)
-        empty_btns.append(
-            button(
-                "Sign In to GOG",
-                self.open_login_dialog,
-                icon="avatar-default-symbolic",
-                styles=("suggested-action", "pill"),
-            )
+        self.empty_sign_in_btn = button(
+            "Sign In to GOG",
+            self.open_login_dialog,
+            icon="avatar-default-symbolic",
+            styles=("suggested-action", "pill"),
         )
-        empty_btns.append(
-            button(
-                "Install File…",
-                self.pick_installer_file,
-                icon="document-open-symbolic",
-                styles=("pill",),
-            )
+        self.empty_sync_btn = button(
+            "Sync GOG Library",
+            self.sync_gog_library,
+            icon="emblem-synchronizing-symbolic",
+            styles=("suggested-action", "pill"),
         )
+        self.empty_sync_btn.set_visible(False)
+        self.empty_install_btn = button(
+            "Install File…",
+            self.pick_installer_file,
+            icon="document-open-symbolic",
+            styles=("pill",),
+        )
+        empty_btns.append(self.empty_sign_in_btn)
+        empty_btns.append(self.empty_sync_btn)
+        empty_btns.append(self.empty_install_btn)
         self.empty_status.set_child(empty_btns)
         self.lib_stack.add_named(self.empty_status, "empty")
 
@@ -861,6 +867,62 @@ class LauncherWindow(Adw.ApplicationWindow):
             container.remove(child)
             child = nxt
 
+    def _update_empty_status(self) -> None:
+        signed_in = load_tokens() is not None
+        self.empty_sign_in_btn.set_visible(False)
+        self.empty_sync_btn.set_visible(False)
+        self.empty_install_btn.set_visible(False)
+
+        if self.search_text or self.selected_tags:
+            self.empty_status.set_icon_name("system-search-symbolic")
+            self.empty_status.set_title("No Matching Games")
+            self.empty_status.set_description("Try clearing your search or tag filter.")
+            return
+
+        if getattr(self, "active_saved_view", None) is not None:
+            self.empty_status.set_icon_name("starred-symbolic")
+            self.empty_status.set_title(f"No Games in {self.active_saved_view.name}")
+            self.empty_status.set_description("No games match this saved view's filters yet.")
+            return
+
+        if self.active_filter == "hidden":
+            self.empty_status.set_icon_name("view-conceal-symbolic")
+            self.empty_status.set_title("No Hidden Games")
+            self.empty_status.set_description("Games you hide from their detail page will appear here.")
+            return
+
+        if self.active_filter == "recent":
+            self.empty_status.set_icon_name("document-open-recent-symbolic")
+            self.empty_status.set_title("No Recently Played Games")
+            self.empty_status.set_description("Games you launch in Nebula will appear here.")
+            return
+
+        if self.active_filter == "installed":
+            self.empty_status.set_icon_name("applications-games-symbolic")
+            self.empty_status.set_title("No Installed Games")
+            self.empty_status.set_description(
+                "Install a game from your GOG library or drop a .sh or .exe installer here."
+            )
+            self.empty_install_btn.set_visible(True)
+            self.empty_sign_in_btn.set_visible(not signed_in)
+            return
+
+        self.empty_status.set_icon_name("applications-games-symbolic")
+        if signed_in:
+            self.empty_status.set_title("No Games Here")
+            self.empty_status.set_description(
+                "Sync your GOG library or drop a GOG .sh or .exe installer here."
+            )
+            self.empty_sync_btn.set_visible(True)
+            self.empty_install_btn.set_visible(True)
+        else:
+            self.empty_status.set_title("No Games Yet")
+            self.empty_status.set_description(
+                "Drop a GOG .sh or .exe installer here, or sign in to your GOG account."
+            )
+            self.empty_sign_in_btn.set_visible(True)
+            self.empty_install_btn.set_visible(True)
+
     def _render_library(self) -> None:
         self._clear_container(self.flow_box)
         self._clear_container(self.list_box)
@@ -868,6 +930,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         games = self._filtered_games()
         if not games:
+            self._update_empty_status()
             self.lib_stack.set_visible_child_name("empty")
             self.content_title.set_subtitle("")
             return
