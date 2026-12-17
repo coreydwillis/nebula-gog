@@ -14,6 +14,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/core"
 cp .build/release/Nebula "$app/Contents/MacOS/Nebula"
 sed "s/@VERSION@/$version/g" Info.plist.in > "$app/Contents/Info.plist"
 cp -R ../../nebula_app "$app/Contents/Resources/core/"
+find "$app/Contents/Resources/core" -name '__pycache__' -type d -exec rm -rf {} +
 cp -R ../shared "$app/Contents/Resources/shared"
 
 # Generate AppIcon.icns from 1024x1024 AppIcon.png using macOS sips + iconutil

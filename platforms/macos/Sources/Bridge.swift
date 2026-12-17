@@ -73,6 +73,7 @@ final class NebulaBridge {
         proc.arguments = ["python3", "-m", "nebula_app.core.cli_bridge"] + args
         var env = ProcessInfo.processInfo.environment
         env["PYTHONPATH"] = corePythonPath
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         proc.environment = env
 
         let pipe = Pipe()
