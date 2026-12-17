@@ -827,7 +827,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         return group(heading, subtitle, *rows)
 
     def _build_companion_row(self, spec: CompanionSpec, entry: GameEntry) -> Gtk.Widget:
-        installed = is_companion_installed(spec)
+        installed = False if spec.is_gog_mod else is_companion_installed(spec)
         ver = get_installed_companion_version(spec) if installed else ""
 
         card = Gtk.Box(
@@ -864,7 +864,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         repo_btn = Gtk.Button(
             icon_name="external-link-symbolic",
             css_classes=["flat", "circular"],
-            tooltip_text=f"View {spec.name} on GitHub",
+            tooltip_text=f"View {spec.name} on {'GOG' if spec.is_gog_mod else 'GitHub'}",
             valign=Gtk.Align.CENTER,
         )
         repo_btn.connect("clicked", lambda *_, u=spec.repo_url: open_uri(self.window, u))
@@ -894,7 +894,22 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         launch_btn: Gtk.Button | None = None
         update_btn: Gtk.Button | None = None
-        if installed:
+        if spec.is_gog_mod:
+            dl_mod_btn = button(
+                "Download & Install",
+                lambda s=spec, bar=prog_bar: self._install_gog_mod(s, bar),
+                icon="folder-download-symbolic",
+                styles=("suggested-action",),
+            )
+            btn_box.append(dl_mod_btn)
+            store_btn = button(
+                "Get on GOG",
+                lambda u=spec.repo_url: open_uri(self.window, u),
+                icon="external-link-symbolic",
+                styles=("flat",),
+            )
+            btn_box.append(store_btn)
+        elif installed:
             launch_btn = button(
                 "Open",
                 lambda s=spec, e=entry: self._launch_companion(s, e),
@@ -996,6 +1011,57 @@ class GameDetailView(Gtk.ScrolledWindow):
             self.on_toast(f"Launching {spec.name}…")
         except Exception as exc:
             self.on_toast(f"Could not launch {spec.name}: {exc}")
+
+    def _install_gog_mod(self, spec: CompanionSpec, prog_bar: Gtk.ProgressBar) -> None:
+        prog_bar.set_visible(True)
+        prog_bar.set_fraction(0.0)
+        prog_bar.set_text(f"Checking GOG for {spec.name}…")
+
+        def on_prog(done: int, total: int, fname: str) -> None:
+            frac = (done / total) if total > 0 else 0.0
+            label = (
+                f"Downloading {fname}… ({done / 1048576:.0f} / {total / 1048576:.0f} MiB)"
+                if total > 0
+                else f"Downloading {fname}…"
+            )
+            GLib.idle_add(self._set_dl_prog, prog_bar, frac, label)
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    raise RuntimeError("Sign in to GOG first to download GOG mods.")
+                details = fetch_game_account_details(tokens, spec.gog_product_id)
+                chosen = pick_preferred_installer(details.installers)
+                if not chosen:
+                    raise RuntimeError(
+                        "Not in your GOG library yet. Click 'Get on GOG' to claim this free mod first."
+                    )
+                cfg = load_config()
+                dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
+                downloaded = download_installer(
+                    tokens,
+                    chosen.downlink,
+                    dest_dir,
+                    on_progress=on_prog,
+                    cancel_event=self._cancel_dl,
+                )
+                GLib.idle_add(self._on_gog_mod_done, prog_bar, downloaded, spec.gog_product_id, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_gog_mod_done, prog_bar, None, spec.gog_product_id, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_gog_mod_done(
+        self, prog_bar: Gtk.ProgressBar, path: Path | None, pid: int, err: str
+    ) -> bool:
+        prog_bar.set_visible(False)
+        if err or path is None:
+            self.on_toast(err or "Could not download GOG mod.")
+        else:
+            self.on_toast(f"Downloaded {path.name}")
+            self.on_install_file(path, pid)
+        return False
 
     def _install_companion(self, spec: CompanionSpec, prog_bar: Gtk.ProgressBar) -> None:
         prog_bar.set_visible(True)

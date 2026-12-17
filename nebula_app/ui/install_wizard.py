@@ -442,7 +442,7 @@ class InstallWizard(Adw.Window):
             self.companion_group.remove(row)
         self.companion_rows.clear()
 
-        specs = find_companions_for_game(title, pid)
+        specs = [s for s in find_companions_for_game(title, pid) if not s.is_gog_mod]
         self.companion = specs[0] if specs else None
         if specs:
             for spec in specs:

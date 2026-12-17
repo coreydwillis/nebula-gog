@@ -70,6 +70,30 @@ class TestCompanions(unittest.TestCase):
     def test_returns_none_for_unlinked_game(self) -> None:
         self.assertIsNone(find_companion_for_game("Some Random Indie Game"))
 
+    def test_matches_official_gog_mods(self) -> None:
+        from nebula_app.core.companions import BUILTIN_COMPANIONS
+
+        gog_mods = [c for c in BUILTIN_COMPANIONS if c.is_gog_mod]
+        self.assertEqual(len(gog_mods), 30)
+
+        f4_ids = [c.id for c in find_companions_for_game("Fallout 4: Game of the Year Edition")]
+        self.assertIn("gog-mod-fallout-london", f4_ids)
+        self.assertIn("gog-mod-america-rising-2", f4_ids)
+
+        mw_ids = [c.id for c in find_companions_for_game("The Elder Scrolls III: Morrowind GOTY")]
+        self.assertIn("gog-mod-openmw", mw_ids)
+        self.assertIn("gog-mod-tamriel-rebuilt", mw_ids)
+
+        d1_ids = [c.id for c in find_companions_for_game("Diablo + Hellfire")]
+        self.assertIn("gog-mod-devilutionx", d1_ids)
+        self.assertIn("gog-mod-diablo-belzebub", d1_ids)
+        self.assertEqual(find_companions_for_game("Diablo II"), [])
+
+        vtmb = find_companions_for_game("Vampire: The Masquerade - Bloodlines")
+        self.assertEqual([c.id for c in vtmb], ["gog-mod-vtmb-unofficial-patch"])
+        self.assertTrue(vtmb[0].is_gog_mod)
+        self.assertEqual(vtmb[0].badge, "GOG Mod")
+
 
 if __name__ == "__main__":
     unittest.main()
