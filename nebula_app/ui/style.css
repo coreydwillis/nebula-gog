@@ -44,3 +44,15 @@
   outline: 2px dashed @accent_bg_color;
   outline-offset: -8px;
 }
+
+.gog-thumb {
+  border-radius: 6px;
+}
+
+.gog-details-row {
+  padding: 10px 14px;
+}
+
+.gog-view-popover {
+  padding: 12px;
+}

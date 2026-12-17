@@ -14,6 +14,7 @@ from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
 from ..core.gog_auth import RemoteGame, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
 from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
+from ..core.runner import launch_installed_game  # noqa: E402
 from .game_detail import GameDetailView  # noqa: E402
 from .install_wizard import InstallWizard  # noqa: E402
 from .login_dialog import LoginDialog  # noqa: E402
@@ -250,6 +251,37 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         content_header.pack_start(self.search_toggle)
 
+        # Compact view-mode switcher (Grid / List / Details)
+        self.view_buttons: dict[str, Gtk.ToggleButton] = {}
+        view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["linked"])
+        view_specs = (
+            ("grid", "view-grid-symbolic", "Cover Art Grid"),
+            ("list", "view-list-symbolic", "Compact List"),
+            ("details", "format-justify-left-symbolic", "Details View"),
+        )
+        first_btn: Gtk.ToggleButton | None = None
+        saved_mode = self.cfg.get("view_mode", "grid")
+        for mode, icon_name, tip in view_specs:
+            tb = Gtk.ToggleButton(icon_name=icon_name, tooltip_text=tip)
+            if first_btn is None:
+                first_btn = tb
+            else:
+                tb.set_group(first_btn)
+            if mode == saved_mode:
+                tb.set_active(True)
+            tb.connect("toggled", self._on_view_mode_toggled, mode)
+            self.view_buttons[mode] = tb
+            view_box.append(tb)
+        content_header.pack_start(view_box)
+
+        # Display & sort options popover
+        view_opts_btn = Gtk.MenuButton(
+            icon_name="view-more-symbolic",
+            tooltip_text="Display & Sort Options",
+            popover=self._build_view_options_popover(),
+        )
+        content_header.pack_end(view_opts_btn)
+
         self.sync_btn = Gtk.Button(
             icon_name="emblem-synchronizing-symbolic",
             tooltip_text="Sync GOG Library",
@@ -317,6 +349,42 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         self.lib_stack.add_named(grid_scroll, "grid")
 
+        # Compact List view
+        self.list_box = Gtk.ListBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            css_classes=["boxed-list"],
+        )
+        list_clamp = Adw.Clamp(
+            maximum_size=820,
+            margin_top=16,
+            margin_bottom=16,
+            margin_start=16,
+            margin_end=16,
+            child=self.list_box,
+        )
+        self.lib_stack.add_named(
+            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=list_clamp),
+            "list",
+        )
+
+        # Details view
+        self.details_box = Gtk.ListBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            css_classes=["boxed-list"],
+        )
+        details_clamp = Adw.Clamp(
+            maximum_size=960,
+            margin_top=16,
+            margin_bottom=16,
+            margin_start=16,
+            margin_end=16,
+            child=self.details_box,
+        )
+        self.lib_stack.add_named(
+            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=details_clamp),
+            "details",
+        )
+
         lib_toolbar.set_content(self.lib_stack)
         self.library_nav_page = Adw.NavigationPage(child=lib_toolbar, title="Library", tag="library")
         self.nav_view.add(self.library_nav_page)
@@ -338,7 +406,78 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.nav_list.select_row(self.nav_rows["all"])
         return self.split_view
 
-    # ---- library rendering ----
+    # ---- display options & library rendering ----
+
+    def _build_view_options_popover(self) -> Gtk.Popover:
+        pop = Gtk.Popover()
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            css_classes=["gog-view-popover"],
+        )
+        box.set_size_request(240, -1)
+
+        # Sort By
+        sort_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        sort_box.append(Gtk.Label(label="Sort By", xalign=0, css_classes=["caption-heading", "dim-label"]))
+        sort_keys = ("installed", "title_asc", "title_desc", "linux_first")
+        sort_labels = ["Installed First", "Title (A–Z)", "Title (Z–A)", "Linux Native First"]
+        sort_dd = Gtk.DropDown.new_from_strings(sort_labels)
+        cur_sort = self.cfg.get("sort_by", "installed")
+        sort_dd.set_selected(sort_keys.index(cur_sort) if cur_sort in sort_keys else 0)
+        sort_dd.connect(
+            "notify::selected",
+            lambda dd, *_: self._set_display_opt("sort_by", sort_keys[dd.get_selected()]),
+        )
+        sort_box.append(sort_dd)
+        box.append(sort_box)
+
+        # Card Size
+        size_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        size_box.append(Gtk.Label(label="Grid Card Size", xalign=0, css_classes=["caption-heading", "dim-label"]))
+        size_keys = ("compact", "medium", "large")
+        size_labels = ["Compact", "Medium", "Large"]
+        size_dd = Gtk.DropDown.new_from_strings(size_labels)
+        cur_size = self.cfg.get("card_size", "medium")
+        size_dd.set_selected(size_keys.index(cur_size) if cur_size in size_keys else 1)
+        size_dd.connect(
+            "notify::selected",
+            lambda dd, *_: self._set_display_opt("card_size", size_keys[dd.get_selected()]),
+        )
+        size_box.append(size_dd)
+        box.append(size_box)
+
+        box.append(Gtk.Separator())
+
+        # Show Cover Art toggle
+        art_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        art_row.append(Gtk.Label(label="Show Cover Art", xalign=0, hexpand=True))
+        art_sw = Gtk.Switch(active=bool(self.cfg.get("show_cover_art", True)), valign=Gtk.Align.CENTER)
+        art_sw.connect("notify::active", lambda sw, *_: self._set_display_opt("show_cover_art", sw.get_active()))
+        art_row.append(art_sw)
+        box.append(art_row)
+
+        # Show Platform Badges toggle
+        badge_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        badge_row.append(Gtk.Label(label="Show Badges", xalign=0, hexpand=True))
+        badge_sw = Gtk.Switch(active=bool(self.cfg.get("show_badges", True)), valign=Gtk.Align.CENTER)
+        badge_sw.connect("notify::active", lambda sw, *_: self._set_display_opt("show_badges", sw.get_active()))
+        badge_row.append(badge_sw)
+        box.append(badge_row)
+
+        pop.set_child(box)
+        return pop
+
+    def _set_display_opt(self, key: str, value) -> None:
+        if self.cfg.get(key) == value:
+            return
+        self.cfg[key] = value
+        save_config(self.cfg)
+        self._render_library()
+
+    def _on_view_mode_toggled(self, btn: Gtk.ToggleButton, mode: str) -> None:
+        if btn.get_active():
+            self._set_display_opt("view_mode", mode)
 
     def _on_nav_selected(self, _box, row: Gtk.ListBoxRow | None) -> None:
         if not row:
@@ -349,11 +488,11 @@ class LauncherWindow(Adw.ApplicationWindow):
         if self.nav_view.get_visible_page() == self.detail_nav_page:
             self.nav_view.pop()
         self.split_view.set_show_content(True)
-        self._render_grid()
+        self._render_library()
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.search_text = entry.get_text().strip().lower()
-        self._render_grid()
+        self._render_library()
 
     def reload_library(self) -> None:
         self.cfg = load_config()
@@ -361,7 +500,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             library_dir=self.cfg.get("library_dir", ""),
             remote_games=self.remote_games,
         )
-        self._render_grid()
+        self._render_library()
 
     def _filtered_games(self) -> list[GameEntry]:
         out: list[GameEntry] = []
@@ -375,14 +514,30 @@ class LauncherWindow(Adw.ApplicationWindow):
             if self.search_text and self.search_text not in g.title.lower():
                 continue
             out.append(g)
+
+        sort_by = self.cfg.get("sort_by", "installed")
+        if sort_by == "title_asc":
+            out.sort(key=lambda g: g.title.lower())
+        elif sort_by == "title_desc":
+            out.sort(key=lambda g: g.title.lower(), reverse=True)
+        elif sort_by == "linux_first":
+            out.sort(key=lambda g: (not g.works_on_linux, not g.installed, g.title.lower()))
+        else:
+            out.sort(key=lambda g: (not g.installed, g.title.lower()))
         return out
 
-    def _render_grid(self) -> None:
-        child = self.flow_box.get_first_child()
+    @staticmethod
+    def _clear_container(container) -> None:
+        child = container.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
-            self.flow_box.remove(child)
+            container.remove(child)
             child = nxt
+
+    def _render_library(self) -> None:
+        self._clear_container(self.flow_box)
+        self._clear_container(self.list_box)
+        self._clear_container(self.details_box)
 
         games = self._filtered_games()
         if not games:
@@ -391,56 +546,208 @@ class LauncherWindow(Adw.ApplicationWindow):
             return
 
         self.content_title.set_subtitle(f"{len(games)} {'game' if len(games) == 1 else 'games'}")
-        for entry in games:
-            self.flow_box.append(self._make_game_card(entry))
-        self.lib_stack.set_visible_child_name("grid")
+        mode = self.cfg.get("view_mode", "grid")
+        if mode == "list":
+            for entry in games:
+                self.list_box.append(self._make_list_row(entry))
+            self.lib_stack.set_visible_child_name("list")
+        elif mode == "details":
+            for entry in games:
+                self.details_box.append(self._make_details_row(entry))
+            self.lib_stack.set_visible_child_name("details")
+        else:
+            for entry in games:
+                self.flow_box.append(self._make_game_card(entry))
+            self.lib_stack.set_visible_child_name("grid")
 
-    def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["gog-card"])
-        card.set_size_request(156, -1)
+    def _make_art_widget(self, entry: GameEntry, size: int, icon_px: int, css_class: str) -> Gtk.Widget:
+        fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
+        fallback.set_pixel_size(icon_px)
+        fallback.set_size_request(size, size)
 
-        cover_pic = Gtk.Picture(
+        if not self.cfg.get("show_cover_art", True):
+            return fallback
+
+        pic = Gtk.Picture(
             content_fit=Gtk.ContentFit.COVER,
             can_shrink=True,
-            css_classes=["gog-cover"],
+            css_classes=[css_class],
         )
-        cover_pic.set_size_request(140, 140)
-        fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
-        fallback.set_pixel_size(56)
-        fallback.set_size_request(140, 140)
+        pic.set_size_request(size, size)
         stack = Gtk.Stack()
         stack.add_named(fallback, "fallback")
-        stack.add_named(cover_pic, "cover")
-        card.append(stack)
+        stack.add_named(pic, "cover")
 
         def load_art() -> None:
             p = fetch_cached_cover(entry)
             if p:
-                GLib.idle_add(self._apply_card_art, cover_pic, stack, p)
+                GLib.idle_add(self._apply_card_art, pic, stack, p)
 
         threading.Thread(target=load_art, daemon=True).start()
+        return stack
 
-        title = Gtk.Label(
-            label=entry.title,
-            xalign=0,
-            ellipsize=3,  # PANGO_ELLIPSIZE_END
-            max_width_chars=20,
-            css_classes=["heading"],
-        )
-        card.append(title)
-
+    def _make_badges_box(self, entry: GameEntry) -> Gtk.Widget | None:
+        if not self.cfg.get("show_badges", True):
+            return None
         badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         if entry.installed:
             badges.append(Gtk.Label(label="Installed", css_classes=["gog-pill-badge", "gog-pill-installed"]))
         if entry.works_on_linux:
             badges.append(Gtk.Label(label="Linux", css_classes=["gog-pill-badge"]))
-        elif entry.works_on_windows:
+        if entry.works_on_windows:
             badges.append(Gtk.Label(label="Windows", css_classes=["gog-pill-badge"]))
-        card.append(badges)
+        return badges
+
+    def _quick_play(self, entry: GameEntry) -> None:
+        try:
+            launch_installed_game(
+                Path(entry.install_dir),
+                runner_kind=entry.runner_kind,
+                runner_path=entry.runner_path,
+            )
+            self.show_toast(f"Launching {entry.title}…")
+        except Exception as exc:
+            self.show_toast(f"Could not launch: {exc}")
+
+    def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
+        size_preset = self.cfg.get("card_size", "medium")
+        art_px, card_w, icon_px, max_chars = {
+            "compact": (104, 120, 42, 14),
+            "large": (184, 200, 72, 24),
+        }.get(size_preset, (140, 156, 56, 20))
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["gog-card"])
+        card.set_size_request(card_w, -1)
+        card.append(self._make_art_widget(entry, art_px, icon_px, "gog-cover"))
+
+        title = Gtk.Label(
+            label=entry.title,
+            xalign=0,
+            ellipsize=3,  # PANGO_ELLIPSIZE_END
+            max_width_chars=max_chars,
+            css_classes=["heading"],
+        )
+        card.append(title)
+
+        badges = self._make_badges_box(entry)
+        if badges:
+            card.append(badges)
 
         btn = Gtk.Button(child=card, css_classes=["flat"])
         btn.connect("clicked", lambda *_, g=entry: self._open_detail(g))
         return btn
+
+    def _make_list_row(self, entry: GameEntry) -> Gtk.Widget:
+        parts: list[str] = []
+        if entry.installed:
+            parts.append("Installed")
+        if entry.works_on_linux:
+            parts.append("Linux")
+        if entry.works_on_windows:
+            parts.append("Windows")
+        if entry.version:
+            parts.append(f"v{entry.version}")
+
+        row = Adw.ActionRow(
+            title=esc(entry.title),
+            subtitle=esc(" • ".join(parts)) if parts else "",
+            activatable=True,
+        )
+        row.add_prefix(self._make_art_widget(entry, 36, 24, "gog-thumb"))
+        row.connect("activated", lambda *_, g=entry: self._open_detail(g))
+
+        if entry.installed:
+            play_btn = button(
+                "Play",
+                lambda g=entry: self._quick_play(g),
+                icon="media-playback-start-symbolic",
+                styles=("suggested-action",),
+            )
+            play_btn.set_valign(Gtk.Align.CENTER)
+            row.add_suffix(play_btn)
+        elif entry.local_installers:
+            preferred = next(
+                (p for p in entry.local_installers if p.lower().endswith(".sh")),
+                entry.local_installers[0],
+            )
+            inst_btn = button(
+                "Install…",
+                lambda fp=preferred, pid=entry.product_id: self.open_install_wizard(Path(fp), pid),
+            )
+            inst_btn.set_valign(Gtk.Align.CENTER)
+            row.add_suffix(inst_btn)
+
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        return row
+
+    def _make_details_row(self, entry: GameEntry) -> Gtk.Widget:
+        outer = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=14,
+            css_classes=["gog-details-row"],
+        )
+        outer.append(self._make_art_widget(entry, 56, 36, "gog-thumb"))
+
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
+        title_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_line.append(Gtk.Label(label=entry.title, xalign=0, css_classes=["heading"], ellipsize=3))
+        if entry.version:
+            title_line.append(Gtk.Label(label=f"v{entry.version}", css_classes=["dim-label", "caption"]))
+        info.append(title_line)
+
+        meta_parts: list[str] = []
+        if entry.category:
+            meta_parts.append(entry.category)
+        if entry.installed:
+            runner_lbl = "Native Linux" if entry.runner_kind == "native" else entry.runner_kind.title()
+            meta_parts.append(f"{runner_lbl} • {entry.install_dir}")
+        elif entry.local_installers:
+            n = len(entry.local_installers)
+            meta_parts.append(f"{n} local {'installer' if n == 1 else 'installers'} ready")
+        elif entry.product_id:
+            meta_parts.append("Available to download from GOG")
+        if meta_parts:
+            info.append(
+                Gtk.Label(
+                    label=" • ".join(meta_parts),
+                    xalign=0,
+                    ellipsize=3,
+                    css_classes=["dim-label", "caption"],
+                )
+            )
+
+        badges = self._make_badges_box(entry)
+        if badges:
+            info.append(badges)
+        outer.append(info)
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        if entry.installed:
+            actions.append(
+                button(
+                    "Play",
+                    lambda g=entry: self._quick_play(g),
+                    icon="media-playback-start-symbolic",
+                    styles=("suggested-action",),
+                )
+            )
+        elif entry.local_installers:
+            preferred = next(
+                (p for p in entry.local_installers if p.lower().endswith(".sh")),
+                entry.local_installers[0],
+            )
+            actions.append(
+                button(
+                    "Install…",
+                    lambda fp=preferred, pid=entry.product_id: self.open_install_wizard(Path(fp), pid),
+                    styles=("suggested-action",),
+                )
+            )
+        actions.append(button("Details", lambda g=entry: self._open_detail(g), styles=("flat",)))
+        outer.append(actions)
+
+        row = Gtk.ListBoxRow(child=outer, activatable=True)
+        return row
 
     def _apply_card_art(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
         tex = texture_from_path(path)

@@ -82,6 +82,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "create_desktop_shortcut": True,
     "onboarding_completed": False,
     "theme": "system",
+    "view_mode": "grid",
+    "card_size": "medium",
+    "sort_by": "installed",
+    "show_cover_art": True,
+    "show_badges": True,
 }
 
 
