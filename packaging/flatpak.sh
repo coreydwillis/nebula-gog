@@ -25,7 +25,7 @@ mkdir -p "$lib" "$files/bin" "$files/share/applications" "$files/share/metainfo"
 cp -R nebula_app nebula "$lib/"
 chmod +x "$lib/nebula"
 ln -s ../share/nebula/nebula "$files/bin/nebula"
-cp CREDITS.md "$files/share/licenses/$id/"
+cp LICENSE CREDITS.md "$files/share/licenses/$id/"
 cp "packaging/$id.desktop" "$files/share/applications/"
 cp "packaging/$id.metainfo.xml" "$files/share/metainfo/"
 cp "packaging/$id.svg" "$files/share/icons/hicolor/scalable/apps/"
@@ -33,6 +33,7 @@ cp "packaging/$id.svg" "$files/share/icons/hicolor/scalable/apps/"
 flatpak build-finish "$app" --command=nebula \
     --socket=wayland --socket=fallback-x11 --share=ipc --socket=pulseaudio \
     --device=dri --share=network \
+    --talk-name=org.freedesktop.Flatpak \
     --filesystem=~/Games:create --filesystem=xdg-download:rw \
     --filesystem=~/.local/share/applications:create \
     --filesystem=~/.local/share/Steam/compatibilitytools.d:ro \

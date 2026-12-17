@@ -203,19 +203,48 @@ def download_ge_proton(
     return result
 
 
+def in_flatpak() -> bool:
+    """Returns True when Nebula is running inside a Flatpak sandbox."""
+    return Path("/.flatpak-info").exists()
+
+
+def wrap_host_command(
+    cmd: list[str],
+    cwd: Path | None = None,
+    env_overrides: dict[str, str] | None = None,
+    use_flatpak_spawn: bool | None = None,
+) -> list[str]:
+    """Wraps a command with flatpak-spawn --host when running inside Flatpak."""
+    is_fp = in_flatpak() if use_flatpak_spawn is None else use_flatpak_spawn
+    if not is_fp:
+        return list(cmd)
+    wrapped = ["flatpak-spawn", "--host"]
+    if cwd is not None:
+        wrapped.append(f"--directory={cwd}")
+    for key, val in (env_overrides or {}).items():
+        wrapped.append(f"--env={key}={val}")
+    wrapped.extend(cmd)
+    return wrapped
+
+
 def prefix_dir_for_install(kind: str, install_dir: Path) -> Path:
     return install_dir / ("proton-prefix" if kind == "proton" else "prefix")
 
 
-def build_runner_env(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
-    env = dict(os.environ)
+def runner_env_overrides(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
     prefix = prefix_dir_for_install(runner.kind, install_dir)
     prefix.mkdir(parents=True, exist_ok=True)
     if runner.kind == "proton":
-        env["STEAM_COMPAT_DATA_PATH"] = str(prefix)
-        env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(Path.home() / ".local/share/Steam")
-    else:
-        env["WINEPREFIX"] = str(prefix)
+        return {
+            "STEAM_COMPAT_DATA_PATH": str(prefix),
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(Path.home() / ".local/share/Steam"),
+        }
+    return {"WINEPREFIX": str(prefix)}
+
+
+def build_runner_env(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    env.update(runner_env_overrides(runner, install_dir))
     return env
 
 
@@ -230,12 +259,15 @@ def run_windows_installer(
     """Runs a Windows GOG Inno Setup installer under Proton or Wine."""
     install_dir = Path(install_dir)
     install_dir.mkdir(parents=True, exist_ok=True)
-    env = build_runner_env(runner, install_dir)
+    overrides = runner_env_overrides(runner, install_dir)
+    env = dict(os.environ, **overrides)
 
     if runner.kind == "proton":
-        cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR=Z:{install_dir}"]
+        raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR=Z:{install_dir}"]
     else:
-        cmd = [runner.bin_path, str(installer_exe), f"/DIR=Z:{install_dir}"]
+        raw_cmd = [runner.bin_path, str(installer_exe), f"/DIR=Z:{install_dir}"]
+
+    cmd = wrap_host_command(raw_cmd, cwd=install_dir, env_overrides=overrides)
 
     if on_progress:
         on_progress(-1.0, f"Running Windows installer via {runner.name}…")
@@ -275,7 +307,8 @@ def launch_installed_game(
         start_sh = install_dir / "start.sh"
         if start_sh.is_file():
             start_sh.chmod(start_sh.stat().st_mode | 0o755)
-            return subprocess.Popen([str(start_sh)], cwd=str(install_dir))
+            cmd = wrap_host_command([str(start_sh)], cwd=install_dir)
+            return subprocess.Popen(cmd, cwd=str(install_dir))
         raise RuntimeError(f"Could not find start.sh in {install_dir}")
 
     if not exe_relpath:
@@ -297,9 +330,11 @@ def launch_installed_game(
         target_exe = install_dir / exe_relpath
 
     runner = RunnerInfo(kind=runner_kind, name=runner_kind, bin_path=runner_path)
-    env = build_runner_env(runner, install_dir)
+    overrides = runner_env_overrides(runner, install_dir)
+    env = dict(os.environ, **overrides)
     if runner_kind == "proton":
-        cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe)]
+        raw_cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe)]
     else:
-        cmd = [runner_path or "wine", str(target_exe)]
+        raw_cmd = [runner_path or "wine", str(target_exe)]
+    cmd = wrap_host_command(raw_cmd, cwd=target_exe.parent, env_overrides=overrides)
     return subprocess.Popen(cmd, cwd=str(target_exe.parent), env=env)

@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
@@ -212,7 +212,6 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.nav_rows[key] = row
             self.nav_list.append(row)
         self.nav_list.connect("row-selected", self._on_nav_selected)
-        self.nav_list.select_row(self.nav_rows["all"])
 
         side_toolbar = Adw.ToolbarView()
         side_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=APP_NAME))
@@ -266,7 +265,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             "active",
             self.search_bar,
             "search-mode-enabled",
-            Gio.BindingFlags.BIDIRECTIONAL,
+            GObject.BindingFlags.BIDIRECTIONAL,
         )
         lib_toolbar.add_top_bar(self.search_bar)
 
@@ -336,6 +335,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.detail_nav_page = Adw.NavigationPage(child=detail_toolbar, title="Details", tag="detail")
 
         self.split_view.set_content(Adw.NavigationPage(child=self.nav_view, title="Library"))
+        self.nav_list.select_row(self.nav_rows["all"])
         return self.split_view
 
     # ---- library rendering ----
