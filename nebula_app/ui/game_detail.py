@@ -275,11 +275,29 @@ class GameDetailView(Gtk.ScrolledWindow):
                 inst_rows.append(action_row(p.name, kind, inst_btn))
             self.body.append(group("Local Installers", "", *inst_rows))
 
-        # ---- Remote GOG installers & Bonus Content (auto-fetched if signed in) ----
+        # ---- Remote GOG installers & Bonus Content (on-demand by default; optional auto-fetch) ----
         self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.body.append(self.remote_box)
         if entry.product_id:
-            self._auto_load_downloads(entry.product_id, gen)
+            if load_config().get("auto_fetch_bonus_content", False):
+                self._auto_load_downloads(entry.product_id, gen)
+            else:
+                fetch_btn = button(
+                    "Load Downloads & Bonus Content",
+                    self._fetch_remote_downloads,
+                    icon="folder-download-symbolic",
+                )
+                self.remote_box.append(
+                    group(
+                        "Downloads & Bonus Content",
+                        "Load offline installers, owned DLCs, wallpapers, soundtracks, serial keys, and changelogs from GOG.",
+                        action_row(
+                            "GOG Downloads",
+                            "Enable automatic loading in Preferences if you always want bonus content fetched.",
+                            fetch_btn,
+                        ),
+                    )
+                )
 
     # ---- Store metadata ----
 

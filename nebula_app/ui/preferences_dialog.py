@@ -63,7 +63,22 @@ class PreferencesDialog(Adw.PreferencesDialog):
             active=bool(self.cfg.get("create_desktop_shortcut", True)),
         )
         shortcut_row.connect("notify::active", self._on_shortcut_default_changed)
-        page.add(group("Folders & Installs", "", self.install_row, self.library_row, shortcut_row))
+        auto_bonus_row = Adw.SwitchRow(
+            title="Auto-Fetch Installers &amp; Bonus Content",
+            subtitle="Automatically load GOG installers, DLCs, and bonus extras when opening a game page.",
+            active=bool(self.cfg.get("auto_fetch_bonus_content", False)),
+        )
+        auto_bonus_row.connect("notify::active", self._on_auto_bonus_changed)
+        page.add(
+            group(
+                "Folders &amp; Installs",
+                "",
+                self.install_row,
+                self.library_row,
+                shortcut_row,
+                auto_bonus_row,
+            )
+        )
 
         # ---- Runners & GE-Proton ----
         runners = discover_runners()
@@ -168,6 +183,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     def _on_shortcut_default_changed(self, row: Adw.SwitchRow, _param) -> None:
         self.cfg["create_desktop_shortcut"] = row.get_active()
+        save_config(self.cfg)
+
+    def _on_auto_bonus_changed(self, row: Adw.SwitchRow, _param) -> None:
+        self.cfg["auto_fetch_bonus_content"] = row.get_active()
         save_config(self.cfg)
 
     def _on_theme_changed(self, row: Adw.ComboRow, _param) -> None:
