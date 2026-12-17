@@ -124,6 +124,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "theme": "system",
     "view_mode": "grid",
     "card_size": "medium",
+    "thumbnail_size": 140,
     "sort_by": "installed",
     "show_cover_art": True,
     "show_badges": True,

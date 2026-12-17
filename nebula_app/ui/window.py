@@ -126,6 +126,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.active_saved_view_name = ""
         self.search_text = ""
         self._search_timer_id = 0
+        self._size_timer_id = 0
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
         self._texture_cache: dict[str, Gdk.Texture] = {}
@@ -568,19 +569,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         sort_box.append(sort_dd)
         box.append(sort_box)
 
-        # Card Size
+        # Thumbnail Size slider (for Grid view)
         size_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        size_box.append(Gtk.Label(label="Grid Card Size", xalign=0, css_classes=["caption-heading", "dim-label"]))
-        size_keys = ("compact", "medium", "large")
-        size_labels = ["Compact", "Medium", "Large"]
-        size_dd = Gtk.DropDown.new_from_strings(size_labels)
-        cur_size = self.cfg.get("card_size", "medium")
-        size_dd.set_selected(size_keys.index(cur_size) if cur_size in size_keys else 1)
-        size_dd.connect(
-            "notify::selected",
-            lambda dd, *_: self._set_display_opt("card_size", size_keys[dd.get_selected()]),
-        )
-        size_box.append(size_dd)
+        size_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        size_hdr.append(Gtk.Label(label="Thumbnail Size", xalign=0, hexpand=True, css_classes=["caption-heading", "dim-label"]))
+        cur_px = self._get_thumbnail_size()
+        size_val_lbl = Gtk.Label(label=f"{cur_px} px", xalign=1, css_classes=["numeric", "dim-label", "caption"])
+        size_hdr.append(size_val_lbl)
+        size_box.append(size_hdr)
+
+        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 90, 240, 10)
+        size_scale.set_draw_value(False)
+        size_scale.set_value(cur_px)
+        size_scale.connect("value-changed", self._on_thumbnail_slider_changed, size_val_lbl)
+        size_box.append(size_scale)
         box.append(size_box)
 
         box.append(Gtk.Separator())
@@ -983,12 +985,35 @@ class LauncherWindow(Adw.ApplicationWindow):
         except Exception as exc:
             self.show_toast(f"Could not launch: {exc}")
 
+    def _get_thumbnail_size(self) -> int:
+        raw = self.cfg.get("thumbnail_size")
+        if isinstance(raw, (int, float)) and 90 <= int(raw) <= 240:
+            return int(raw)
+        return {"compact": 100, "large": 190}.get(self.cfg.get("card_size", "medium"), 140)
+
+    def _on_thumbnail_slider_changed(self, scale: Gtk.Scale, label: Gtk.Label) -> None:
+        px = int(round(scale.get_value() / 10.0) * 10)
+        px = max(90, min(240, px))
+        label.set_label(f"{px} px")
+        if self.cfg.get("thumbnail_size") == px:
+            return
+        self.cfg["thumbnail_size"] = px
+        save_config(self.cfg)
+        if self._size_timer_id:
+            GLib.source_remove(self._size_timer_id)
+        self._size_timer_id = GLib.timeout_add(60, self._flush_thumbnail_resize)
+
+    def _flush_thumbnail_resize(self) -> bool:
+        self._size_timer_id = 0
+        if self.cfg.get("view_mode", "grid") == "grid":
+            self._render_library()
+        return False
+
     def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
-        size_preset = self.cfg.get("card_size", "medium")
-        art_px, card_w, icon_px, max_chars = {
-            "compact": (104, 120, 42, 14),
-            "large": (184, 200, 72, 24),
-        }.get(size_preset, (140, 156, 56, 20))
+        art_px = self._get_thumbnail_size()
+        card_w = art_px + 16
+        icon_px = max(32, int(art_px * 0.4))
+        max_chars = max(12, int(art_px / 7))
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["gog-card"])
         card.set_size_request(card_w, -1)
