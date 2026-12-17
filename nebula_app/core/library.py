@@ -18,8 +18,10 @@ from .config import (
     remove_installed_game,
 )
 from .gog_auth import RemoteGame
+from .playtime import get_playtime
 from .shortcut import remove_shortcut
 from .tags import load_all_tags
+from .user_data import load_all_user_meta
 
 
 @dataclass
@@ -39,6 +41,11 @@ class GameEntry:
     cover_url: str = ""
     local_installers: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
+    rating: int = 0
+    hidden: bool = False
+    custom_cover: str = ""
+    playtime_seconds: int = 0
+    last_played: float = 0.0
 
     @property
     def has_local_linux(self) -> bool:
@@ -153,8 +160,17 @@ def build_library(
                 entry.works_on_windows = True
 
     tags_map = load_all_tags()
+    meta_map = load_all_user_meta()
     for key, entry in by_key.items():
         entry.tags = list(tags_map.get(key, []))
+        um = meta_map.get(key)
+        if um:
+            entry.rating = um.rating
+            entry.hidden = um.hidden
+            entry.custom_cover = um.custom_cover
+        pt, lp = get_playtime(key)
+        entry.playtime_seconds = pt
+        entry.last_played = lp
 
     return sorted(by_key.values(), key=lambda g: (not g.installed, g.title.lower()))
 
@@ -228,6 +244,8 @@ def clear_cached_remote_games() -> None:
 
 def cached_cover_path(entry: GameEntry) -> Path | None:
     """Returns local cover/icon path immediately if already on disk (no network)."""
+    if entry.custom_cover and Path(entry.custom_cover).is_file():
+        return Path(entry.custom_cover)
     if entry.icon_path and Path(entry.icon_path).is_file():
         return Path(entry.icon_path)
     if not entry.cover_url:

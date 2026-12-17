@@ -52,6 +52,15 @@ from ..core.playtime import format_playtime, get_playtime, track_process_playtim
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
 from ..core.tags import add_game_tag, all_known_tags, get_game_tags, remove_game_tag  # noqa: E402
+from ..core.user_data import (  # noqa: E402
+    clear_custom_cover,
+    format_stars,
+    get_user_meta,
+    parse_env_vars,
+    save_user_meta,
+    set_custom_cover,
+)
+from ..core.verify import verify_and_repair  # noqa: E402
 from .widgets import action_row, button, esc, group, open_folder, open_uri, texture_from_path  # noqa: E402
 
 
@@ -200,6 +209,9 @@ class GameDetailView(Gtk.ScrolledWindow):
         # ---- User Tags ----
         self.body.append(self._build_tags_group(entry))
 
+        # ---- Personal: Rating, Notes, Custom Cover, Hide ----
+        self.body.append(self._build_personal_group(entry))
+
         # ---- GOG Cloud Saves ----
         if entry.product_id:
             self.body.append(self._build_cloud_saves_group(entry))
@@ -214,11 +226,30 @@ class GameDetailView(Gtk.ScrolledWindow):
             shortcut_row.connect("notify::active", self._on_shortcut_toggled)
 
             pt_secs, _ = get_playtime(entry.key)
+            um = get_user_meta(entry.key)
+            verify_btn = button("Verify & Repair", lambda e=entry: self._on_verify(e))
             uninstall_btn = button("Uninstall", self._on_uninstall, styles=("destructive-action",))
+
+            # Launch parameters expander
+            launch_exp = Adw.ExpanderRow(
+                title="Launch Parameters",
+                subtitle=esc(um.launch_args or um.env_vars or "Custom arguments & environment variables"),
+            )
+            args_row = Adw.EntryRow(title="Extra Launch Arguments (e.g. -windowed)")
+            args_row.set_text(um.launch_args)
+            args_row.connect("changed", lambda r, k=entry.key: self._save_launch_param(k, "launch_args", r.get_text()))
+            env_row = Adw.EntryRow(title="Environment Variables (e.g. MANGOHUD=1)")
+            env_row.set_text(um.env_vars)
+            env_row.connect("changed", lambda r, k=entry.key: self._save_launch_param(k, "env_vars", r.get_text()))
+            launch_exp.add_row(args_row)
+            launch_exp.add_row(env_row)
+
             rows = [
                 action_row("Install Location", entry.install_dir),
                 action_row("Runner", "Native Linux" if entry.runner_kind == "native" else entry.runner_kind.title()),
                 action_row("Playtime", format_playtime(pt_secs)),
+                launch_exp,
+                action_row("File Integrity", "Check permissions and verify installed files.", verify_btn),
                 shortcut_row,
                 action_row("Remove Game", "Deletes the game files and shortcut.", uninstall_btn),
             ]
@@ -446,6 +477,167 @@ class GameDetailView(Gtk.ScrolledWindow):
             rows.append(Adw.PreferencesRow(activatable=False, child=sug_flow))
 
         return group("Tags", "Use tags to filter your library and build saved custom views.", *rows)
+
+    # ---- Personal: Rating, Notes, Custom Cover, Hide ----
+
+    def _build_personal_group(self, entry: GameEntry) -> Gtk.Widget:
+        um = get_user_meta(entry.key)
+
+        rating_labels = [
+            "Not Rated",
+            "★☆☆☆☆ (1 / 5)",
+            "★★☆☆☆ (2 / 5)",
+            "★★★☆☆ (3 / 5)",
+            "★★★★☆ (4 / 5)",
+            "★★★★★ (5 / 5)",
+        ]
+        rating_row = Adw.ComboRow(
+            title="My Rating",
+            model=Gtk.StringList.new(rating_labels),
+            selected=um.rating,
+        )
+        rating_row.connect(
+            "notify::selected",
+            lambda r, *_: self._on_rating_changed(entry.key, r.get_selected()),
+        )
+
+        # Notes expander
+        preview = um.notes.splitlines()[0][:60] if um.notes.strip() else "Add personal notes, builds, or reminders"
+        notes_exp = Adw.ExpanderRow(title="Notes", subtitle=esc(preview))
+        notes_view = Gtk.TextView(
+            wrap_mode=Gtk.WrapMode.WORD_CHAR,
+            top_margin=8,
+            bottom_margin=8,
+            left_margin=10,
+            right_margin=10,
+        )
+        notes_view.get_buffer().set_text(um.notes)
+        notes_scroll = Gtk.ScrolledWindow(min_content_height=110, child=notes_view)
+        notes_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            margin_top=8,
+            margin_bottom=10,
+            margin_start=12,
+            margin_end=12,
+        )
+        notes_box.append(Gtk.Frame(child=notes_scroll))
+        save_notes_btn = button(
+            "Save Notes",
+            lambda: self._on_save_notes(entry.key, notes_view, notes_exp),
+            styles=("suggested-action",),
+        )
+        save_notes_btn.set_halign(Gtk.Align.END)
+        notes_box.append(save_notes_btn)
+        notes_exp.add_row(Adw.PreferencesRow(activatable=False, child=notes_box))
+
+        # Custom Cover Art
+        cover_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        cover_btns.append(button("Choose Image…", lambda e=entry: self._pick_custom_cover(e)))
+        if um.custom_cover:
+            cover_btns.append(button("Reset", lambda e=entry: self._reset_custom_cover(e), styles=("flat",)))
+        cover_row = action_row(
+            "Custom Cover Art",
+            Path(um.custom_cover).name if um.custom_cover else "Using default GOG cover art",
+            cover_btns,
+        )
+
+        # Hide from Library
+        hide_row = Adw.SwitchRow(
+            title="Hide from Library",
+            subtitle="Moves this game to the Hidden view in the sidebar.",
+            active=um.hidden,
+        )
+        hide_row.connect(
+            "notify::active",
+            lambda r, *_: self._on_hidden_toggled(entry.key, r.get_active()),
+        )
+
+        return group("Personal", "", rating_row, notes_exp, cover_row, hide_row)
+
+    def _on_rating_changed(self, game_key: str, rating: int) -> None:
+        um = get_user_meta(game_key)
+        if um.rating == rating:
+            return
+        um.rating = int(rating)
+        save_user_meta(game_key, um)
+        if self.entry:
+            self.entry.rating = um.rating
+        self.on_changed()
+
+    def _on_save_notes(self, game_key: str, view: Gtk.TextView, exp: Adw.ExpanderRow) -> None:
+        buf = view.get_buffer()
+        text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True).strip()
+        um = get_user_meta(game_key)
+        um.notes = text
+        save_user_meta(game_key, um)
+        preview = text.splitlines()[0][:60] if text else "Add personal notes, builds, or reminders"
+        exp.set_subtitle(esc(preview))
+        self.on_toast("Notes saved")
+
+    def _pick_custom_cover(self, entry: GameEntry) -> None:
+        dialog = Gtk.FileDialog(title=f"Choose Cover Image for {entry.title}")
+        flt = Gtk.FileFilter()
+        flt.set_name("Images (*.png, *.jpg, *.webp)")
+        for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+            flt.add_pattern(pat)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(flt)
+        dialog.set_filters(filters)
+
+        def on_done(dlg, res) -> None:
+            try:
+                f = dlg.open_finish(res)
+            except Exception:
+                return
+            if f and f.get_path():
+                dest = set_custom_cover(entry.key, Path(f.get_path()))
+                entry.custom_cover = str(dest)
+                self.on_toast("Custom cover updated")
+                self._rebuild()
+                self.on_changed()
+
+        dialog.open(self.window, None, on_done)
+
+    def _reset_custom_cover(self, entry: GameEntry) -> None:
+        clear_custom_cover(entry.key)
+        entry.custom_cover = ""
+        self.on_toast("Reset to default cover")
+        self._rebuild()
+        self.on_changed()
+
+    def _on_hidden_toggled(self, game_key: str, hidden: bool) -> None:
+        um = get_user_meta(game_key)
+        if um.hidden == hidden:
+            return
+        um.hidden = hidden
+        save_user_meta(game_key, um)
+        if self.entry:
+            self.entry.hidden = hidden
+        self.on_toast("Game hidden from main library" if hidden else "Game restored to library")
+        self.on_changed()
+
+    def _save_launch_param(self, game_key: str, field: str, value: str) -> None:
+        um = get_user_meta(game_key)
+        setattr(um, field, value.strip())
+        save_user_meta(game_key, um)
+
+    def _on_verify(self, entry: GameEntry) -> None:
+        self.on_toast(f"Verifying {entry.title}…")
+        installer_sh = next(
+            (Path(p) for p in entry.local_installers if p.lower().endswith(".sh")),
+            None,
+        )
+
+        def worker() -> None:
+            rep = verify_and_repair(
+                Path(entry.install_dir),
+                runner_kind=entry.runner_kind,
+                installer_sh=installer_sh,
+            )
+            GLib.idle_add(self.on_toast, rep.summary)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # ---- GOG Cloud Saves ----
 
@@ -809,10 +1001,13 @@ class GameDetailView(Gtk.ScrolledWindow):
             self._launch_companion(companion, self.entry)
             return
         try:
+            um = get_user_meta(self.entry.key)
             proc = launch_installed_game(
                 Path(self.entry.install_dir),
                 runner_kind=self.entry.runner_kind,
                 runner_path=self.entry.runner_path,
+                extra_args=um.launch_args,
+                extra_env=parse_env_vars(um.env_vars),
             )
             track_process_playtime(self.entry.key, proc)
             self.on_toast(f"Launching {self.entry.title}…")

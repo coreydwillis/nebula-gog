@@ -24,6 +24,7 @@ from ..core.library import (  # noqa: E402
     load_cached_remote_games,
     save_cached_remote_games,
 )
+from ..core.playtime import format_playtime, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.tags import (  # noqa: E402
     SavedView,
@@ -33,6 +34,7 @@ from ..core.tags import (  # noqa: E402
     load_saved_views,
     make_view_id,
 )
+from ..core.user_data import format_stars, get_user_meta, parse_env_vars  # noqa: E402
 from .game_detail import GameDetailView  # noqa: E402
 from .install_wizard import InstallWizard  # noqa: E402
 from .login_dialog import LoginDialog  # noqa: E402
@@ -41,9 +43,11 @@ from .widgets import button, esc, texture_from_path  # noqa: E402
 
 FILTERS = (
     ("all", "All Games", "view-grid-symbolic"),
+    ("recent", "Recently Played", "document-open-recent-symbolic"),
     ("installed", "Installed", "emblem-ok-symbolic"),
     ("linux", "Linux Native", "computer-symbolic"),
     ("windows", "Windows", "application-x-executable-symbolic"),
+    ("hidden", "Hidden", "view-conceal-symbolic"),
 )
 
 
@@ -82,6 +86,14 @@ class _GameRow(GObject.Object):
     @property
     def tags_text(self) -> str:
         return ", ".join(self.entry.tags) if self.entry.tags else "—"
+
+    @property
+    def rating_text(self) -> str:
+        return format_stars(self.entry.rating)
+
+    @property
+    def playtime_text(self) -> str:
+        return format_playtime(self.entry.playtime_seconds) if self.entry.playtime_seconds else "—"
 
     @property
     def location_text(self) -> str:
@@ -518,8 +530,15 @@ class LauncherWindow(Adw.ApplicationWindow):
         # Sort By
         sort_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         sort_box.append(Gtk.Label(label="Sort By", xalign=0, css_classes=["caption-heading", "dim-label"]))
-        sort_keys = ("installed", "title_asc", "title_desc", "linux_first")
-        sort_labels = ["Installed First", "Title (A–Z)", "Title (Z–A)", "Linux Native First"]
+        sort_keys = ("installed", "title_asc", "title_desc", "linux_first", "rating", "recent")
+        sort_labels = [
+            "Installed First",
+            "Title (A–Z)",
+            "Title (Z–A)",
+            "Linux Native First",
+            "My Rating",
+            "Recently Played",
+        ]
         sort_dd = Gtk.DropDown.new_from_strings(sort_labels)
         cur_sort = self.cfg.get("sort_by", "installed")
         sort_dd.set_selected(sort_keys.index(cur_sort) if cur_sort in sort_keys else 0)
@@ -774,6 +793,14 @@ class LauncherWindow(Adw.ApplicationWindow):
     def _filtered_games(self) -> list[GameEntry]:
         out: list[GameEntry] = []
         for g in self.all_games:
+            if self.active_filter == "hidden":
+                if not g.hidden:
+                    continue
+            else:
+                if g.hidden:
+                    continue
+            if self.active_filter == "recent" and g.last_played <= 0:
+                continue
             if self.active_filter == "installed" and not g.installed:
                 continue
             if self.active_filter == "linux" and not g.works_on_linux:
@@ -791,7 +818,11 @@ class LauncherWindow(Adw.ApplicationWindow):
             out.append(g)
 
         sort_by = self.cfg.get("sort_by", "installed")
-        if sort_by == "title_asc":
+        if self.active_filter == "recent" or sort_by == "recent":
+            out.sort(key=lambda g: (-g.last_played, g.title.lower()))
+        elif sort_by == "rating":
+            out.sort(key=lambda g: (-g.rating, g.title.lower()))
+        elif sort_by == "title_asc":
             out.sort(key=lambda g: g.title.lower())
         elif sort_by == "title_desc":
             out.sort(key=lambda g: g.title.lower(), reverse=True)
@@ -920,11 +951,15 @@ class LauncherWindow(Adw.ApplicationWindow):
                 self.show_toast(f"Could not launch {companion.name}: {exc}")
                 return
         try:
-            launch_installed_game(
+            um = get_user_meta(entry.key)
+            proc = launch_installed_game(
                 Path(entry.install_dir),
                 runner_kind=entry.runner_kind,
                 runner_path=entry.runner_path,
+                extra_args=um.launch_args,
+                extra_env=parse_env_vars(um.env_vars),
             )
+            track_process_playtime(entry.key, proc)
             self.show_toast(f"Launching {entry.title}…")
         except Exception as exc:
             self.show_toast(f"Could not launch: {exc}")
@@ -1062,12 +1097,14 @@ class LauncherWindow(Adw.ApplicationWindow):
             return col
 
         title_col = _add_text_col("Title", lambda r: r.entry.title, expand=True, bold=True)
-        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=130)
-        _add_text_col("Tags", lambda r: r.tags_text, fixed_width=150)
-        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=120)
-        _add_text_col("Status", lambda r: r.status_text, fixed_width=120)
-        _add_text_col("Version", lambda r: r.version_text, fixed_width=100, dim=True)
-        _add_text_col("Location", lambda r: r.location_text, fixed_width=200, dim=True)
+        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=125)
+        _add_text_col("Rating", lambda r: r.rating_text, fixed_width=95)
+        _add_text_col("Playtime", lambda r: r.playtime_text, fixed_width=95, dim=True)
+        _add_text_col("Tags", lambda r: r.tags_text, fixed_width=140)
+        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=115)
+        _add_text_col("Status", lambda r: r.status_text, fixed_width=115)
+        _add_text_col("Version", lambda r: r.version_text, fixed_width=95, dim=True)
+        _add_text_col("Location", lambda r: r.location_text, fixed_width=190, dim=True)
 
         cv.sort_by_column(title_col, Gtk.SortType.ASCENDING)
         return cv
@@ -1091,8 +1128,11 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.nav_view.push(self.detail_nav_page)
 
     def _on_game_changed(self) -> None:
+        self._texture_cache.clear()
         self.reload_library()
-        if self.nav_view.get_visible_page() == self.detail_nav_page:
+        if self.nav_view.get_visible_page() == self.detail_nav_page and (
+            not self.detail_view.entry or not any(g.key == self.detail_view.entry.key for g in self.all_games)
+        ):
             self.nav_view.pop()
 
     # ---- dialogs & actions ----

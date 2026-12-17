@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -300,15 +301,22 @@ def launch_installed_game(
     runner_kind: str = "native",
     runner_path: str = "",
     exe_relpath: str = "",
+    extra_args: str = "",
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.Popen:
     """Launches an installed native Linux or Windows game."""
     install_dir = Path(install_dir)
+    parsed_args = shlex.split(extra_args.strip()) if extra_args.strip() else []
+    overrides = dict(extra_env or {})
+
     if runner_kind == "native" or not runner_kind:
         start_sh = install_dir / "start.sh"
         if start_sh.is_file():
             start_sh.chmod(start_sh.stat().st_mode | 0o755)
-            cmd = wrap_host_command([str(start_sh)], cwd=install_dir)
-            return subprocess.Popen(cmd, cwd=str(install_dir))
+            raw_cmd = [str(start_sh), *parsed_args]
+            cmd = wrap_host_command(raw_cmd, cwd=install_dir, env_overrides=overrides)
+            env = dict(os.environ, **overrides)
+            return subprocess.Popen(cmd, cwd=str(install_dir), env=env)
         raise RuntimeError(f"Could not find start.sh in {install_dir}")
 
     if not exe_relpath:
@@ -330,11 +338,11 @@ def launch_installed_game(
         target_exe = install_dir / exe_relpath
 
     runner = RunnerInfo(kind=runner_kind, name=runner_kind, bin_path=runner_path)
-    overrides = runner_env_overrides(runner, install_dir)
+    overrides = {**runner_env_overrides(runner, install_dir), **overrides}
     env = dict(os.environ, **overrides)
     if runner_kind == "proton":
-        raw_cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe)]
+        raw_cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe), *parsed_args]
     else:
-        raw_cmd = [runner_path or "wine", str(target_exe)]
+        raw_cmd = [runner_path or "wine", str(target_exe), *parsed_args]
     cmd = wrap_host_command(raw_cmd, cwd=target_exe.parent, env_overrides=overrides)
     return subprocess.Popen(cmd, cwd=str(target_exe.parent), env=env)
