@@ -1,9 +1,13 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SidebarSection: Hashable {
     case all
+    case recent
     case installed
+    case mac
+    case windows
     case hidden
     case savedView(SavedViewItem)
 }
@@ -17,36 +21,60 @@ enum ViewMode: String, CaseIterable {
 @MainActor
 final class NebulaViewModel: ObservableObject {
     @Published var games: [GameItem] = []
+    @Published var knownTags: [String] = []
     @Published var savedViews: [SavedViewItem] = []
     @Published var signedIn = false
     @Published var username = ""
     @Published var selectedSection: SidebarSection = .all
     @Published var selectedGame: GameItem?
+    @Published var selectedTagFilter: String? = nil
     @Published var viewMode: ViewMode = .grid
+    @Published var thumbSize: Double = 150
     @Published var searchText = ""
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
+    @Published var showPrefsSheet = false
+    @Published var showSaveViewSheet = false
+    @Published var newViewName = ""
     @Published var loginRedirectInput = ""
     @Published var hasLoaded = false
     @Published var dismissedOnboarding = false
+    @Published var autoFetchBonusContent = false
+    @Published var updateInfo: UpdateCheckPayload? = nil
+
+    // Selected game detail state
+    @Published var detailLoading = false
+    @Published var detailPayload: GameDetailsPayload? = nil
+    @Published var detailStatus = ""
 
     var filteredGames: [GameItem] {
         games.filter { g in
             switch selectedSection {
             case .hidden:
                 if !g.hidden { return false }
+            case .recent:
+                if g.hidden || g.last_played <= 0 { return false }
             case .installed:
                 if g.hidden || !g.installed { return false }
+            case .mac:
+                if g.hidden || !g.works_on_mac { return false }
+            case .windows:
+                if g.hidden || !g.works_on_windows { return false }
             case .all:
                 if g.hidden { return false }
             case .savedView(let sv):
                 if g.hidden { return false }
+                if sv.base_filter == "installed" && !g.installed { return false }
                 if !sv.tags.isEmpty {
                     let low = Set(g.tags.map { $0.lowercased() })
                     if !sv.tags.contains(where: { low.contains($0.lowercased()) }) {
                         return false
                     }
                 }
+            }
+            if let tag = selectedTagFilter {
+                let low = Set(g.tags.map { $0.lowercased() })
+                if !low.contains(tag.lowercased()) { return false }
             }
             if !searchText.isEmpty {
                 let hay = ([g.title, g.category] + g.tags).joined(separator: " ").lowercased()
@@ -56,7 +84,30 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    var emptyTitle: String {
+        if !searchText.isEmpty || selectedTagFilter != nil { return "No Matching Games" }
+        switch selectedSection {
+        case .hidden: return "No Hidden Games"
+        case .recent: return "No Recently Played Games"
+        case .installed: return "No Installed Games"
+        case .savedView(let sv): return "No Games in \(sv.name)"
+        default: return signedIn ? "No Games Here" : "No Games Yet"
+        }
+    }
+
+    var emptyDescription: String {
+        if !searchText.isEmpty || selectedTagFilter != nil { return "Try clearing your search or tag filter." }
+        switch selectedSection {
+        case .hidden: return "Games you hide from their detail page will appear here."
+        case .recent: return "Games you launch in Nebula will appear here."
+        case .installed: return "Install a game from your GOG library to see it here."
+        case .savedView: return "No games match this saved view's filters yet."
+        default: return signedIn ? "Click Sync GOG to refresh your library." : "Sign in with GOG to browse your library."
+        }
+    }
+
     func load(sync: Bool = false) {
+        if sync { statusMessage = "Syncing GOG library…" }
         Task.detached {
             let auth = try? NebulaBridge.shared.run(["auth-status"], as: AuthStatusPayload.self)
             let lib = try? NebulaBridge.shared.run(sync ? ["library", "--sync"] : ["library"], as: LibraryPayload.self)
@@ -67,9 +118,52 @@ final class NebulaViewModel: ObservableObject {
                 }
                 if let lib {
                     self.games = lib.games
+                    self.knownTags = lib.known_tags
                     self.savedViews = lib.saved_views
+                    if let cfg = lib.config {
+                        self.autoFetchBonusContent = cfg.auto_fetch_bonus_content ?? false
+                        if let sz = cfg.grid_thumb_size { self.thumbSize = Double(sz) }
+                    }
+                    if let sel = self.selectedGame,
+                       let updated = lib.games.first(where: { $0.key == sel.key }) {
+                        self.selectedGame = updated
+                    }
                 }
+                if sync { self.statusMessage = "" }
                 self.hasLoaded = true
+            }
+        }
+    }
+
+    func checkForUpdate(silent: Bool = true) {
+        Task.detached {
+            let upd = try? NebulaBridge.shared.run(["check-update"], as: UpdateCheckPayload.self)
+            await MainActor.run {
+                if let upd, upd.update_available {
+                    self.updateInfo = upd
+                } else if !silent {
+                    self.statusMessage = "Nebula is up to date."
+                }
+            }
+        }
+    }
+
+    func loadGameDetails(_ game: GameItem, includeAccount: Bool = false) {
+        guard game.product_id > 0 else {
+            detailPayload = nil
+            return
+        }
+        detailLoading = true
+        detailStatus = ""
+        let pid = game.product_id
+        let args = includeAccount ? ["game-details", "\(pid)", "--include-account"] : ["game-details", "\(pid)"]
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(args, as: GameDetailsPayload.self)
+            await MainActor.run {
+                if self.selectedGame?.product_id == pid {
+                    self.detailPayload = res
+                    self.detailLoading = false
+                }
             }
         }
     }
@@ -90,6 +184,7 @@ final class NebulaViewModel: ObservableObject {
                 await MainActor.run {
                     self.showLoginSheet = false
                     self.loginRedirectInput = ""
+                    self.statusMessage = ""
                     self.load(sync: true)
                 }
             } catch {
@@ -100,18 +195,148 @@ final class NebulaViewModel: ObservableObject {
 
     func signOut() {
         _ = try? NebulaBridge.shared.run(["sign-out"], as: [String: Bool].self)
+        selectedGame = nil
+        detailPayload = nil
         load(sync: false)
     }
 
     func launch(_ game: GameItem) {
         guard game.installed, !game.install_dir.isEmpty else { return }
         _ = try? NebulaBridge.shared.run(["launch", game.key, game.install_dir], as: [String: Int].self)
-        statusMessage = "Launching \(game.title)…"
+        detailStatus = "Launching \(game.title)…"
     }
 
-    func setRating(_ game: GameItem, rating: Int) {
-        _ = try? NebulaBridge.shared.run(["set-meta", game.key, "--rating", "\(rating)"], as: [String: String].self)
+    func downloadAndInstall(_ productId: Int, label: String) {
+        detailStatus = "Downloading installer for \(label)…"
+        Task.detached {
+            do {
+                let res = try NebulaBridge.shared.run(["download-installer", "\(productId)"], as: DownloadResult.self)
+                await MainActor.run {
+                    self.detailStatus = "Downloaded \(res.installer_name)"
+                    NSWorkspace.shared.open(URL(fileURLWithPath: res.path))
+                }
+            } catch {
+                await MainActor.run { self.detailStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    func cloudSync(_ game: GameItem, mode: String) {
+        guard game.product_id > 0 else { return }
+        detailStatus = "Syncing GOG Cloud Saves (\(mode))…"
+        Task.detached {
+            do {
+                var args = ["cloud-sync", "\(game.product_id)", game.key, "--mode", mode]
+                if !game.install_dir.isEmpty { args += ["--install-dir", game.install_dir] }
+                let res = try NebulaBridge.shared.run(args, as: CloudSyncResult.self)
+                await MainActor.run {
+                    self.detailStatus = "Cloud sync complete: ↑\(res.uploaded) uploaded, ↓\(res.downloaded) downloaded."
+                }
+            } catch {
+                await MainActor.run { self.detailStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    func verifyGame(_ game: GameItem) {
+        guard !game.install_dir.isEmpty else { return }
+        detailStatus = "Verifying files…"
+        Task.detached {
+            do {
+                let res = try NebulaBridge.shared.run(["verify", game.install_dir], as: VerifyResult.self)
+                await MainActor.run { self.detailStatus = res.summary }
+            } catch {
+                await MainActor.run { self.detailStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    func addTag(_ game: GameItem, tag: String) {
+        let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        _ = try? NebulaBridge.shared.run(["tag", game.key, clean], as: [String: [String]].self)
         load(sync: false)
+    }
+
+    func removeTag(_ game: GameItem, tag: String) {
+        _ = try? NebulaBridge.shared.run(["tag", game.key, tag, "--remove"], as: [String: [String]].self)
+        load(sync: false)
+    }
+
+    func updateMeta(_ game: GameItem, rating: Int? = nil, notes: String? = nil, hidden: Bool? = nil, launchArgs: String? = nil, envVars: String? = nil) {
+        var args = ["set-meta", game.key]
+        if let rating { args += ["--rating", "\(rating)"] }
+        if let notes { args += ["--notes", notes] }
+        if let hidden { args += ["--hidden", hidden ? "true" : "false"] }
+        if let launchArgs { args += ["--launch-args", launchArgs] }
+        if let envVars { args += ["--env-vars", envVars] }
+        _ = try? NebulaBridge.shared.run(args, as: [String: String].self)
+        load(sync: false)
+    }
+
+    func saveCurrentView() {
+        let name = newViewName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let tags = selectedTagFilter ?? ""
+        _ = try? NebulaBridge.shared.run(
+            ["saved-view", "--name", name, "--tags", tags, "--view-mode", viewMode.rawValue.lowercased()],
+            as: [String: [SavedViewItem]].self
+        )
+        newViewName = ""
+        showSaveViewSheet = false
+        load(sync: false)
+    }
+
+    func deleteSavedView(_ sv: SavedViewItem) {
+        _ = try? NebulaBridge.shared.run(["saved-view", "--delete", sv.id], as: [String: [SavedViewItem]].self)
+        if case .savedView(let cur) = selectedSection, cur.id == sv.id {
+            selectedSection = .all
+        }
+        load(sync: false)
+    }
+
+    func saveAutoFetchBonus(_ enabled: Bool) {
+        autoFetchBonusContent = enabled
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--auto-fetch-bonus-content", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+    }
+
+    func saveThumbSize(_ size: Double) {
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--grid-thumb-size", "\(Int(size))"],
+            as: ConfigPayload.self
+        )
+    }
+
+    func exportBackupInteractive() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = "nebula-backup.zip"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let res = try NebulaBridge.shared.run(["backup-export", url.path], as: BackupResult.self)
+                statusMessage = "Exported \(res.files) database files and \(res.covers) covers."
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func importBackupInteractive() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let res = try NebulaBridge.shared.run(["backup-import", url.path], as: BackupResult.self)
+                statusMessage = "Restored \(res.files) database files and \(res.covers) covers."
+                load(sync: false)
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -169,19 +394,319 @@ struct WelcomeOnboardingView: View {
     }
 }
 
+struct GameDetailPane: View {
+    @ObservedObject var vm: NebulaViewModel
+    let game: GameItem
+    @State private var newTag = ""
+    @State private var notesDraft = ""
+    @State private var launchArgsDraft = ""
+    @State private var envVarsDraft = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // Hero header
+                HStack(alignment: .top, spacing: 16) {
+                    AsyncImage(url: URL(string: game.cover_url)) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: {
+                        RoundedRectangle(cornerRadius: 10).fill(.quaternary)
+                    }
+                    .frame(width: 170, height: 110)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(game.title).font(.title.bold())
+                        HStack(spacing: 8) {
+                            if game.works_on_mac {
+                                Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                            }
+                            if game.works_on_windows {
+                                Text("Windows").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                            }
+                            if !game.category.isEmpty {
+                                Text(game.category).font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                            }
+                            Text("Playtime: \(game.playtime_text)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 10) {
+                            if game.installed {
+                                Button { vm.launch(game) } label: { Label("Play", systemImage: "play.fill") }
+                                    .buttonStyle(.borderedProminent)
+                                if !game.install_dir.isEmpty {
+                                    Button("Open Folder") {
+                                        NSWorkspace.shared.open(URL(fileURLWithPath: game.install_dir))
+                                    }
+                                }
+                            } else if game.product_id > 0 {
+                                Button { vm.downloadAndInstall(game.product_id, label: game.title) } label: {
+                                    Label("Install", systemImage: "arrow.down.circle")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            Button(game.hidden ? "Unhide" : "Hide") {
+                                vm.updateMeta(game, hidden: !game.hidden)
+                            }
+                        }
+                    }
+                }
+
+                if !vm.detailStatus.isEmpty {
+                    Text(vm.detailStatus)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                // Store metadata
+                if let store = vm.detailPayload?.store, !store.description.isEmpty {
+                    GroupBox("About This Game") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !store.developer.isEmpty || !store.publisher.isEmpty {
+                                Text("Developer: \(store.developer) • Publisher: \(store.publisher)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(store.description).font(.body).lineLimit(8)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                    }
+                }
+
+                // Recommended Enhancements & Official GOG Mods
+                if !game.companions.isEmpty {
+                    GroupBox(game.companions.count > 1 ? "Recommended Enhancements" : "Recommended Enhancement") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(game.companions) { comp in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(comp.name).font(.headline)
+                                        if !comp.badge.isEmpty {
+                                            Text(comp.badge)
+                                                .font(.caption2.bold())
+                                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                                .background(Color.orange.opacity(0.2), in: Capsule())
+                                                .foregroundStyle(.orange)
+                                        }
+                                        Spacer()
+                                    }
+                                    Text(comp.description).font(.caption).foregroundStyle(.secondary)
+                                    HStack(spacing: 8) {
+                                        if comp.is_gog_mod && comp.gog_product_id > 0 {
+                                            Button("Download & Install") {
+                                                vm.downloadAndInstall(comp.gog_product_id, label: comp.name)
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .controlSize(.small)
+                                            Button("Get on GOG") {
+                                                if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
+                                            }
+                                            .controlSize(.small)
+                                        } else {
+                                            Button("Open on GitHub") {
+                                                if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .controlSize(.small)
+                                        }
+                                    }
+                                }
+                                if comp.id != game.companions.last?.id { Divider() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                    }
+                }
+
+                // Tags
+                GroupBox("Tags") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !game.tags.isEmpty {
+                            HStack {
+                                ForEach(game.tags, id: \.self) { t in
+                                    HStack(spacing: 4) {
+                                        Text(t).font(.caption)
+                                        Button { vm.removeTag(game, tag: t) } label: {
+                                            Image(systemName: "xmark.circle.fill").font(.caption2)
+                                        }.buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(.quaternary, in: Capsule())
+                                }
+                            }
+                        }
+                        HStack {
+                            TextField("Add a tag…", text: $newTag)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { vm.addTag(game, tag: newTag); newTag = "" }
+                            Button("Add") { vm.addTag(game, tag: newTag); newTag = "" }
+                        }
+                    }
+                    .padding(4)
+                }
+
+                // Personal Rating, Notes & Launch Parameters
+                GroupBox("Personal") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Rating:")
+                            ForEach(1...5, id: \.self) { star in
+                                Button {
+                                    vm.updateMeta(game, rating: game.rating == star ? 0 : star)
+                                } label: {
+                                    Image(systemName: star <= game.rating ? "star.fill" : "star")
+                                        .foregroundStyle(star <= game.rating ? .yellow : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        TextField("Personal notes…", text: $notesDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Extra launch arguments…", text: $launchArgsDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Environment variables (KEY=VAL)…", text: $envVarsDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Save Notes & Launch Options") {
+                            vm.updateMeta(game, notes: notesDraft, launchArgs: launchArgsDraft, envVars: envVarsDraft)
+                            vm.detailStatus = "Saved personal metadata."
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(4)
+                }
+
+                // GOG Cloud Saves
+                if game.product_id > 0 {
+                    GroupBox("GOG Cloud Saves") {
+                        HStack(spacing: 10) {
+                            Button("Sync Now") { vm.cloudSync(game, mode: "sync") }
+                                .buttonStyle(.borderedProminent)
+                            Button("Download") { vm.cloudSync(game, mode: "download") }
+                            Button("Upload") { vm.cloudSync(game, mode: "upload") }
+                            Spacer()
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // Verify & Repair
+                if game.installed {
+                    GroupBox("Installation") {
+                        HStack {
+                            Text(game.install_dir).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            Button("Verify & Repair") { vm.verifyGame(game) }
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // Achievements
+                if let achs = vm.detailPayload?.achievements, !achs.isEmpty {
+                    let unlocked = achs.filter { $0.unlocked }.count
+                    GroupBox("Achievements (\(unlocked)/\(achs.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ProgressView(value: Double(unlocked), total: Double(max(1, achs.count)))
+                            ForEach(achs.prefix(8)) { a in
+                                HStack {
+                                    Image(systemName: a.unlocked ? "trophy.fill" : "trophy")
+                                        .foregroundStyle(a.unlocked ? .yellow : .secondary)
+                                    VStack(alignment: .leading) {
+                                        Text(a.name).font(.callout.bold())
+                                        if !a.description.isEmpty {
+                                            Text(a.description).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // Other Downloads (CD Key, DLCs, Bonus Extras)
+                if game.product_id > 0 {
+                    GroupBox("Other Downloads") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let acct = vm.detailPayload?.account {
+                                if !acct.cd_key.isEmpty {
+                                    HStack {
+                                        Text("CD Key: \(acct.cd_key)").font(.caption.monospaced())
+                                        Spacer()
+                                        Button("Copy") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(acct.cd_key, forType: .string)
+                                            vm.detailStatus = "Copied CD key."
+                                        }.controlSize(.small)
+                                    }
+                                }
+                                if !acct.dlcs.isEmpty {
+                                    Text("Owned DLCs: \(acct.dlcs.map(\.title).joined(separator: ", "))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                if !acct.extras.isEmpty {
+                                    Text("Bonus Content: \(acct.extras.count) extras available")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                HStack {
+                                    Text("Load offline installers, DLCs, bonus extras, and serial keys from GOG.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Button("Browse GOG Files") { vm.loadGameDetails(game, includeAccount: true) }
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+            }
+            .padding(22)
+        }
+        .onAppear { syncDrafts(); vm.loadGameDetails(game) }
+        .onChange(of: game.key) { _, _ in syncDrafts(); vm.loadGameDetails(game) }
+    }
+
+    private func syncDrafts() {
+        notesDraft = game.notes
+        launchArgsDraft = game.launch_args
+        envVarsDraft = game.env_vars
+    }
+}
+
 struct ContentView: View {
     @StateObject private var vm = NebulaViewModel()
     @State private var sortOrder = [KeyPathComparator(\GameItem.title)]
 
     var body: some View {
-        Group {
-            if !vm.hasLoaded {
-                ProgressView("Loading Nebula…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if !vm.signedIn && vm.games.isEmpty && !vm.dismissedOnboarding {
-                WelcomeOnboardingView(vm: vm)
-            } else {
-                librarySplitView
+        VStack(spacing: 0) {
+            if let upd = vm.updateInfo, upd.update_available {
+                HStack {
+                    Image(systemName: "arrow.down.circle.fill")
+                    Text("Nebula \(upd.latest ?? "") is available")
+                    Spacer()
+                    Button("View Release") {
+                        if let u = URL(string: upd.release_url ?? "") { NSWorkspace.shared.open(u) }
+                    }
+                    .controlSize(.small)
+                    Button { vm.updateInfo = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.15))
+            }
+
+            Group {
+                if !vm.hasLoaded {
+                    ProgressView("Loading Nebula…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !vm.signedIn && vm.games.isEmpty && !vm.dismissedOnboarding {
+                    WelcomeOnboardingView(vm: vm)
+                } else {
+                    librarySplitView
+                }
             }
         }
         .sheet(isPresented: $vm.showLoginSheet) {
@@ -217,7 +742,64 @@ struct ContentView: View {
             .padding(24)
             .frame(width: 460)
         }
-        .onAppear { vm.load(sync: false) }
+        .sheet(isPresented: $vm.showPrefsSheet) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Preferences").font(.title2.bold())
+                Form {
+                    Section("GOG Account") {
+                        HStack {
+                            Text(vm.signedIn ? "Signed in as \(vm.username)" : "Not signed in")
+                            Spacer()
+                            if vm.signedIn {
+                                Button("Sign Out") { vm.signOut() }
+                            } else {
+                                Button("Sign In…") { vm.showPrefsSheet = false; vm.showLoginSheet = true }
+                            }
+                        }
+                    }
+                    Section("Downloads") {
+                        Toggle("Always Download Bonus Content", isOn: Binding(
+                            get: { vm.autoFetchBonusContent },
+                            set: { vm.saveAutoFetchBonus($0) }
+                        ))
+                    }
+                    Section("Backup & Restore") {
+                        HStack {
+                            Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
+                            Button("Restore Backup…") { vm.importBackupInteractive() }
+                        }
+                    }
+                    Section("Updates") {
+                        Button("Check for Updates") { vm.checkForUpdate(silent: false) }
+                    }
+                }
+                .formStyle(.grouped)
+                if !vm.statusMessage.isEmpty {
+                    Text(vm.statusMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("Done") { vm.showPrefsSheet = false }.buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(20)
+            .frame(width: 480, height: 420)
+        }
+        .sheet(isPresented: $vm.showSaveViewSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Save Current View").font(.headline)
+                TextField("View name (e.g. Cozy RPGs)", text: $vm.newViewName)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("Cancel") { vm.showSaveViewSheet = false }
+                    Spacer()
+                    Button("Save") { vm.saveCurrentView() }.buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(20)
+            .frame(width: 340)
+        }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true) }
     }
 
     private var librarySplitView: some View {
@@ -225,65 +807,113 @@ struct ContentView: View {
             List(selection: $vm.selectedSection) {
                 Section("Library") {
                     Label("All Games", systemImage: "square.grid.2x2").tag(SidebarSection.all)
+                    Label("Recently Played", systemImage: "clock").tag(SidebarSection.recent)
                     Label("Installed", systemImage: "checkmark.circle").tag(SidebarSection.installed)
+                    Label("macOS Native", systemImage: "desktopcomputer").tag(SidebarSection.mac)
+                    Label("Windows", systemImage: "window.ceiling").tag(SidebarSection.windows)
                     Label("Hidden", systemImage: "eye.slash").tag(SidebarSection.hidden)
                 }
-                if !vm.savedViews.isEmpty {
-                    Section("Saved Views") {
-                        ForEach(vm.savedViews) { sv in
-                            Label(sv.name, systemImage: "star").tag(SidebarSection.savedView(sv))
-                        }
+                Section("Saved Views") {
+                    ForEach(vm.savedViews) { sv in
+                        Label(sv.name, systemImage: "star")
+                            .tag(SidebarSection.savedView(sv))
+                            .contextMenu {
+                                Button("Delete View", role: .destructive) { vm.deleteSavedView(sv) }
+                            }
                     }
+                    Button { vm.showSaveViewSheet = true } label: {
+                        Label("Save Current View…", systemImage: "plus")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Nebula")
         } content: {
-            Group {
-                switch vm.viewMode {
-                case .grid:
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 14) {
-                            ForEach(vm.filteredGames) { game in
-                                Button { vm.selectedGame = game } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        AsyncImage(url: URL(string: game.cover_url)) { img in
-                                            img.resizable().scaledToFill()
-                                        } placeholder: {
-                                            RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                        }
-                                        .frame(height: 150)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        Text(game.title).font(.headline).lineLimit(1)
-                                        Text(game.installed ? "Installed" : game.category)
-                                            .font(.caption).foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                // Tag filter chips + Grid Thumbnail Size slider
+                if !vm.knownTags.isEmpty || vm.viewMode == .grid {
+                    HStack(spacing: 8) {
+                        if !vm.knownTags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    Button("All Tags") { vm.selectedTagFilter = nil }
+                                        .buttonStyle(.bordered)
+                                        .tint(vm.selectedTagFilter == nil ? .accentColor : .secondary)
+                                        .controlSize(.small)
+                                    ForEach(vm.knownTags, id: \.self) { t in
+                                        Button(t) { vm.selectedTagFilter = (vm.selectedTagFilter == t ? nil : t) }
+                                            .buttonStyle(.bordered)
+                                            .tint(vm.selectedTagFilter == t ? .accentColor : .secondary)
+                                            .controlSize(.small)
                                     }
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
-                        .padding()
-                    }
-                case .list:
-                    List(vm.filteredGames, selection: $vm.selectedGame) { game in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(game.title).font(.headline)
-                                Text(game.category).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if game.installed {
-                                Button("Play") { vm.launch(game) }
-                                    .buttonStyle(.borderedProminent)
+                        Spacer()
+                        if vm.viewMode == .grid {
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
+                                Slider(value: $vm.thumbSize, in: 90...240, step: 10) { editing in
+                                    if !editing { vm.saveThumbSize(vm.thumbSize) }
+                                }
+                                .frame(width: 110)
                             }
                         }
-                        .tag(game)
                     }
-                case .details:
-                    Table(vm.filteredGames.sorted(using: sortOrder), sortOrder: $sortOrder) {
-                        TableColumn("Title", value: \.title)
-                        TableColumn("Genre", value: \.category)
-                        TableColumn("Playtime", value: \.playtime_text)
-                        TableColumn("Version", value: \.version)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    Divider()
+                }
+
+                if vm.filteredGames.isEmpty {
+                    ContentUnavailableView(vm.emptyTitle, systemImage: "gamecontroller", description: Text(vm.emptyDescription))
+                } else {
+                    switch vm.viewMode {
+                    case .grid:
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: vm.thumbSize))], spacing: 14) {
+                                ForEach(vm.filteredGames) { game in
+                                    Button { vm.selectedGame = game } label: {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            AsyncImage(url: URL(string: game.cover_url)) { img in
+                                                img.resizable().scaledToFill()
+                                            } placeholder: {
+                                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                            }
+                                            .frame(height: vm.thumbSize * 0.72)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                            Text(game.title).font(.headline).lineLimit(1)
+                                            Text(game.installed ? "Installed" : game.category)
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding()
+                        }
+                    case .list:
+                        List(vm.filteredGames, selection: $vm.selectedGame) { game in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(game.title).font(.headline)
+                                    Text(game.category).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if game.installed {
+                                    Button("Play") { vm.launch(game) }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                            }
+                            .tag(game)
+                        }
+                    case .details:
+                        Table(vm.filteredGames.sorted(using: sortOrder), sortOrder: $sortOrder) {
+                            TableColumn("Title", value: \.title)
+                            TableColumn("Genre", value: \.category)
+                            TableColumn("Playtime", value: \.playtime_text)
+                            TableColumn("Version", value: \.version)
+                        }
                     }
                 }
             }
@@ -298,6 +928,10 @@ struct ContentView: View {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
                 }
 
+                Button { vm.showPrefsSheet = true } label: {
+                    Label("Preferences", systemImage: "gearshape")
+                }
+
                 if vm.signedIn {
                     Button("Sign Out (\(vm.username))") { vm.signOut() }
                 } else {
@@ -306,19 +940,7 @@ struct ContentView: View {
             }
         } detail: {
             if let game = vm.selectedGame {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(game.title).font(.largeTitle.bold())
-                    Text("Genre: \(game.category.isEmpty ? "—" : game.category) • Playtime: \(game.playtime_text)")
-                        .foregroundStyle(.secondary)
-                    if game.installed {
-                        Button("Play") { vm.launch(game) }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
-                    }
-                    Spacer()
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                GameDetailPane(vm: vm, game: game)
             } else {
                 ContentUnavailableView("Select a Game", systemImage: "gamecontroller")
             }
@@ -331,7 +953,7 @@ struct NebulaApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 760, minHeight: 520)
+                .frame(minWidth: 860, minHeight: 560)
         }
     }
 }

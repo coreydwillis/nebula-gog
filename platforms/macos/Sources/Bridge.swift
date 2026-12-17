@@ -1,5 +1,15 @@
 import Foundation
 
+struct CompanionItem: Identifiable, Decodable, Hashable {
+    let id: String
+    let name: String
+    let description: String
+    let badge: String
+    let is_gog_mod: Bool
+    let gog_product_id: Int
+    let repo_url: String
+}
+
 struct GameItem: Identifiable, Decodable, Hashable {
     var id: String { key }
     let key: String
@@ -9,13 +19,19 @@ struct GameItem: Identifiable, Decodable, Hashable {
     let category: String
     let works_on_linux: Bool
     let works_on_windows: Bool
+    let works_on_mac: Bool
     let installed: Bool
     let install_dir: String
     let cover_url: String
     let tags: [String]
     let rating: Int
+    let notes: String
     let hidden: Bool
+    let launch_args: String
+    let env_vars: String
+    let last_played: Double
     let playtime_text: String
+    let companions: [CompanionItem]
 }
 
 struct SavedViewItem: Identifiable, Decodable, Hashable {
@@ -27,10 +43,18 @@ struct SavedViewItem: Identifiable, Decodable, Hashable {
     let sort_by: String
 }
 
+struct ConfigPayload: Decodable {
+    let auto_fetch_bonus_content: Bool?
+    let grid_thumb_size: Int?
+    let install_root: String?
+    let default_backup_filename: String?
+}
+
 struct LibraryPayload: Decodable {
     let games: [GameItem]
     let known_tags: [String]
     let saved_views: [SavedViewItem]
+    let config: ConfigPayload?
 }
 
 struct AuthStatusPayload: Decodable {
@@ -42,6 +66,90 @@ struct LoginUrlPayload: Decodable {
     let url: String
 }
 
+struct StoreMeta: Decodable {
+    let description: String
+    let developer: String
+    let publisher: String
+    let release_date: String
+    let genres: [String]
+}
+
+struct RemoteInstallerItem: Identifiable, Decodable {
+    var id: String { downlink + name }
+    let os_name: String
+    let name: String
+    let version: String
+    let language: String
+    let size_text: String
+    let downlink: String
+}
+
+struct RemoteDlcItem: Identifiable, Decodable {
+    var id: String { title }
+    let title: String
+}
+
+struct RemoteExtraItem: Identifiable, Decodable {
+    var id: String { downlink + name }
+    let name: String
+    let extra_type: String
+    let size_text: String
+    let downlink: String
+}
+
+struct AccountDetails: Decodable {
+    let installers: [RemoteInstallerItem]
+    let extras: [RemoteExtraItem]
+    let dlcs: [RemoteDlcItem]
+    let cd_key: String
+    let changelog: String
+}
+
+struct AchievementItem: Identifiable, Decodable {
+    var id: String { achievement_id + name }
+    let achievement_id: String
+    let name: String
+    let description: String
+    let unlocked: Bool
+}
+
+struct GameDetailsPayload: Decodable {
+    let store: StoreMeta?
+    let account: AccountDetails?
+    let achievements: [AchievementItem]
+}
+
+struct CloudSyncResult: Decodable {
+    let uploaded: Int
+    let downloaded: Int
+}
+
+struct VerifyResult: Decodable {
+    let ok: Bool
+    let summary: String
+    let checked: Int
+    let repaired: Int
+}
+
+struct DownloadResult: Decodable {
+    let path: String
+    let installer_name: String
+    let extras_downloaded: [String]
+}
+
+struct BackupResult: Decodable {
+    let files: Int
+    let covers: Int
+    let path: String
+}
+
+struct UpdateCheckPayload: Decodable {
+    let update_available: Bool
+    let current: String?
+    let latest: String?
+    let release_url: String?
+}
+
 private struct BridgeEnvelope<T: Decodable>: Decodable {
     let ok: Bool
     let data: T?
@@ -49,7 +157,7 @@ private struct BridgeEnvelope<T: Decodable>: Decodable {
 }
 
 /// Calls the shared Python `nebula_app.core.cli_bridge` so macOS reuses 100% of
-/// Nebula's GOG OAuth2, Cloud Saves, Achievements, Tags, and Library logic.
+/// Nebula's GOG OAuth2, Cloud Saves, Achievements, Tags, Mods, Backup, and Library logic.
 final class NebulaBridge {
     static let shared = NebulaBridge()
 
@@ -60,7 +168,6 @@ final class NebulaBridge {
                 return bundled
             }
         }
-        // Development fallback relative to platforms/macos
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()

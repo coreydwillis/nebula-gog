@@ -2,19 +2,35 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 
 namespace Nebula;
 
 public partial class MainWindow : Window
 {
     private List<GameRecord> _allGames = new();
+    private List<string> _knownTags = new();
+    private List<SavedViewRecord> _savedViews = new();
     private bool _signedIn;
+    private bool _dismissedOnboarding;
+    private bool _autoFetchBonus;
     private string _activeFilter = "all";
+    private SavedViewRecord? _activeSavedView;
+    private string? _selectedTagFilter;
+    private string _viewMode = "grid";
+    private GameRecord? _selectedGame;
+    private string _updateReleaseUrl = "";
 
     public MainWindow()
     {
         InitializeComponent();
-        Loaded += async (_, _) => await RefreshAsync(sync: false);
+        Loaded += async (_, _) =>
+        {
+            await RefreshAsync(sync: false);
+            await CheckForUpdateAsync(silent: true);
+        };
     }
 
     private async Task RefreshAsync(bool sync)
@@ -30,7 +46,27 @@ public partial class MainWindow : Window
                 ? await NebulaBridge.RunAsync<LibraryResponse>("library", "--sync")
                 : await NebulaBridge.RunAsync<LibraryResponse>("library");
             _allGames = lib.Games;
+            _knownTags = lib.KnownTags;
+            _savedViews = lib.SavedViews;
+            if (lib.Config is not null)
+            {
+                _autoFetchBonus = lib.Config.AutoFetchBonusContent;
+                ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 90, 240);
+            }
+            SavedViewsList.ItemsSource = _savedViews;
+            RebuildTagFilterBar();
+
+            bool showOnboarding = !_signedIn && _allGames.Count == 0 && !_dismissedOnboarding;
+            OnboardingOverlay.Visibility = showOnboarding ? Visibility.Visible : Visibility.Collapsed;
+            MainShell.Visibility = showOnboarding ? Visibility.Collapsed : Visibility.Visible;
+
             ApplyFilter();
+            if (_selectedGame is not null)
+            {
+                var refreshed = _allGames.FirstOrDefault(g => g.Key == _selectedGame.Key);
+                if (refreshed is not null)
+                    await ShowGameDetailAsync(refreshed, includeAccount: false);
+            }
         }
         catch (Exception ex)
         {
@@ -38,16 +74,67 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task CheckForUpdateAsync(bool silent)
+    {
+        try
+        {
+            var upd = await NebulaBridge.RunAsync<UpdateCheckResponse>("check-update");
+            if (upd.UpdateAvailable)
+            {
+                _updateReleaseUrl = upd.ReleaseUrl;
+                UpdateBannerText.Text = $"Nebula {upd.Latest} is available.";
+                UpdateBanner.Visibility = Visibility.Visible;
+            }
+            else if (!silent)
+            {
+                MessageBox.Show("You are running the latest version of Nebula.", "Up to Date", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch { }
+    }
+
+    private void RebuildTagFilterBar()
+    {
+        TagFilterBar.Children.Clear();
+        if (_knownTags.Count == 0) return;
+
+        var allBtn = new Button { Content = "All Tags", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 4, 4) };
+        allBtn.Click += (_, _) => { _selectedTagFilter = null; ApplyFilter(); };
+        TagFilterBar.Children.Add(allBtn);
+
+        foreach (var tag in _knownTags)
+        {
+            var t = tag;
+            var btn = new Button { Content = t, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 4, 4) };
+            btn.Click += (_, _) => { _selectedTagFilter = _selectedTagFilter == t ? null : t; ApplyFilter(); };
+            TagFilterBar.Children.Add(btn);
+        }
+    }
+
     private void ApplyFilter()
     {
-        if (SearchBox is null || GamesGrid is null || StatusText is null)
+        if (SearchBox is null || GamesDataGrid is null || StatusText is null)
             return;
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
         var filtered = _allGames.Where(g =>
         {
-            if (_activeFilter == "hidden" && !g.Hidden) return false;
-            if (_activeFilter != "hidden" && g.Hidden) return false;
-            if (_activeFilter == "installed" && !g.Installed) return false;
+            if (_activeSavedView is not null)
+            {
+                if (g.Hidden) return false;
+                if (_activeSavedView.BaseFilter == "installed" && !g.Installed) return false;
+                if (_activeSavedView.Tags.Count > 0 && !g.Tags.Any(t => _activeSavedView.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)))
+                    return false;
+            }
+            else
+            {
+                if (_activeFilter == "hidden" && !g.Hidden) return false;
+                if (_activeFilter != "hidden" && g.Hidden) return false;
+                if (_activeFilter == "recent" && g.LastPlayed <= 0) return false;
+                if (_activeFilter == "installed" && !g.Installed) return false;
+                if (_activeFilter == "windows" && !g.WorksOnWindows) return false;
+            }
+            if (!string.IsNullOrEmpty(_selectedTagFilter) && !g.Tags.Any(t => t.Equals(_selectedTagFilter, StringComparison.OrdinalIgnoreCase)))
+                return false;
             if (!string.IsNullOrEmpty(query))
             {
                 var hay = $"{g.Title} {g.Category} {g.TagsText}".ToLowerInvariant();
@@ -56,34 +143,333 @@ public partial class MainWindow : Window
             return true;
         }).ToList();
 
-        GamesGrid.ItemsSource = filtered;
-        StatusText.Text = $"{filtered.Count} games";
+        StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
+        ThumbSliderBox.Visibility = _viewMode == "grid" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (filtered.Count == 0)
+        {
+            GamesGridScroll.Visibility = Visibility.Collapsed;
+            GamesListBox.Visibility = Visibility.Collapsed;
+            GamesDataGrid.Visibility = Visibility.Collapsed;
+            EmptyStatePanel.Visibility = Visibility.Visible;
+            UpdateEmptyText(query);
+            return;
+        }
+
+        EmptyStatePanel.Visibility = Visibility.Collapsed;
+        GamesGridScroll.Visibility = _viewMode == "grid" ? Visibility.Visible : Visibility.Collapsed;
+        GamesListBox.Visibility = _viewMode == "list" ? Visibility.Visible : Visibility.Collapsed;
+        GamesDataGrid.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_viewMode == "grid")
+            RenderGrid(filtered);
+        else if (_viewMode == "list")
+            GamesListBox.ItemsSource = filtered;
+        else
+            GamesDataGrid.ItemsSource = filtered;
     }
 
-    private void FilterList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void UpdateEmptyText(string query)
     {
-        if (FilterList.SelectedItem is ListBoxItem item && item.Tag is string tag)
+        if (!string.IsNullOrEmpty(query) || !string.IsNullOrEmpty(_selectedTagFilter))
         {
-            _activeFilter = tag;
-            ApplyFilter();
+            EmptyTitleText.Text = "No Matching Games";
+            EmptyDescText.Text = "Try clearing your search or tag filter.";
+        }
+        else if (_activeFilter == "hidden")
+        {
+            EmptyTitleText.Text = "No Hidden Games";
+            EmptyDescText.Text = "Games you hide from their detail page will appear here.";
+        }
+        else if (_activeFilter == "recent")
+        {
+            EmptyTitleText.Text = "No Recently Played Games";
+            EmptyDescText.Text = "Games you launch in Nebula will appear here.";
+        }
+        else if (_activeFilter == "installed")
+        {
+            EmptyTitleText.Text = "No Installed Games";
+            EmptyDescText.Text = "Install a game from your GOG library to see it here.";
+        }
+        else
+        {
+            EmptyTitleText.Text = _signedIn ? "No Games Here" : "No Games Yet";
+            EmptyDescText.Text = _signedIn ? "Click Sync GOG Library to refresh your games." : "Sign in to GOG to browse your library.";
         }
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
-
-    private void GamesGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void RenderGrid(List<GameRecord> games)
     {
-        PlayButton.IsEnabled = GamesGrid.SelectedItem is GameRecord g && g.Installed;
+        GamesWrapPanel.Children.Clear();
+        double cardW = ThumbSlider.Value;
+        double imgH = cardW * 0.72;
+        foreach (var game in games)
+        {
+            var g = game;
+            var card = new Border
+            {
+                Width = cardW,
+                Margin = new Thickness(0, 0, 12, 12),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(225, 225, 225)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+            };
+            var sp = new StackPanel();
+            var imgBox = new Border
+            {
+                Height = imgH,
+                Background = new SolidColorBrush(Color.FromRgb(238, 238, 238)),
+                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(0, 0, 0, 6),
+            };
+            if (!string.IsNullOrEmpty(g.CoverUrl) && Uri.TryCreate(g.CoverUrl, UriKind.Absolute, out var uri))
+            {
+                imgBox.Child = new Image { Source = new BitmapImage(uri), Stretch = Stretch.UniformToFill };
+            }
+            sp.Children.Add(imgBox);
+            sp.Children.Add(new TextBlock { Text = g.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = g.Installed ? "Installed" : g.Category, FontSize = 11, Foreground = Brushes.Gray, TextTrimming = TextTrimming.CharacterEllipsis });
+            card.Child = sp;
+            card.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
+            GamesWrapPanel.Children.Add(card);
+        }
     }
 
-    private async void PlayButton_Click(object sender, RoutedEventArgs e) => await LaunchSelectedAsync();
-
-    private async void GamesGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e) => await LaunchSelectedAsync();
-
-    private async Task LaunchSelectedAsync()
+    private async Task ShowGameDetailAsync(GameRecord game, bool includeAccount)
     {
-        if (GamesGrid.SelectedItem is not GameRecord g || !g.Installed)
-            return;
+        _selectedGame = game;
+        DetailPanel.Children.Clear();
+
+        DetailPanel.Children.Add(new TextBlock { Text = game.Title, FontSize = 20, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
+        DetailPanel.Children.Add(new TextBlock { Text = $"{game.Category} • Playtime: {game.PlaytimeText}", Foreground = Brushes.Gray, Margin = new Thickness(0, 2, 0, 10) });
+
+        // Primary action buttons
+        var actionRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        if (game.Installed)
+        {
+            var playBtn = new Button { Content = "Play", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 6), FontWeight = FontWeights.SemiBold };
+            playBtn.Click += async (_, _) => await LaunchGameAsync(game);
+            actionRow.Children.Add(playBtn);
+
+            if (!string.IsNullOrEmpty(game.InstallDir))
+            {
+                var folderBtn = new Button { Content = "Open Folder", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 6) };
+                folderBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(game.InstallDir) { UseShellExecute = true });
+                actionRow.Children.Add(folderBtn);
+            }
+        }
+        else if (game.ProductId > 0)
+        {
+            var instBtn = new Button { Content = "Install", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 6), FontWeight = FontWeights.SemiBold };
+            instBtn.Click += async (_, _) => await DownloadAndInstallAsync(game.ProductId, game.Title);
+            actionRow.Children.Add(instBtn);
+        }
+        var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 6) };
+        hideBtn.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--hidden", (!game.Hidden).ToString().ToLowerInvariant());
+            await RefreshAsync(sync: false);
+        };
+        actionRow.Children.Add(hideBtn);
+        DetailPanel.Children.Add(actionRow);
+
+        // Recommended Enhancements & Official GOG Mods
+        if (game.Companions.Count > 0)
+        {
+            DetailPanel.Children.Add(new TextBlock { Text = "Recommended Enhancements", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
+            foreach (var comp in game.Companions)
+            {
+                var c = comp;
+                var box = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 8), Background = Brushes.White };
+                var csp = new StackPanel();
+                var titleLine = string.IsNullOrEmpty(c.Badge) ? c.Name : $"{c.Name}  [{c.Badge}]";
+                csp.Children.Add(new TextBlock { Text = titleLine, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                csp.Children.Add(new TextBlock { Text = c.Description, FontSize = 11, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+                var btnBar = new StackPanel { Orientation = Orientation.Horizontal };
+                if (c.IsGogMod && c.GogProductId > 0)
+                {
+                    var dlBtn = new Button { Content = "Download & Install", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0) };
+                    dlBtn.Click += async (_, _) => await DownloadAndInstallAsync(c.GogProductId, c.Name);
+                    btnBar.Children.Add(dlBtn);
+                    var gogBtn = new Button { Content = "Get on GOG", Padding = new Thickness(8, 3, 8, 3) };
+                    gogBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(c.RepoUrl) { UseShellExecute = true });
+                    btnBar.Children.Add(gogBtn);
+                }
+                else
+                {
+                    var ghBtn = new Button { Content = "Open on GitHub", Padding = new Thickness(8, 3, 8, 3) };
+                    ghBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(c.RepoUrl) { UseShellExecute = true });
+                    btnBar.Children.Add(ghBtn);
+                }
+                csp.Children.Add(btnBar);
+                box.Child = csp;
+                DetailPanel.Children.Add(box);
+            }
+        }
+
+        // Tags
+        DetailPanel.Children.Add(new TextBlock { Text = "Tags", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+        var tagWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        foreach (var t in game.Tags)
+        {
+            var tagName = t;
+            var rmBtn = new Button { Content = $"{tagName} ×", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 4) };
+            rmBtn.Click += async (_, _) =>
+            {
+                await NebulaBridge.RunAsync<Dictionary<string, object>>("tag", game.Key, tagName, "--remove");
+                await RefreshAsync(sync: false);
+            };
+            tagWrap.Children.Add(rmBtn);
+        }
+        DetailPanel.Children.Add(tagWrap);
+        var addTagRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var tagBox = new TextBox { Padding = new Thickness(4) };
+        var addTagBtn = new Button { Content = "Add", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        DockPanel.SetDock(addTagBtn, Dock.Right);
+        addTagBtn.Click += async (_, _) =>
+        {
+            var val = tagBox.Text.Trim();
+            if (string.IsNullOrEmpty(val)) return;
+            await NebulaBridge.RunAsync<Dictionary<string, object>>("tag", game.Key, val);
+            await RefreshAsync(sync: false);
+        };
+        addTagRow.Children.Add(addTagBtn);
+        addTagRow.Children.Add(tagBox);
+        DetailPanel.Children.Add(addTagRow);
+
+        // Personal Rating, Notes & Launch Options
+        DetailPanel.Children.Add(new TextBlock { Text = "Personal", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
+        var starsRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        for (int i = 1; i <= 5; i++)
+        {
+            int star = i;
+            var sb = new Button { Content = star <= game.Rating ? "★" : "☆", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            sb.Click += async (_, _) =>
+            {
+                await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--rating", (game.Rating == star ? 0 : star).ToString());
+                await RefreshAsync(sync: false);
+            };
+            starsRow.Children.Add(sb);
+        }
+        DetailPanel.Children.Add(starsRow);
+        var notesBox = new TextBox { Text = game.Notes, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Personal notes" };
+        var argsBox = new TextBox { Text = game.LaunchArgs, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Extra launch arguments" };
+        var envBox = new TextBox { Text = game.EnvVars, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 6), ToolTip = "Environment variables (KEY=VAL)" };
+        var saveMetaBtn = new Button { Content = "Save Notes & Launch Options", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+        saveMetaBtn.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--notes", notesBox.Text, "--launch-args", argsBox.Text, "--env-vars", envBox.Text);
+            StatusText.Text = "Saved personal metadata.";
+            await RefreshAsync(sync: false);
+        };
+        DetailPanel.Children.Add(notesBox);
+        DetailPanel.Children.Add(argsBox);
+        DetailPanel.Children.Add(envBox);
+        DetailPanel.Children.Add(saveMetaBtn);
+
+        // Cloud Saves
+        if (game.ProductId > 0)
+        {
+            DetailPanel.Children.Add(new TextBlock { Text = "GOG Cloud Saves", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
+            var csRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            foreach (var m in new[] { "sync", "download", "upload" })
+            {
+                var mode = m;
+                var b = new Button { Content = char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+                b.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        StatusText.Text = $"Syncing cloud saves ({mode})…";
+                        var res = await NebulaBridge.RunAsync<CloudSyncResponse>("cloud-sync", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir, "--mode", mode);
+                        StatusText.Text = $"Cloud sync: ↑{res.Uploaded} uploaded, ↓{res.Downloaded} downloaded.";
+                    }
+                    catch (Exception ex) { MessageBox.Show(ex.Message, "Cloud Saves", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                };
+                csRow.Children.Add(b);
+            }
+            DetailPanel.Children.Add(csRow);
+        }
+
+        // Verify & Repair
+        if (game.Installed && !string.IsNullOrEmpty(game.InstallDir))
+        {
+            var verBtn = new Button { Content = "Verify & Repair Files", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+            verBtn.Click += async (_, _) =>
+            {
+                var rep = await NebulaBridge.RunAsync<VerifyResponse>("verify", game.InstallDir);
+                MessageBox.Show(rep.Summary, "Verify & Repair", MessageBoxButton.OK, MessageBoxImage.Information);
+            };
+            DetailPanel.Children.Add(verBtn);
+        }
+
+        // Async store metadata, achievements & optional account details
+        if (game.ProductId > 0)
+        {
+            var extraHost = new StackPanel();
+            DetailPanel.Children.Add(extraHost);
+            try
+            {
+                var det = includeAccount
+                    ? await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString(), "--include-account")
+                    : await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString());
+                if (_selectedGame?.Key != game.Key) return;
+
+                if (det.Store is not null && !string.IsNullOrEmpty(det.Store.Description))
+                {
+                    extraHost.Children.Add(new TextBlock { Text = "About This Game", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
+                    extraHost.Children.Add(new TextBlock { Text = det.Store.Description.Length > 500 ? det.Store.Description[..500] + "…" : det.Store.Description, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 10) });
+                }
+                if (det.Achievements.Count > 0)
+                {
+                    int unlocked = det.Achievements.Count(a => a.Unlocked);
+                    extraHost.Children.Add(new TextBlock { Text = $"Achievements ({unlocked}/{det.Achievements.Count})", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
+                    foreach (var a in det.Achievements.Take(5))
+                        extraHost.Children.Add(new TextBlock { Text = $"{(a.Unlocked ? "🏆" : "○")} {a.Name}", FontSize = 12, Foreground = a.Unlocked ? Brushes.Black : Brushes.Gray });
+                }
+                if (det.Account is not null)
+                {
+                    if (!string.IsNullOrEmpty(det.Account.CdKey))
+                    {
+                        var kBtn = new Button { Content = $"Copy CD Key ({det.Account.CdKey})", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 8, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
+                        kBtn.Click += (_, _) => { Clipboard.SetText(det.Account.CdKey); StatusText.Text = "Copied CD key."; };
+                        extraHost.Children.Add(kBtn);
+                    }
+                    if (det.Account.Extras.Count > 0)
+                        extraHost.Children.Add(new TextBlock { Text = $"Bonus Content: {det.Account.Extras.Count} extras available", FontSize = 12, Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0) });
+                }
+                else
+                {
+                    var browseBtn = new Button { Content = "Browse GOG Files (CD Key, DLCs, Extras)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+                    browseBtn.Click += async (_, _) => await ShowGameDetailAsync(game, includeAccount: true);
+                    extraHost.Children.Add(browseBtn);
+                }
+            }
+            catch { }
+        }
+    }
+
+    private async Task DownloadAndInstallAsync(int productId, string label)
+    {
+        try
+        {
+            StatusText.Text = $"Downloading installer for {label}…";
+            var res = await NebulaBridge.RunAsync<DownloadResponse>("download-installer", productId.ToString());
+            StatusText.Text = $"Downloaded {res.InstallerName}";
+            Process.Start(new ProcessStartInfo(res.Path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Download Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task LaunchGameAsync(GameRecord g)
+    {
+        if (!g.Installed) return;
         try
         {
             await NebulaBridge.RunAsync<Dictionary<string, int>>("launch", g.Key, g.InstallDir);
@@ -95,7 +481,133 @@ public partial class MainWindow : Window
         }
     }
 
+    private void FilterList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (FilterList.SelectedItem is ListBoxItem item && item.Tag is string tag)
+        {
+            _activeFilter = tag;
+            _activeSavedView = null;
+            SavedViewsList.SelectedItem = null;
+            ApplyFilter();
+        }
+    }
+
+    private void SavedViewsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SavedViewsList.SelectedItem is SavedViewRecord sv)
+        {
+            _activeSavedView = sv;
+            ApplyFilter();
+        }
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+    private void ViewGrid_Click(object sender, RoutedEventArgs e) { _viewMode = "grid"; ApplyFilter(); }
+    private void ViewList_Click(object sender, RoutedEventArgs e) { _viewMode = "list"; ApplyFilter(); }
+    private void ViewDetails_Click(object sender, RoutedEventArgs e) { _viewMode = "details"; ApplyFilter(); }
+
+    private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (IsLoaded && _viewMode == "grid")
+            ApplyFilter();
+    }
+
+    private async void GamesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GamesListBox.SelectedItem is GameRecord g)
+            await ShowGameDetailAsync(g, includeAccount: false);
+    }
+
+    private async void GamesDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GamesDataGrid.SelectedItem is GameRecord g)
+            await ShowGameDetailAsync(g, includeAccount: false);
+    }
+
+    private async void GamesDataGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (GamesDataGrid.SelectedItem is GameRecord g)
+            await LaunchGameAsync(g);
+    }
+
+    private void DismissOnboarding_Click(object sender, RoutedEventArgs e)
+    {
+        _dismissedOnboarding = true;
+        OnboardingOverlay.Visibility = Visibility.Collapsed;
+        MainShell.Visibility = Visibility.Visible;
+    }
+
+    private void OpenUpdateRelease_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_updateReleaseUrl))
+            Process.Start(new ProcessStartInfo(_updateReleaseUrl) { UseShellExecute = true });
+    }
+
     private async void SyncButton_Click(object sender, RoutedEventArgs e) => await RefreshAsync(sync: true);
+
+    private async void SaveViewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var name = PromptInput("Save Current View", "Enter a name for this saved view:");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        await NebulaBridge.RunAsync<Dictionary<string, object>>("saved-view", "--name", name, "--filter", _activeFilter, "--tags", _selectedTagFilter ?? "", "--view-mode", _viewMode);
+        await RefreshAsync(sync: false);
+    }
+
+    private void PreferencesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Preferences",
+            Width = 440,
+            Height = 300,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Owner = this,
+        };
+        var sp = new StackPanel { Margin = new Thickness(18) };
+        var bonusCheck = new CheckBox { Content = "Always Download Bonus Content with games", IsChecked = _autoFetchBonus, Margin = new Thickness(0, 0, 0, 14) };
+        bonusCheck.Click += async (_, _) =>
+        {
+            _autoFetchBonus = bonusCheck.IsChecked == true;
+            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-fetch-bonus-content", _autoFetchBonus ? "true" : "false");
+        };
+        sp.Children.Add(bonusCheck);
+
+        var backupRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+        var expBtn = new Button { Content = "Export Backup (.zip)…", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
+        expBtn.Click += async (_, _) =>
+        {
+            var sfd = new SaveFileDialog { Filter = "ZIP Archive (*.zip)|*.zip", FileName = "nebula-backup.zip" };
+            if (sfd.ShowDialog() == true)
+            {
+                var r = await NebulaBridge.RunAsync<BackupResponse>("backup-export", sfd.FileName);
+                MessageBox.Show($"Exported {r.Files} database files and {r.Covers} covers.", "Backup Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        };
+        var impBtn = new Button { Content = "Restore Backup…", Padding = new Thickness(12, 6, 12, 6) };
+        impBtn.Click += async (_, _) =>
+        {
+            var ofd = new OpenFileDialog { Filter = "ZIP Archive (*.zip)|*.zip" };
+            if (ofd.ShowDialog() == true)
+            {
+                var r = await NebulaBridge.RunAsync<BackupResponse>("backup-import", ofd.FileName);
+                MessageBox.Show($"Restored {r.Files} database files and {r.Covers} covers.", "Restore Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                await RefreshAsync(sync: false);
+            }
+        };
+        backupRow.Children.Add(expBtn);
+        backupRow.Children.Add(impBtn);
+        sp.Children.Add(backupRow);
+
+        var updBtn = new Button { Content = "Check for Updates", Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
+        updBtn.Click += async (_, _) => await CheckForUpdateAsync(silent: false);
+        sp.Children.Add(updBtn);
+
+        var closeBtn = new Button { Content = "Close", Padding = new Thickness(16, 6, 16, 6), HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
+        sp.Children.Add(closeBtn);
+        dlg.Content = sp;
+        dlg.ShowDialog();
+    }
 
     private async void AuthButton_Click(object sender, RoutedEventArgs e)
     {
@@ -109,7 +621,10 @@ public partial class MainWindow : Window
         {
             var login = await NebulaBridge.RunAsync<LoginUrlResponse>("login-url");
             Process.Start(new ProcessStartInfo(login.Url) { UseShellExecute = true });
-            var redirect = PromptForRedirectUrl();
+            var redirect = PromptInput(
+                "Sign In to GOG",
+                "Sign in to GOG in your browser, then paste the full redirect URL (embed.gog.com/on_login_success?...) below:"
+            );
             if (!string.IsNullOrWhiteSpace(redirect))
             {
                 await NebulaBridge.RunAsync<Dictionary<string, string>>("exchange-code", redirect);
@@ -122,37 +637,28 @@ public partial class MainWindow : Window
         }
     }
 
-    private string? PromptForRedirectUrl()
+    private string? PromptInput(string title, string prompt)
     {
         var dialog = new Window
         {
-            Title = "Sign In to GOG",
+            Title = title,
             Width = 480,
             Height = 190,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Owner = this,
         };
-
         var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Sign in to GOG in your browser, then paste the full redirect URL (embed.gog.com/on_login_success?...) below:",
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 10),
-        });
-
+        panel.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
         var inputBox = new TextBox { Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 12) };
         panel.Children.Add(inputBox);
-
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-        var okBtn = new Button { Content = "Complete Sign-In", Padding = new Thickness(14, 5, 14, 5), IsDefault = true };
+        var okBtn = new Button { Content = "OK", Padding = new Thickness(14, 5, 14, 5), IsDefault = true };
         okBtn.Click += (_, _) => { dialog.DialogResult = true; dialog.Close(); };
         btnRow.Children.Add(cancelBtn);
         btnRow.Children.Add(okBtn);
         panel.Children.Add(btnRow);
-
         dialog.Content = panel;
         return dialog.ShowDialog() == true ? inputBox.Text.Trim() : null;
     }

@@ -5,6 +5,17 @@ using System.Text.Json.Serialization;
 
 namespace Nebula;
 
+public sealed class CompanionRecord
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("description")] public string Description { get; set; } = "";
+    [JsonPropertyName("badge")] public string Badge { get; set; } = "";
+    [JsonPropertyName("is_gog_mod")] public bool IsGogMod { get; set; }
+    [JsonPropertyName("gog_product_id")] public int GogProductId { get; set; }
+    [JsonPropertyName("repo_url")] public string RepoUrl { get; set; } = "";
+}
+
 public sealed class GameRecord
 {
     [JsonPropertyName("key")] public string Key { get; set; } = "";
@@ -12,21 +23,46 @@ public sealed class GameRecord
     [JsonPropertyName("product_id")] public int ProductId { get; set; }
     [JsonPropertyName("version")] public string Version { get; set; } = "";
     [JsonPropertyName("category")] public string Category { get; set; } = "";
+    [JsonPropertyName("works_on_windows")] public bool WorksOnWindows { get; set; }
     [JsonPropertyName("installed")] public bool Installed { get; set; }
     [JsonPropertyName("install_dir")] public string InstallDir { get; set; } = "";
+    [JsonPropertyName("cover_url")] public string CoverUrl { get; set; } = "";
     [JsonPropertyName("rating")] public int Rating { get; set; }
+    [JsonPropertyName("notes")] public string Notes { get; set; } = "";
     [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("launch_args")] public string LaunchArgs { get; set; } = "";
+    [JsonPropertyName("env_vars")] public string EnvVars { get; set; } = "";
+    [JsonPropertyName("last_played")] public double LastPlayed { get; set; }
     [JsonPropertyName("playtime_text")] public string PlaytimeText { get; set; } = "";
     [JsonPropertyName("tags")] public List<string> Tags { get; set; } = new();
+    [JsonPropertyName("companions")] public List<CompanionRecord> Companions { get; set; } = new();
 
     public string StatusText => Installed ? "Installed" : "GOG Library";
     public string TagsText => Tags.Count > 0 ? string.Join(", ", Tags) : "—";
     public string RatingText => Rating > 0 ? new string('★', Rating) + new string('☆', 5 - Rating) : "—";
 }
 
+public sealed class SavedViewRecord
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("base_filter")] public string BaseFilter { get; set; } = "all";
+    [JsonPropertyName("tags")] public List<string> Tags { get; set; } = new();
+    [JsonPropertyName("view_mode")] public string ViewMode { get; set; } = "grid";
+}
+
+public sealed class ConfigRecord
+{
+    [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
+    [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 150;
+}
+
 public sealed class LibraryResponse
 {
     [JsonPropertyName("games")] public List<GameRecord> Games { get; set; } = new();
+    [JsonPropertyName("known_tags")] public List<string> KnownTags { get; set; } = new();
+    [JsonPropertyName("saved_views")] public List<SavedViewRecord> SavedViews { get; set; } = new();
+    [JsonPropertyName("config")] public ConfigRecord? Config { get; set; }
 }
 
 public sealed class AuthStatusResponse
@@ -40,6 +76,66 @@ public sealed class LoginUrlResponse
     [JsonPropertyName("url")] public string Url { get; set; } = "";
 }
 
+public sealed class StoreMetaRecord
+{
+    [JsonPropertyName("description")] public string Description { get; set; } = "";
+    [JsonPropertyName("developer")] public string Developer { get; set; } = "";
+    [JsonPropertyName("publisher")] public string Publisher { get; set; } = "";
+}
+
+public sealed class AccountDetailsRecord
+{
+    [JsonPropertyName("cd_key")] public string CdKey { get; set; } = "";
+    [JsonPropertyName("dlcs")] public List<Dictionary<string, object>> Dlcs { get; set; } = new();
+    [JsonPropertyName("extras")] public List<Dictionary<string, object>> Extras { get; set; } = new();
+}
+
+public sealed class AchievementRecord
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("description")] public string Description { get; set; } = "";
+    [JsonPropertyName("unlocked")] public bool Unlocked { get; set; }
+}
+
+public sealed class GameDetailsResponse
+{
+    [JsonPropertyName("store")] public StoreMetaRecord? Store { get; set; }
+    [JsonPropertyName("account")] public AccountDetailsRecord? Account { get; set; }
+    [JsonPropertyName("achievements")] public List<AchievementRecord> Achievements { get; set; } = new();
+}
+
+public sealed class CloudSyncResponse
+{
+    [JsonPropertyName("uploaded")] public int Uploaded { get; set; }
+    [JsonPropertyName("downloaded")] public int Downloaded { get; set; }
+}
+
+public sealed class VerifyResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("summary")] public string Summary { get; set; } = "";
+}
+
+public sealed class DownloadResponse
+{
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+    [JsonPropertyName("installer_name")] public string InstallerName { get; set; } = "";
+}
+
+public sealed class BackupResponse
+{
+    [JsonPropertyName("files")] public int Files { get; set; }
+    [JsonPropertyName("covers")] public int Covers { get; set; }
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+}
+
+public sealed class UpdateCheckResponse
+{
+    [JsonPropertyName("update_available")] public bool UpdateAvailable { get; set; }
+    [JsonPropertyName("latest")] public string Latest { get; set; } = "";
+    [JsonPropertyName("release_url")] public string ReleaseUrl { get; set; } = "";
+}
+
 internal sealed class BridgeEnvelope<T>
 {
     [JsonPropertyName("ok")] public bool Ok { get; set; }
@@ -49,7 +145,7 @@ internal sealed class BridgeEnvelope<T>
 
 /// <summary>
 /// Calls the shared Python nebula_app.core.cli_bridge so Windows reuses 100% of
-/// Nebula's GOG OAuth2, Cloud Saves, Achievements, Tags, and Library logic.
+/// Nebula's GOG OAuth2, Cloud Saves, Achievements, Tags, Mods, Backup, and Library logic.
 /// </summary>
 public static class NebulaBridge
 {
@@ -76,6 +172,7 @@ public static class NebulaBridge
         foreach (var a in args)
             psi.ArgumentList.Add(a);
         psi.Environment["PYTHONPATH"] = ResolveCorePath();
+        psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start Python bridge.");
         var stdout = await proc.StandardOutput.ReadToEndAsync();
