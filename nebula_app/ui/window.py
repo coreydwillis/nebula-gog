@@ -1,6 +1,7 @@
 """Main resizable libadwaita window with GOG onboarding, library grid, and drag-and-drop."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from pathlib import Path
 
@@ -14,7 +15,15 @@ from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
 from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
-from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
+from ..core.library import (  # noqa: E402
+    GameEntry,
+    build_library,
+    cached_cover_path,
+    clear_cached_remote_games,
+    fetch_cached_cover,
+    load_cached_remote_games,
+    save_cached_remote_games,
+)
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.tags import (  # noqa: E402
     SavedView,
@@ -91,14 +100,19 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.set_size_request(360, 480)
 
         self.cfg = load_config()
-        self.remote_games: list[RemoteGame] = []
+        has_tokens = load_tokens() is not None
+        self.remote_games: list[RemoteGame] = load_cached_remote_games() if has_tokens else []
         self.all_games: list[GameEntry] = []
         self.active_filter = "all"
         self.selected_tags: set[str] = set()
         self.active_saved_view_name = ""
         self.search_text = ""
+        self._search_timer_id = 0
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
+        self._texture_cache: dict[str, Gdk.Texture] = {}
+        self._cover_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="nebula-art")
+        self._cover_waiters: dict[str, list[tuple[Gtk.Picture, Gtk.Stack]]] = {}
 
         self._register_actions()
 
@@ -119,7 +133,6 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._setup_drop_target()
 
         # Decide initial view: prompt to sign in on first run unless already signed in
-        has_tokens = load_tokens() is not None
         show_welcome = (
             not initial_installer
             and not has_tokens
@@ -737,7 +750,14 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.search_text = entry.get_text().strip().lower()
+        if self._search_timer_id:
+            GLib.source_remove(self._search_timer_id)
+        self._search_timer_id = GLib.timeout_add(120, self._flush_search)
+
+    def _flush_search(self) -> bool:
+        self._search_timer_id = 0
         self._render_library()
+        return False
 
     def reload_library(self) -> None:
         self.cfg = load_config()
@@ -829,17 +849,52 @@ class LauncherWindow(Adw.ApplicationWindow):
             css_classes=[css_class],
         )
         pic.set_size_request(size, size)
+
+        # Fast path 1: already decoded in memory
+        tex = self._texture_cache.get(entry.key)
+        if tex is not None:
+            pic.set_paintable(tex)
+            return pic
+
+        # Fast path 2: already cached on disk (no network/thread needed)
+        local_path = cached_cover_path(entry)
+        if local_path is not None:
+            tex = texture_from_path(local_path)
+            if tex is not None:
+                self._texture_cache[entry.key] = tex
+                pic.set_paintable(tex)
+                return pic
+
         stack = Gtk.Stack()
         stack.add_named(fallback, "fallback")
         stack.add_named(pic, "cover")
 
-        def load_art() -> None:
-            p = fetch_cached_cover(entry)
-            if p:
-                GLib.idle_add(self._apply_card_art, pic, stack, p)
-
-        threading.Thread(target=load_art, daemon=True).start()
+        if entry.cover_url:
+            waiters = self._cover_waiters.get(entry.key)
+            if waiters is not None:
+                waiters.append((pic, stack))
+            else:
+                self._cover_waiters[entry.key] = [(pic, stack)]
+                self._cover_pool.submit(self._fetch_cover_worker, entry)
         return stack
+
+    def _fetch_cover_worker(self, entry: GameEntry) -> None:
+        path = fetch_cached_cover(entry)
+        GLib.idle_add(self._on_cover_fetched, entry.key, path)
+
+    def _on_cover_fetched(self, key: str, path: Path | None) -> bool:
+        waiters = self._cover_waiters.pop(key, [])
+        if not path:
+            return False
+        tex = self._texture_cache.get(key) or texture_from_path(path)
+        if not tex:
+            return False
+        self._texture_cache[key] = tex
+        for pic, stack in waiters:
+            if pic.get_parent() is not None:
+                pic.set_paintable(tex)
+                stack.set_visible_child_name("cover")
+        return False
 
     def _make_badges_box(self, entry: GameEntry) -> Gtk.Widget | None:
         if not self.cfg.get("show_badges", True):
@@ -1058,6 +1113,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def sign_out(self) -> None:
         clear_tokens()
+        clear_cached_remote_games()
         self.remote_games = []
         self._refresh_menu()
         self.reload_library()
@@ -1075,22 +1131,27 @@ class LauncherWindow(Adw.ApplicationWindow):
             try:
                 tokens = ensure_valid_tokens()
                 if not tokens:
-                    GLib.idle_add(self._on_sync_done, None, "Sign in to GOG first." if not silent else "")
+                    GLib.idle_add(self._on_sync_done, None, "Sign in to GOG first." if not silent else "", silent)
                     return
                 games = fetch_owned_games(tokens)
-                GLib.idle_add(self._on_sync_done, games, "")
+                save_cached_remote_games(games)
+                GLib.idle_add(self._on_sync_done, games, "", silent)
             except Exception as exc:
-                GLib.idle_add(self._on_sync_done, None, str(exc))
+                GLib.idle_add(self._on_sync_done, None, str(exc), silent)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_sync_done(self, games: list[RemoteGame] | None, err: str) -> bool:
+    def _on_sync_done(self, games: list[RemoteGame] | None, err: str, silent: bool = False) -> bool:
         self._syncing = False
         self.sync_btn.set_sensitive(True)
         if games is not None:
+            old_sig = [(g.product_id, g.title, g.cover_url, g.category) for g in self.remote_games]
+            new_sig = [(g.product_id, g.title, g.cover_url, g.category) for g in games]
             self.remote_games = games
-            self.reload_library()
-            self.show_toast(f"Loaded {len(games)} games from GOG")
+            if old_sig != new_sig:
+                self.reload_library()
+            if not silent or old_sig != new_sig:
+                self.show_toast(f"Loaded {len(games)} games from GOG")
         elif err:
             self.show_toast(err)
         return False

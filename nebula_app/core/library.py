@@ -1,6 +1,7 @@
 """Unified game library combining installed games, local installers, and GOG account."""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import urllib.request
@@ -9,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .config import (
+    _atomic_write_json,
+    cache_dir,
     covers_cache_dir,
     load_installed_games,
     record_installed_game,
@@ -189,15 +192,58 @@ def uninstall_game(entry: GameEntry) -> None:
     remove_installed_game(entry.key)
 
 
-def fetch_cached_cover(entry: GameEntry) -> Path | None:
-    """Downloads and caches a game's cover art if available."""
+def library_cache_path() -> Path:
+    return cache_dir() / "library_cache.json"
+
+
+def load_cached_remote_games() -> list[RemoteGame]:
+    """Loads the last synced GOG account library from disk for instant startup."""
+    path = library_cache_path()
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            out = []
+            for item in raw:
+                if isinstance(item, dict):
+                    rg = RemoteGame.from_dict(item)
+                    if rg:
+                        out.append(rg)
+            return out
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def save_cached_remote_games(games: list[RemoteGame]) -> None:
+    _atomic_write_json(library_cache_path(), [g.to_dict() for g in games])
+
+
+def clear_cached_remote_games() -> None:
+    p = library_cache_path()
+    if p.exists():
+        p.unlink()
+
+
+def cached_cover_path(entry: GameEntry) -> Path | None:
+    """Returns local cover/icon path immediately if already on disk (no network)."""
     if entry.icon_path and Path(entry.icon_path).is_file():
         return Path(entry.icon_path)
     if not entry.cover_url:
         return None
     dest = covers_cache_dir() / f"{entry.key}.jpg"
-    if dest.is_file():
-        return dest
+    return dest if dest.is_file() else None
+
+
+def fetch_cached_cover(entry: GameEntry) -> Path | None:
+    """Downloads and caches a game's cover art if available."""
+    existing = cached_cover_path(entry)
+    if existing:
+        return existing
+    if not entry.cover_url:
+        return None
+    dest = covers_cache_dir() / f"{entry.key}.jpg"
     try:
         req = urllib.request.Request(
             entry.cover_url,

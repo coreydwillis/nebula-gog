@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -215,9 +216,25 @@ def check_companion_update(spec: CompanionSpec) -> tuple[bool, str, str]:
     return is_version_outdated(installed, latest_tag), installed, latest_tag
 
 
-def is_companion_installed(spec: CompanionSpec) -> bool:
+_INSTALL_CACHE: dict[str, tuple[float, bool]] = {}
+_INSTALL_CACHE_TTL = 30.0  # seconds
+
+
+def invalidate_companion_cache(spec_id: str | None = None) -> None:
+    if spec_id:
+        _INSTALL_CACHE.pop(spec_id, None)
+    else:
+        _INSTALL_CACHE.clear()
+
+
+def is_companion_installed(spec: CompanionSpec, force_refresh: bool = False) -> bool:
     if not spec.flatpak_app_id:
         return False
+    now = time.monotonic()
+    if not force_refresh and spec.id in _INSTALL_CACHE:
+        ts, val = _INSTALL_CACHE[spec.id]
+        if now - ts < _INSTALL_CACHE_TTL:
+            return val
     cmd = wrap_host_command(["flatpak", "info", spec.flatpak_app_id])
     try:
         res = subprocess.run(
@@ -226,9 +243,11 @@ def is_companion_installed(spec: CompanionSpec) -> bool:
             stderr=subprocess.DEVNULL,
             check=False,
         )
-        return res.returncode == 0
+        found = res.returncode == 0
     except OSError:
-        return False
+        found = False
+    _INSTALL_CACHE[spec.id] = (now, found)
+    return found
 
 
 def fetch_latest_companion_asset(spec: CompanionSpec) -> tuple[str, str, str]:
@@ -318,6 +337,7 @@ def download_and_install_companion(
             raise RuntimeError(f"Failed to install {spec.name}: {reason}")
 
     record_companion_version(spec.id, tag)
+    invalidate_companion_cache(spec.id)
     if on_progress:
         on_progress(1.0, f"{spec.name} installed")
     return tag

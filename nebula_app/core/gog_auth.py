@@ -240,6 +240,35 @@ class RemoteGame:
     works_on_mac: bool
     category: str = ""
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "product_id": self.product_id,
+            "title": self.title,
+            "slug": self.slug,
+            "cover_url": self.cover_url,
+            "works_on_linux": self.works_on_linux,
+            "works_on_windows": self.works_on_windows,
+            "works_on_mac": self.works_on_mac,
+            "category": self.category,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "RemoteGame | None":
+        pid = int(data.get("product_id") or 0)
+        title = str(data.get("title") or "").strip()
+        if not pid or not title:
+            return None
+        return cls(
+            product_id=pid,
+            title=title,
+            slug=str(data.get("slug") or ""),
+            cover_url=str(data.get("cover_url") or ""),
+            works_on_linux=bool(data.get("works_on_linux")),
+            works_on_windows=bool(data.get("works_on_windows")),
+            works_on_mac=bool(data.get("works_on_mac")),
+            category=str(data.get("category") or ""),
+        )
+
 
 def fetch_owned_games(
     tokens: GogTokens,
