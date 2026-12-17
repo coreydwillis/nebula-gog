@@ -1,26 +1,56 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.coreydwillis.Nebula</id>
+  <name>Nebula</name>
+  <summary>Clean GOG companion and Linux installer wizard</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>Nebula</name>
-  <summary>Clean GOG companion and installer wizard for Linux</summary>
+  <developer id="io.github.coreydwillis">
+    <name>Corey Willis</name>
+  </developer>
   <description>
-    <p>
-      Nebula is a modern GTK4 and libadwaita GOG companion for Linux, including
-      Bazzite and SteamOS.
-    </p>
-    <p>
-      It reads GOG Linux .sh installers directly without requiring chmod +x, GTK2,
-      or terminal EULA prompts, presenting a clean scrollable license agreement,
-      destination picker, byte-accurate progress bar, and native split-file reassembly.
-    </p>
+    <p>Nebula is a modern GTK4 and libadwaita GOG companion for Linux, including Bazzite and SteamOS.</p>
+    <ul>
+      <li>Install GOG Linux .sh offline installers cleanly without terminal EULA prompts or legacy GTK2</li>
+      <li>Sign in to your GOG account to browse your library, view store info, and download installers and bonus content</li>
+      <li>Organize your library with custom tags, saved views, cover art grid, compact list, and sortable details table</li>
+      <li>Sync official GOG Galaxy Cloud Saves with automatic local backups</li>
+      <li>Install and launch recommended community game launchers and Windows games via Wine or GE-Proton</li>
+    </ul>
+    <p>GOG and GOG Galaxy are trademarks of GOG sp. z o.o. Nebula is an independent community project and is not affiliated with GOG.</p>
   </description>
   <launchable type="desktop-id">io.github.coreydwillis.Nebula.desktop</launchable>
+  <branding>
+    <color type="primary" scheme_preference="light">#e4dcf7</color>
+    <color type="primary" scheme_preference="dark">#3c2469</color>
+  </branding>
+  <url type="homepage">https://github.com/coreydwillis/nebula-gog</url>
+  <url type="bugtracker">https://github.com/coreydwillis/nebula-gog/issues</url>
+  <url type="vcs-browser">https://github.com/coreydwillis/nebula-gog</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <keywords>
+    <keyword>GOG</keyword>
+    <keyword>games</keyword>
+    <keyword>launcher</keyword>
+    <keyword>installer</keyword>
+    <keyword>Proton</keyword>
+    <keyword>Wine</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
   <releases>
     <release version="0.1.0" date="2026-12-17">
       <description>
-        <p>Initial release with GOG OAuth2 sign-in, Linux .sh installer wizard, Wine/Proton runner discovery, GE-Proton downloader, and Flatpak/AppImage packaging.</p>
+        <p>Initial release with GOG OAuth2 sign-in, Linux .sh installer wizard, GOG Cloud Saves, tags and saved views, companion launchers, and GE-Proton support.</p>
       </description>
     </release>
   </releases>

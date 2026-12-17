@@ -39,6 +39,13 @@ def default_downloads_dir() -> Path:
     return Path.home() / "Downloads"
 
 
+def nebula_downloads_dir() -> Path:
+    """Host-writable downloads folder inside ~/Games/GOG (works with read-only xdg-download)."""
+    path = default_install_root() / "Downloads"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def proton_tools_dir() -> Path:
     path = data_dir() / "proton"
     path.mkdir(parents=True, exist_ok=True)

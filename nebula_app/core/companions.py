@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .config import _atomic_write_json, config_dir, data_dir, default_downloads_dir
+from .config import _atomic_write_json, config_dir, data_dir, nebula_downloads_dir
 from .runner import wrap_host_command
 
 USER_AGENT = "Nebula/0.1 (Linux)"
@@ -289,9 +289,9 @@ def download_and_install_companion(
     if on_log:
         on_log(f"Downloading {spec.name} ({tag}): {filename}")
 
-    # Download into a host-visible directory (~/Downloads) so `flatpak-spawn --host`
-    # can see the bundle when Nebula itself is running inside a Flatpak sandbox.
-    stage_parent = default_downloads_dir()
+    # Download into ~/Games/GOG/Downloads (host-visible and writable under ~/Games:create,
+    # avoiding rw permission on xdg-download).
+    stage_parent = nebula_downloads_dir()
     stage_parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".nebula-companion-", dir=str(stage_parent)) as tmp:
         bundle_path = Path(tmp) / filename

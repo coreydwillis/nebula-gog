@@ -31,7 +31,7 @@ from ..core.companions import (  # noqa: E402
     set_use_companion_on_play,
     should_launch_with_companion,
 )
-from ..core.config import default_downloads_dir, load_config  # noqa: E402
+from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     RemoteExtra,
     RemoteInstaller,
@@ -838,7 +838,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             return
         pid = self.entry.product_id
         cfg = load_config()
-        dest_dir = Path(cfg.get("library_dir") or default_downloads_dir())
+        dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
         self._cancel_dl.clear()
         self.on_toast(f"Downloading {inst.name}…")
 
@@ -872,7 +872,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         if not self.entry:
             return
         safe_title = re.sub(r'[<>:"/\\|?*]+', "", self.entry.title).strip(" .") or "Game"
-        dest_dir = default_downloads_dir() / "GOG Extras" / safe_title
+        dest_dir = nebula_downloads_dir() / "Extras" / safe_title
         self._cancel_dl.clear()
         self.on_toast(f"Downloading {extra.name}…")
 

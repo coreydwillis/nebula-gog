@@ -29,13 +29,22 @@ cp LICENSE CREDITS.md "$files/share/licenses/$id/"
 cp "packaging/$id.desktop" "$files/share/applications/"
 cp "packaging/$id.metainfo.xml" "$files/share/metainfo/"
 cp "packaging/$id.svg" "$files/share/icons/hicolor/scalable/apps/"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$files/share/applications/$id.desktop"
+fi
+if command -v appstreamcli >/dev/null 2>&1; then
+    appstreamcli validate --no-net --explain "$files/share/metainfo/$id.metainfo.xml"
+fi
 
+# Least-privilege permissions:
+#   ~/Games:create         install games, Nebula downloads, bonus extras, and staging
+#   xdg-download:ro        read-only so users can open GOG .sh/.exe files from Downloads
+#   org.freedesktop.Flatpak needed to launch installed games/Proton and companion Flatpaks on host
 flatpak build-finish "$app" --command=nebula \
     --socket=wayland --socket=fallback-x11 --share=ipc --socket=pulseaudio \
     --device=dri --share=network \
     --talk-name=org.freedesktop.Flatpak \
-    --filesystem=~/Games:create --filesystem=xdg-download:rw \
-    --filesystem=~/.local/share/applications:create \
+    --filesystem=~/Games:create --filesystem=xdg-download:ro \
     --filesystem=~/.local/share/Steam/compatibilitytools.d:ro \
     --filesystem=~/.steam/root/compatibilitytools.d:ro \
     --filesystem=~/.config/lgogdownloader:ro
