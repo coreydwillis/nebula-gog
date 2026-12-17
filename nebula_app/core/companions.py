@@ -297,9 +297,11 @@ def download_and_install_companion(
         if on_log:
             on_log(f"Installing Flatpak bundle {filename}…")
 
-        cmd = wrap_host_command(
-            ["flatpak", "install", "--user", "-y", "--noninteractive", "--or-update", str(bundle_path)]
-        )
+        install_args = ["flatpak", "install", "--user", "-y", "--noninteractive"]
+        if is_companion_installed(spec):
+            install_args.append("--reinstall")
+        install_args.append(str(bundle_path))
+        cmd = wrap_host_command(install_args)
         proc = subprocess.run(
             cmd,
             stdout=subprocess.PIPE,
