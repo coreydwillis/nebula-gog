@@ -23,6 +23,7 @@ class StoreMetadata:
     store_url: str = ""
     languages: list[str] = field(default_factory=list)
     background_url: str = ""
+    screenshot_urls: list[str] = field(default_factory=list)
 
 
 def _strip_html(raw: str) -> str:
@@ -67,6 +68,23 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
     if bg.startswith("//"):
         bg = "https:" + bg
 
+    screenshot_urls: list[str] = []
+    for shot in (data.get("screenshots") or [])[:6]:
+        if not isinstance(shot, dict):
+            continue
+        url = ""
+        for fm in shot.get("formatted_images") or []:
+            if isinstance(fm, dict) and fm.get("image_url"):
+                url = str(fm["image_url"])
+                if "ggvgm" in str(fm.get("formatter_name") or "") or "_600" in url:
+                    break
+        if not url and shot.get("formatter_template_url"):
+            url = str(shot["formatter_template_url"]).replace("{formatter}", "ggvgm")
+        if url.startswith("//"):
+            url = "https:" + url
+        if url:
+            screenshot_urls.append(url)
+
     return StoreMetadata(
         product_id=product_id,
         title=str(data.get("title") or ""),
@@ -75,6 +93,7 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
         store_url=store_url,
         languages=languages,
         background_url=bg,
+        screenshot_urls=screenshot_urls,
     )
 
 
@@ -91,7 +110,7 @@ def fetch_store_metadata(product_id: int, force_refresh: bool = False) -> StoreM
         except (OSError, ValueError):
             pass
 
-    url = f"https://api.gog.com/products/{product_id}?expand=description"
+    url = f"https://api.gog.com/products/{product_id}?expand=description,screenshots"
     req = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
@@ -105,3 +124,21 @@ def fetch_store_metadata(product_id: int, force_refresh: bool = False) -> StoreM
     except Exception:
         return None
     return None
+
+
+def fetch_cached_screenshot(product_id: int, index: int, url: str) -> Path | None:
+    """Downloads and caches a GOG store screenshot thumbnail."""
+    if not url:
+        return None
+    d = cache_dir() / "screenshots"
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / f"{product_id}_{index}.jpg"
+    if dest.is_file():
+        return dest
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            dest.write_bytes(resp.read())
+        return dest
+    except Exception:
+        return None

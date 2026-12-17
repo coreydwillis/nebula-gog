@@ -12,6 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from ..core.achievements import Achievement, fetch_game_achievements  # noqa: E402
 from ..core.cloud_saves import (  # noqa: E402
     CloudNotSupportedError,
     get_cloud_folder,
@@ -33,14 +34,21 @@ from ..core.companions import (  # noqa: E402
 )
 from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
+    GameAccountDetails,
     RemoteExtra,
     RemoteInstaller,
     download_installer,
     ensure_valid_tokens,
-    fetch_game_downloads,
+    fetch_game_account_details,
 )
-from ..core.gog_metadata import StoreMetadata, fetch_store_metadata  # noqa: E402
+from ..core.gog_metadata import (  # noqa: E402
+    StoreMetadata,
+    _strip_html,
+    fetch_cached_screenshot,
+    fetch_store_metadata,
+)
 from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
+from ..core.playtime import format_playtime, get_playtime, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
 from ..core.tags import add_game_tag, all_known_tags, get_game_tags, remove_game_tag  # noqa: E402
@@ -205,14 +213,22 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
             shortcut_row.connect("notify::active", self._on_shortcut_toggled)
 
+            pt_secs, _ = get_playtime(entry.key)
             uninstall_btn = button("Uninstall", self._on_uninstall, styles=("destructive-action",))
             rows = [
                 action_row("Install Location", entry.install_dir),
                 action_row("Runner", "Native Linux" if entry.runner_kind == "native" else entry.runner_kind.title()),
+                action_row("Playtime", format_playtime(pt_secs)),
                 shortcut_row,
                 action_row("Remove Game", "Deletes the game files and shortcut.", uninstall_btn),
             ]
             self.body.append(group("Installation", "", *rows))
+
+        # ---- Achievements placeholder (loaded in background when signed in) ----
+        self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.achievements_box)
+        if entry.product_id:
+            self._load_achievements_async(entry.product_id, gen)
 
         # ---- Local installers group ----
         if entry.local_installers:
@@ -279,8 +295,92 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
             rows.append(action_row("Store Page", "Open product page in your browser", store_btn))
 
+        if meta.screenshot_urls:
+            strip = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=10,
+                margin_top=10,
+                margin_bottom=10,
+                margin_start=12,
+                margin_end=12,
+            )
+            for idx, shot_url in enumerate(meta.screenshot_urls[:5]):
+                pic = Gtk.Picture(
+                    content_fit=Gtk.ContentFit.COVER,
+                    can_shrink=True,
+                    css_classes=["gog-cover"],
+                )
+                pic.set_size_request(220, 124)
+                strip.append(pic)
+                self._load_screenshot_async(meta.product_id, idx, shot_url, pic, gen)
+            scroll = Gtk.ScrolledWindow(
+                vscrollbar_policy=Gtk.PolicyType.NEVER,
+                min_content_height=144,
+                child=strip,
+            )
+            rows.append(Adw.PreferencesRow(activatable=False, child=scroll))
+
         if rows:
             self.store_box.append(group("About This Game", "", *rows))
+        return False
+
+    def _load_screenshot_async(
+        self, product_id: int, idx: int, url: str, pic: Gtk.Picture, gen: int
+    ) -> None:
+        def worker() -> None:
+            p = fetch_cached_screenshot(product_id, idx, url)
+            if p:
+                GLib.idle_add(self._apply_screenshot, pic, p, gen)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_screenshot(self, pic: Gtk.Picture, path: Path, gen: int) -> bool:
+        if gen != self._load_gen or pic.get_parent() is None:
+            return False
+        tex = texture_from_path(path)
+        if tex:
+            pic.set_paintable(tex)
+        return False
+
+    # ---- GOG Achievements ----
+
+    def _load_achievements_async(self, product_id: int, gen: int) -> None:
+        def worker() -> None:
+            try:
+                achs = fetch_game_achievements(product_id)
+                if achs:
+                    GLib.idle_add(self._render_achievements, achs, gen)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_achievements(self, achievements: list[Achievement], gen: int) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.achievements_box)
+        total = len(achievements)
+        unlocked = sum(1 for a in achievements if a.unlocked)
+
+        exp = Adw.ExpanderRow(
+            title="Achievements",
+            subtitle=f"{unlocked} of {total} unlocked ({int(100 * unlocked / max(1, total))}%)",
+        )
+        for ach in achievements[:40]:
+            sub = ach.description
+            if ach.unlocked and ach.date_unlocked:
+                sub = f"Unlocked {ach.date_unlocked} • {sub}" if sub else f"Unlocked {ach.date_unlocked}"
+            elif ach.rarity > 0:
+                sub = f"{ach.rarity:.1f}% of players • {sub}" if sub else f"{ach.rarity:.1f}% of players"
+            row = action_row(ach.name, sub)
+            icon_name = "emblem-ok-symbolic" if ach.unlocked else "changes-prevent-symbolic"
+            row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+            exp.add_row(row)
+
+        prog = Gtk.ProgressBar(fraction=unlocked / max(1, total), margin_top=6)
+        grp = group("GOG Achievements", "", exp)
+        grp.add(prog)
+        self.achievements_box.append(grp)
         return False
 
     # ---- User Tags ----
@@ -709,11 +809,12 @@ class GameDetailView(Gtk.ScrolledWindow):
             self._launch_companion(companion, self.entry)
             return
         try:
-            launch_installed_game(
+            proc = launch_installed_game(
                 Path(self.entry.install_dir),
                 runner_kind=self.entry.runner_kind,
                 runner_path=self.entry.runner_path,
             )
+            track_process_playtime(self.entry.key, proc)
             self.on_toast(f"Launching {self.entry.title}…")
         except Exception as exc:
             self.on_toast(f"Could not launch: {exc}")
@@ -761,8 +862,8 @@ class GameDetailView(Gtk.ScrolledWindow):
                 tokens = ensure_valid_tokens()
                 if not tokens:
                     return
-                installers, extras = fetch_game_downloads(tokens, pid)
-                GLib.idle_add(self._show_remote_downloads, installers, extras, gen)
+                details = fetch_game_account_details(tokens, pid)
+                GLib.idle_add(self._show_remote_account_details, details, gen)
             except Exception:
                 pass
 
@@ -773,7 +874,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             return
         pid = self.entry.product_id
         gen = self._load_gen
-        self.on_toast("Fetching installers & bonus content from GOG…")
+        self.on_toast("Fetching installers, DLCs & bonus content from GOG…")
 
         def worker() -> None:
             try:
@@ -781,8 +882,8 @@ class GameDetailView(Gtk.ScrolledWindow):
                 if not tokens:
                     GLib.idle_add(self.on_toast, "Sign in to GOG first to download files.")
                     return
-                installers, extras = fetch_game_downloads(tokens, pid)
-                GLib.idle_add(self._show_remote_downloads, installers, extras, gen)
+                details = fetch_game_account_details(tokens, pid)
+                GLib.idle_add(self._show_remote_account_details, details, gen)
             except Exception as exc:
                 GLib.idle_add(self.on_toast, f"Could not fetch downloads: {exc}")
 
@@ -794,17 +895,46 @@ class GameDetailView(Gtk.ScrolledWindow):
         extras: list[RemoteExtra],
         gen: int,
     ) -> bool:
+        return self._show_remote_account_details(
+            GameAccountDetails(installers=installers, extras=extras, dlcs=[]),
+            gen,
+        )
+
+    def _copy_to_clipboard(self, text: str, label: str) -> None:
+        self.window.get_clipboard().set(text)
+        self.on_toast(f"Copied {label} to clipboard")
+
+    def _show_remote_account_details(
+        self, details: GameAccountDetails, gen: int
+    ) -> bool:
         if gen != self._load_gen:
             return False
         self._clear_box(self.remote_box)
 
-        if installers:
-            ordered = sorted(installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name))
+        # Serial / CD Key (if GOG provides one for this game)
+        if details.cd_key:
+            copy_btn = button(
+                "Copy Key",
+                lambda k=details.cd_key: self._copy_to_clipboard(k, "serial key"),
+                icon="edit-copy-symbolic",
+            )
+            self.remote_box.append(
+                group("Serial Key", "", action_row("CD Key", details.cd_key, copy_btn))
+            )
+
+        # Offline Installers (+ update indicator if installed version differs)
+        if details.installers:
+            ordered = sorted(
+                details.installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name)
+            )
+            installed_ver = self.entry.version if (self.entry and self.entry.installed) else ""
             rows = []
             for inst in ordered:
                 subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
                 if inst.version:
                     subtitle = f"v{inst.version} • {subtitle}"
+                    if installed_ver and inst.version != installed_ver and inst.os_name == "linux":
+                        subtitle = f"Update available (installed v{installed_ver}) • {subtitle}"
                 dl_btn = button(
                     "Download & Install",
                     lambda item=inst: self._download_and_install(item),
@@ -814,9 +944,29 @@ class GameDetailView(Gtk.ScrolledWindow):
                 rows.append(action_row(inst.name or "Offline Installer", subtitle, dl_btn))
             self.remote_box.append(group("Download from GOG", "", *rows))
 
-        if extras:
+        # Owned DLCs
+        if details.dlcs:
+            dlc_rows = []
+            for dlc in details.dlcs:
+                preferred = next(
+                    (i for i in dlc.installers if i.os_name == "linux"),
+                    dlc.installers[0],
+                )
+                sub = f"{preferred.os_name.title()} • {preferred.size_text}"
+                if preferred.version:
+                    sub = f"v{preferred.version} • {sub}"
+                dl_btn = button(
+                    "Download",
+                    lambda item=preferred: self._download_and_install(item),
+                    icon="folder-download-symbolic",
+                )
+                dlc_rows.append(action_row(dlc.title, sub, dl_btn))
+            self.remote_box.append(group("Owned DLCs", "", *dlc_rows))
+
+        # Bonus Content & Extras
+        if details.extras:
             extra_rows = []
-            for ex in extras:
+            for ex in details.extras:
                 sub = " • ".join(p for p in (ex.extra_type, ex.size_text) if p)
                 dl_btn = button(
                     "Download",
@@ -831,6 +981,23 @@ class GameDetailView(Gtk.ScrolledWindow):
                     *extra_rows,
                 )
             )
+
+        # Version Changelog
+        clean_log = _strip_html(details.changelog)
+        if clean_log:
+            log_lbl = Gtk.Label(
+                label=clean_log[:3000],
+                wrap=True,
+                xalign=0,
+                margin_top=10,
+                margin_bottom=10,
+                margin_start=14,
+                margin_end=14,
+                css_classes=["caption"],
+            )
+            exp = Adw.ExpanderRow(title="Version Changelog", subtitle="Official release notes from GOG")
+            exp.add_row(Adw.PreferencesRow(activatable=False, child=log_lbl))
+            self.remote_box.append(group("Release Notes", "", exp))
         return False
 
     def _download_and_install(self, inst: RemoteInstaller) -> None:

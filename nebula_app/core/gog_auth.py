@@ -337,17 +337,24 @@ class RemoteExtra:
     downlink: str
 
 
-def fetch_game_downloads(
-    tokens: GogTokens, product_id: int
-) -> tuple[list[RemoteInstaller], list[RemoteExtra]]:
-    """Returns (offline_installers, bonus_extras) available for a GOG product."""
-    if tokens.is_expired:
-        tokens = refresh_tokens(tokens)
-    url = f"https://embed.gog.com/account/gameDetails/{product_id}.json"
-    data = _http_json(url, headers=_auth_headers(tokens))
+@dataclass
+class RemoteDlc:
+    title: str
+    installers: list[RemoteInstaller]
 
+
+@dataclass
+class GameAccountDetails:
+    installers: list[RemoteInstaller]
+    extras: list[RemoteExtra]
+    dlcs: list[RemoteDlc]
+    changelog: str = ""
+    cd_key: str = ""
+
+
+def _parse_installers_block(downloads_raw: Any) -> list[RemoteInstaller]:
     installers: list[RemoteInstaller] = []
-    for entry in data.get("downloads") or []:
+    for entry in downloads_raw or []:
         if not isinstance(entry, list) or len(entry) < 2:
             continue
         language = str(entry[0])
@@ -373,6 +380,12 @@ def fetch_game_downloads(
                         downlink=manual_url,
                     )
                 )
+    return installers
+
+
+def parse_game_account_details(data: dict[str, Any]) -> GameAccountDetails:
+    """Parses embed.gog.com/account/gameDetails/{id}.json into structured details."""
+    installers = _parse_installers_block(data.get("downloads"))
 
     extras: list[RemoteExtra] = []
     for item in data.get("extras") or []:
@@ -391,7 +404,53 @@ def fetch_game_downloads(
                 downlink=manual_url,
             )
         )
-    return installers, extras
+
+    dlcs: list[RemoteDlc] = []
+    for dlc_item in data.get("dlcs") or []:
+        if not isinstance(dlc_item, dict):
+            continue
+        dlc_title = str(dlc_item.get("title") or "").strip()
+        dlc_insts = _parse_installers_block(dlc_item.get("downloads"))
+        if dlc_title and dlc_insts:
+            dlcs.append(RemoteDlc(title=dlc_title, installers=dlc_insts))
+
+    changelog = str(data.get("changelog") or "").strip()
+    cd_key = str(data.get("cdKey") or "").strip()
+    return GameAccountDetails(
+        installers=installers,
+        extras=extras,
+        dlcs=dlcs,
+        changelog=changelog,
+        cd_key=cd_key,
+    )
+
+
+def fetch_game_account_details(tokens: GogTokens, product_id: int) -> GameAccountDetails:
+    """Fetches installers, bonus extras, owned DLCs, changelog, and CD key from GOG."""
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+    url = f"https://embed.gog.com/account/gameDetails/{product_id}.json"
+    data = _http_json(url, headers=_auth_headers(tokens))
+    return parse_game_account_details(data if isinstance(data, dict) else {})
+
+
+def fetch_game_downloads(
+    tokens: GogTokens, product_id: int
+) -> tuple[list[RemoteInstaller], list[RemoteExtra]]:
+    """Returns (offline_installers, bonus_extras) available for a GOG product."""
+    details = fetch_game_account_details(tokens, product_id)
+    return details.installers, details.extras
+
+
+def fetch_wishlist_ids(tokens: GogTokens) -> list[int]:
+    """Returns product IDs on the signed-in user's GOG wishlist."""
+    if tokens.is_expired:
+        tokens = refresh_tokens(tokens)
+    data = _http_json("https://embed.gog.com/user/wishlist.json", headers=_auth_headers(tokens))
+    products = data.get("wishlist") if isinstance(data, dict) else None
+    if isinstance(products, dict):
+        return [int(k) for k, v in products.items() if v and str(k).isdigit()]
+    return []
 
 
 def fetch_game_installers(tokens: GogTokens, product_id: int) -> list[RemoteInstaller]:

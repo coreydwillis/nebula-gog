@@ -12,7 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from ..core.config import load_config, save_config  # noqa: E402
-from ..core.gog_auth import clear_tokens, load_tokens  # noqa: E402
+from ..core.gog_auth import clear_tokens, ensure_valid_tokens, fetch_wishlist_ids, load_tokens  # noqa: E402
 from ..core.runner import discover_runners, download_ge_proton  # noqa: E402
 from .widgets import action_row, button, esc, group  # noqa: E402
 
@@ -39,6 +39,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             who = tokens.username or "Connected"
             acc_btn = button("Sign Out", self._on_sign_out, styles=("destructive-action",))
             self.account_row = action_row("GOG Account", f"Signed in as {who}", acc_btn)
+            self._load_wishlist_count(who)
         else:
             acc_btn = button("Sign In…", self._on_sign_in_clicked, styles=("suggested-action",))
             self.account_row = action_row("GOG Account", "Not signed in", acc_btn)
@@ -94,6 +95,23 @@ class PreferencesDialog(Adw.PreferencesDialog):
         theme_row.set_selected({"system": 0, "light": 1, "dark": 2}.get(current_theme, 0))
         theme_row.connect("notify::selected", self._on_theme_changed)
         page.add(group("Appearance", "", theme_row))
+
+    def _load_wishlist_count(self, who: str) -> None:
+        def worker() -> None:
+            try:
+                tok = ensure_valid_tokens()
+                if not tok:
+                    return
+                wl = fetch_wishlist_ids(tok)
+                if wl:
+                    GLib.idle_add(
+                        self.account_row.set_subtitle,
+                        esc(f"Signed in as {who} • {len(wl)} games on GOG Wishlist"),
+                    )
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_sign_in_clicked(self) -> None:
         self.close()
