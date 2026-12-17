@@ -119,6 +119,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "default_runner": "newest-proton",
     "create_desktop_shortcut": True,
     "auto_fetch_bonus_content": False,
+    "check_updates_on_start": True,
     "onboarding_completed": False,
     "theme": "system",
     "view_mode": "grid",

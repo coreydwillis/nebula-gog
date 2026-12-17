@@ -1,0 +1,203 @@
+"""Self-update and GitHub release version checking for Nebula."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .. import VERSION
+from .companions import is_version_outdated
+from .config import _atomic_write_json, current_os, data_dir, nebula_downloads_dir
+from .runner import in_flatpak, wrap_host_command
+
+NEBULA_REPO = "coreydwillis/nebula-gog"
+RELEASES_URL = f"https://api.github.com/repos/{NEBULA_REPO}/releases?per_page=10"
+USER_AGENT = f"Nebula/{VERSION} (Linux)"
+
+
+@dataclass
+class ReleaseUpdate:
+    tag: str
+    title: str
+    notes: str
+    html_url: str
+    asset_name: str = ""
+    asset_url: str = ""
+    prerelease: bool = False
+
+
+def _update_state_path() -> Path:
+    return data_dir() / "update_state.json"
+
+
+def get_installed_tag() -> str:
+    p = _update_state_path()
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and raw.get("installed_tag"):
+                return str(raw["installed_tag"])
+        except (OSError, ValueError):
+            pass
+    return f"v{VERSION}"
+
+
+def record_installed_tag(tag: str) -> None:
+    _atomic_write_json(_update_state_path(), {"installed_tag": tag})
+
+
+def _desired_asset_suffix() -> str:
+    os_name = current_os()
+    if os_name == "macos":
+        return ".dmg"
+    if os_name == "windows":
+        return ".zip"
+    if os.environ.get("APPIMAGE"):
+        return ".appimage"
+    return ".flatpak"
+
+
+def parse_latest_release(
+    releases: list[dict],
+    current_tag: str,
+    *,
+    include_prereleases: bool = True,
+    asset_suffix: str | None = None,
+) -> ReleaseUpdate | None:
+    """Returns a ReleaseUpdate if a newer release exists in the GitHub API list."""
+    want_suffix = (asset_suffix or _desired_asset_suffix()).lower()
+    for rel in releases:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        is_pre = bool(rel.get("prerelease"))
+        if is_pre and not include_prereleases:
+            continue
+        tag = str(rel.get("tag_name") or "").strip()
+        if not tag:
+            continue
+        if not is_version_outdated(current_tag, tag):
+            return None
+
+        asset_name = ""
+        asset_url = ""
+        for asset in rel.get("assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name") or "")
+            dl = str(asset.get("browser_download_url") or "")
+            if name.lower().endswith(want_suffix) and dl:
+                asset_name = name
+                asset_url = dl
+                break
+
+        return ReleaseUpdate(
+            tag=tag,
+            title=str(rel.get("name") or f"Nebula {tag}"),
+            notes=str(rel.get("body") or "").strip(),
+            html_url=str(rel.get("html_url") or f"https://github.com/{NEBULA_REPO}/releases"),
+            asset_name=asset_name,
+            asset_url=asset_url,
+            prerelease=is_pre,
+        )
+    return None
+
+
+def check_for_update(include_prereleases: bool = True) -> ReleaseUpdate | None:
+    """Queries GitHub Releases for a newer version of Nebula."""
+    req = urllib.request.Request(
+        RELEASES_URL,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        releases = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(releases, list):
+        return None
+    return parse_latest_release(
+        releases,
+        get_installed_tag(),
+        include_prereleases=include_prereleases,
+    )
+
+
+def can_self_install(update: ReleaseUpdate) -> bool:
+    if not update.asset_url:
+        return False
+    if in_flatpak() and update.asset_name.lower().endswith(".flatpak"):
+        return True
+    if os.environ.get("APPIMAGE") and update.asset_name.lower().endswith(".appimage"):
+        return True
+    return False
+
+
+def apply_self_update(
+    update: ReleaseUpdate,
+    on_progress: Callable[[float, str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """Downloads and installs a Nebula update (Flatpak or AppImage)."""
+    if not update.asset_url:
+        raise RuntimeError("No downloadable package was attached to this release.")
+
+    stage_parent = nebula_downloads_dir()
+    stage_parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix=".nebula-update-", dir=str(stage_parent)) as tmp:
+        dest = Path(tmp) / update.asset_name
+        req = urllib.request.Request(update.asset_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(dest, "wb") as out:
+                while True:
+                    if cancel_event and cancel_event.is_set():
+                        raise RuntimeError("Update cancelled.")
+                    chunk = resp.read(128 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if on_progress and total > 0:
+                        on_progress(0.7 * (done / total), f"Downloading Nebula {update.tag}…")
+
+        if in_flatpak() and update.asset_name.lower().endswith(".flatpak"):
+            if on_progress:
+                on_progress(0.8, f"Installing Nebula {update.tag}…")
+            cmd = wrap_host_command(
+                ["flatpak", "install", "--user", "-y", "--noninteractive", "--reinstall", str(dest)]
+            )
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                lines = (proc.stdout or "").strip().splitlines()
+                reason = lines[-1] if lines else f"flatpak exited {proc.returncode}"
+                raise RuntimeError(f"Update failed: {reason}")
+            record_installed_tag(update.tag)
+            if on_progress:
+                on_progress(1.0, f"Updated to Nebula {update.tag}. Restart Nebula to use the new version.")
+            return f"Updated to Nebula {update.tag}. Restart Nebula to apply."
+
+        appimage_path = os.environ.get("APPIMAGE")
+        if appimage_path and update.asset_name.lower().endswith(".appimage"):
+            target = Path(appimage_path)
+            dest.chmod(0o755)
+            tmp_target = target.with_suffix(".AppImage.new")
+            tmp_target.write_bytes(dest.read_bytes())
+            tmp_target.chmod(0o755)
+            os.replace(tmp_target, target)
+            record_installed_tag(update.tag)
+            if on_progress:
+                on_progress(1.0, f"Updated AppImage to {update.tag}. Restart Nebula to apply.")
+            return f"Updated AppImage to {update.tag}. Restart Nebula to apply."
+
+    raise RuntimeError("Automatic self-update is supported for Flatpak and AppImage installs.")

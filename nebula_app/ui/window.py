@@ -26,6 +26,12 @@ from ..core.library import (  # noqa: E402
 )
 from ..core.playtime import format_playtime, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
+from ..core.selfupdate import (  # noqa: E402
+    ReleaseUpdate,
+    apply_self_update,
+    can_self_install,
+    check_for_update,
+)
 from ..core.tags import (  # noqa: E402
     SavedView,
     add_saved_view,
@@ -39,7 +45,7 @@ from .game_detail import GameDetailView  # noqa: E402
 from .install_wizard import InstallWizard  # noqa: E402
 from .login_dialog import LoginDialog  # noqa: E402
 from .preferences_dialog import PreferencesDialog  # noqa: E402
-from .widgets import button, esc, texture_from_path  # noqa: E402
+from .widgets import button, esc, open_uri, texture_from_path  # noqa: E402
 
 FILTERS = (
     ("all", "All Games", "view-grid-symbolic"),
@@ -125,6 +131,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._texture_cache: dict[str, Gdk.Texture] = {}
         self._cover_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="nebula-art")
         self._cover_waiters: dict[str, list[tuple[Gtk.Picture, Gtk.Stack]]] = {}
+        self._pending_update: ReleaseUpdate | None = None
 
         self._register_actions()
 
@@ -158,6 +165,8 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         if initial_installer:
             GLib.idle_add(self.open_install_wizard, initial_installer, 0)
+        elif self.cfg.get("check_updates_on_start", True):
+            self.check_app_updates(manual=False)
 
     # ---- actions & menu ----
 
@@ -168,6 +177,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             "sign-out": lambda *_: self.sign_out(),
             "sync": lambda *_: self.sync_gog_library(silent=False),
             "preferences": lambda *_: self.open_preferences(),
+            "check-updates": lambda *_: self.check_app_updates(manual=True),
             "about": lambda *_: self.open_about(),
         }
         for name, cb in actions.items():
@@ -190,6 +200,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         s2 = Gio.Menu()
         s2.append("Preferences", "win.preferences")
+        s2.append("Check for Updates", "win.check-updates")
         s2.append(f"About {APP_NAME}", "win.about")
         menu.append_section(None, s2)
         return menu
@@ -420,6 +431,14 @@ class LauncherWindow(Adw.ApplicationWindow):
             GObject.BindingFlags.BIDIRECTIONAL,
         )
         lib_toolbar.add_top_bar(self.search_bar)
+
+        self.update_banner = Adw.Banner(
+            title="A new version of Nebula is available",
+            button_label="Update",
+            revealed=False,
+        )
+        self.update_banner.connect("button-clicked", lambda *_: self._open_update_dialog())
+        lib_toolbar.add_top_bar(self.update_banner)
 
         self.lib_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
 
@@ -1238,6 +1257,84 @@ class LauncherWindow(Adw.ApplicationWindow):
             on_changed=self.reload_library,
         )
         dlg.present(self)
+
+    def check_app_updates(self, manual: bool = False) -> None:
+        if manual:
+            self.show_toast("Checking GitHub for Nebula updates…")
+
+        def worker() -> None:
+            try:
+                upd = check_for_update(include_prereleases=True)
+                GLib.idle_add(self._on_update_checked, upd, "", manual)
+            except Exception as exc:
+                GLib.idle_add(self._on_update_checked, None, str(exc), manual)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_checked(
+        self, upd: ReleaseUpdate | None, err: str, manual: bool
+    ) -> bool:
+        if upd:
+            self._pending_update = upd
+            self.update_banner.set_title(f"Nebula {upd.tag} is available")
+            self.update_banner.set_revealed(True)
+            if manual:
+                self._open_update_dialog()
+        elif manual:
+            if err:
+                self.show_toast(f"Update check failed: {err}")
+            else:
+                self.show_toast(f"Nebula {VERSION} is up to date")
+        return False
+
+    def _open_update_dialog(self) -> None:
+        upd = self._pending_update
+        if not upd:
+            return
+        can_install = can_self_install(upd)
+        body = f"A new release ({upd.tag}) is available on GitHub."
+        if upd.notes:
+            body += "\n\n" + upd.notes[:500]
+        dialog = Adw.AlertDialog(heading=f"Update to Nebula {upd.tag}", body=body)
+        dialog.add_response("later", "Later")
+        if can_install:
+            dialog.add_response("update", "Update Now")
+            dialog.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_default_response("update")
+        else:
+            dialog.add_response("open", "Open Download Page")
+            dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_default_response("open")
+
+        def on_resp(_dlg, resp: str) -> None:
+            if resp == "open":
+                open_uri(self, upd.html_url)
+            elif resp == "update":
+                self._run_self_update(upd)
+
+        dialog.connect("response", on_resp)
+        dialog.present(self)
+
+    def _run_self_update(self, upd: ReleaseUpdate) -> None:
+        self.update_banner.set_button_label("Updating…")
+        self.show_toast(f"Downloading Nebula {upd.tag}…")
+
+        def worker() -> None:
+            try:
+                msg = apply_self_update(upd)
+                GLib.idle_add(self._on_self_update_done, msg, True)
+            except Exception as exc:
+                GLib.idle_add(self._on_self_update_done, str(exc), False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_self_update_done(self, msg: str, ok: bool) -> bool:
+        if ok:
+            self.update_banner.set_revealed(False)
+        else:
+            self.update_banner.set_button_label("Update")
+        self.show_toast(msg)
+        return False
 
     def open_about(self) -> None:
         about = Adw.AboutDialog(
