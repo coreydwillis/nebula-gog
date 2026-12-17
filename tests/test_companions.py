@@ -1,12 +1,35 @@
 """Unit tests for Nebula's recommended companion/launcher registry."""
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 
-from nebula_app.core.companions import find_companion_for_game, is_version_outdated
+from nebula_app.core.companions import (
+    find_companion_for_game,
+    get_use_companion_on_play,
+    is_version_outdated,
+    set_use_companion_on_play,
+)
 
 
 class TestCompanions(unittest.TestCase):
+    def test_use_companion_on_play_preference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                self.assertTrue(get_use_companion_on_play("gog-1"))
+                set_use_companion_on_play("gog-1", False)
+                self.assertFalse(get_use_companion_on_play("gog-1"))
+                set_use_companion_on_play("gog-1", True)
+                self.assertTrue(get_use_companion_on_play("gog-1"))
+            finally:
+                if old_cfg is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old_cfg
+
     def test_version_outdated_comparison(self) -> None:
         self.assertTrue(is_version_outdated("v0.1.0-alpha.1", "v0.1.1-alpha.1"))
         self.assertTrue(is_version_outdated("v0.1.0-alpha.1", "v0.1.0"))

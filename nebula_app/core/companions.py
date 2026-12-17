@@ -323,6 +323,48 @@ def download_and_install_companion(
     return tag
 
 
+def companion_prefs_path() -> Path:
+    return config_dir() / "companion_prefs.json"
+
+
+def _load_companion_prefs() -> dict[str, bool]:
+    p = companion_prefs_path()
+    if not p.is_file():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return {str(k): bool(v) for k, v in raw.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def get_use_companion_on_play(game_key: str, default: bool = True) -> bool:
+    prefs = _load_companion_prefs()
+    return prefs.get(game_key, default)
+
+
+def set_use_companion_on_play(game_key: str, enabled: bool) -> None:
+    prefs = _load_companion_prefs()
+    prefs[game_key] = bool(enabled)
+    _atomic_write_json(companion_prefs_path(), prefs)
+
+
+def should_launch_with_companion(
+    title: str, game_key: str, product_id: int = 0
+) -> CompanionSpec | None:
+    """Returns the CompanionSpec if Play should launch it instead of the raw game."""
+    spec = find_companion_for_game(title, product_id)
+    if not spec:
+        return None
+    if not get_use_companion_on_play(game_key, default=True):
+        return None
+    if not is_companion_installed(spec):
+        return None
+    return spec
+
+
 def launch_companion(spec: CompanionSpec, game_dir: Path | None = None) -> subprocess.Popen:
     """Launches an installed companion Flatpak."""
     raw = ["flatpak", "run", spec.flatpak_app_id]

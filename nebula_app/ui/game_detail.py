@@ -25,8 +25,11 @@ from ..core.companions import (  # noqa: E402
     download_and_install_companion,
     find_companion_for_game,
     get_installed_companion_version,
+    get_use_companion_on_play,
     is_companion_installed,
     launch_companion,
+    set_use_companion_on_play,
+    should_launch_with_companion,
 )
 from ..core.config import default_downloads_dir, load_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
@@ -393,6 +396,17 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
         )
         card.append(btn_box)
+        if installed:
+            use_cb = Gtk.CheckButton(
+                label=f"Launch {spec.name} when pressing Play",
+                active=get_use_companion_on_play(entry.key, default=True),
+                margin_top=2,
+            )
+            use_cb.connect(
+                "toggled",
+                lambda cb, k=entry.key: self._on_use_companion_toggled(k, cb.get_active()),
+            )
+            card.append(use_cb)
         card.append(prog_bar)
 
         actions_row = Adw.PreferencesRow(activatable=False, child=card)
@@ -575,6 +589,17 @@ class GameDetailView(Gtk.ScrolledWindow):
             btn_box.append(inst_btn)
 
         card.append(btn_box)
+        if installed:
+            use_cb = Gtk.CheckButton(
+                label=f"Launch {spec.name} when pressing Play",
+                active=get_use_companion_on_play(entry.key, default=True),
+                margin_top=2,
+            )
+            use_cb.connect(
+                "toggled",
+                lambda cb, k=entry.key: self._on_use_companion_toggled(k, cb.get_active()),
+            )
+            card.append(use_cb)
         card.append(prog_bar)
 
         row = Adw.PreferencesRow(activatable=False, child=card)
@@ -679,8 +704,20 @@ class GameDetailView(Gtk.ScrolledWindow):
             stack.set_visible_child_name("cover")
         return False
 
+    def _on_use_companion_toggled(self, game_key: str, active: bool) -> None:
+        set_use_companion_on_play(game_key, active)
+        self.on_toast(
+            "Play will launch this enhancement" if active else "Play will launch the game directly"
+        )
+
     def _on_play(self) -> None:
         if not self.entry:
+            return
+        companion = should_launch_with_companion(
+            self.entry.title, self.entry.key, self.entry.product_id
+        )
+        if companion:
+            self._launch_companion(companion, self.entry)
             return
         try:
             launch_installed_game(

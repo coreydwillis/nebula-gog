@@ -11,6 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
+from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
 from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
 from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
@@ -853,6 +854,16 @@ class LauncherWindow(Adw.ApplicationWindow):
         return badges
 
     def _quick_play(self, entry: GameEntry) -> None:
+        companion = should_launch_with_companion(entry.title, entry.key, entry.product_id)
+        if companion:
+            try:
+                gdir = Path(entry.install_dir) if entry.install_dir else None
+                launch_companion(companion, gdir)
+                self.show_toast(f"Launching {companion.name}…")
+                return
+            except Exception as exc:
+                self.show_toast(f"Could not launch {companion.name}: {exc}")
+                return
         try:
             launch_installed_game(
                 Path(entry.install_dir),
