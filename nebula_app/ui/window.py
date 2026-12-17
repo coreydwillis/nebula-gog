@@ -12,7 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
-from ..core.gog_auth import RemoteGame, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
+from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
 from ..core.library import GameEntry, build_library, fetch_cached_cover  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from .game_detail import GameDetailView  # noqa: E402
@@ -83,6 +83,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.active_filter = "all"
         self.search_text = ""
         self._syncing = False
+        self._menu_buttons: list[Gtk.MenuButton] = []
 
         self._register_actions()
 
@@ -124,6 +125,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         actions = {
             "install-file": lambda *_: self.pick_installer_file(),
             "sign-in": lambda *_: self.open_login_dialog(),
+            "sign-out": lambda *_: self.sign_out(),
             "sync": lambda *_: self.sync_gog_library(silent=False),
             "preferences": lambda *_: self.open_preferences(),
             "about": lambda *_: self.open_about(),
@@ -133,24 +135,38 @@ class LauncherWindow(Adw.ApplicationWindow):
             act.connect("activate", cb)
             self.add_action(act)
 
-    def _build_menu_button(self) -> Gtk.MenuButton:
+    def _build_main_menu_model(self) -> Gio.Menu:
+        tokens = load_tokens()
         menu = Gio.Menu()
         s1 = Gio.Menu()
         s1.append("Install Local File…", "win.install-file")
-        s1.append("Sign In to GOG…", "win.sign-in")
-        s1.append("Sync GOG Library", "win.sync")
+        if tokens:
+            label = f"Sign Out ({tokens.username})" if tokens.username else "Sign Out of GOG"
+            s1.append(label, "win.sign-out")
+            s1.append("Sync GOG Library", "win.sync")
+        else:
+            s1.append("Sign In to GOG…", "win.sign-in")
         menu.append_section(None, s1)
 
         s2 = Gio.Menu()
         s2.append("Preferences", "win.preferences")
         s2.append(f"About {APP_NAME}", "win.about")
         menu.append_section(None, s2)
+        return menu
 
-        return Gtk.MenuButton(
+    def _refresh_menu(self) -> None:
+        model = self._build_main_menu_model()
+        for btn in self._menu_buttons:
+            btn.set_menu_model(model)
+
+    def _build_menu_button(self) -> Gtk.MenuButton:
+        btn = Gtk.MenuButton(
             icon_name="open-menu-symbolic",
-            menu_model=menu,
+            menu_model=self._build_main_menu_model(),
             tooltip_text="Main Menu",
         )
+        self._menu_buttons.append(btn)
+        return btn
 
     # ---- drag and drop ----
 
@@ -528,6 +544,9 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def reload_library(self) -> None:
         self.cfg = load_config()
+        if load_tokens() is None:
+            self.remote_games = []
+        self._refresh_menu()
         self.all_games = build_library(
             library_dir=self.cfg.get("library_dir", ""),
             remote_games=self.remote_games,
@@ -814,12 +833,20 @@ class LauncherWindow(Adw.ApplicationWindow):
     def open_login_dialog(self) -> None:
         def on_success(tokens) -> None:
             self._enter_main()
+            self._refresh_menu()
             who = f"Signed in as {tokens.username}" if tokens.username else "Signed in to GOG"
             self.show_toast(who)
             self.sync_gog_library(silent=False)
 
         dlg = LoginDialog(self, on_success=on_success)
         dlg.present()
+
+    def sign_out(self) -> None:
+        clear_tokens()
+        self.remote_games = []
+        self._refresh_menu()
+        self.reload_library()
+        self.show_toast("Signed out of GOG")
 
     def sync_gog_library(self, silent: bool = False) -> None:
         if self._syncing:
