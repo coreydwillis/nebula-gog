@@ -29,6 +29,48 @@ FILTERS = (
 )
 
 
+class _GameRow(GObject.Object):
+    """GObject wrapper around GameEntry for Gtk.ColumnView / Gio.ListStore."""
+
+    def __init__(self, entry: GameEntry):
+        super().__init__()
+        self.entry = entry
+
+    @property
+    def genre_text(self) -> str:
+        return self.entry.category or "—"
+
+    @property
+    def platform_text(self) -> str:
+        parts = []
+        if self.entry.works_on_linux:
+            parts.append("Linux")
+        if self.entry.works_on_windows:
+            parts.append("Windows")
+        return ", ".join(parts) if parts else "—"
+
+    @property
+    def status_text(self) -> str:
+        if self.entry.installed:
+            return "Installed"
+        if self.entry.local_installers:
+            return "Local Installer"
+        return "GOG Library"
+
+    @property
+    def version_text(self) -> str:
+        return self.entry.version or "—"
+
+    @property
+    def location_text(self) -> str:
+        if self.entry.installed and self.entry.install_dir:
+            return self.entry.install_dir
+        if self.entry.local_installers:
+            n = len(self.entry.local_installers)
+            return f"{n} local {'file' if n == 1 else 'files'}"
+        return "GOG Account"
+
+
 class LauncherWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, initial_installer: Path | None = None):
         super().__init__(application=app, title=APP_NAME)
@@ -367,21 +409,11 @@ class LauncherWindow(Adw.ApplicationWindow):
             "list",
         )
 
-        # Details view
-        self.details_box = Gtk.ListBox(
-            selection_mode=Gtk.SelectionMode.NONE,
-            css_classes=["boxed-list"],
-        )
-        details_clamp = Adw.Clamp(
-            maximum_size=960,
-            margin_top=16,
-            margin_bottom=16,
-            margin_start=16,
-            margin_end=16,
-            child=self.details_box,
-        )
+        # Details view: true sortable Gtk.ColumnView table with clickable column headers
+        self.details_store = Gio.ListStore.new(_GameRow)
+        self.details_column_view = self._build_details_column_view()
         self.lib_stack.add_named(
-            Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=details_clamp),
+            Gtk.ScrolledWindow(child=self.details_column_view),
             "details",
         )
 
@@ -537,7 +569,7 @@ class LauncherWindow(Adw.ApplicationWindow):
     def _render_library(self) -> None:
         self._clear_container(self.flow_box)
         self._clear_container(self.list_box)
-        self._clear_container(self.details_box)
+        self.details_store.remove_all()
 
         games = self._filtered_games()
         if not games:
@@ -553,7 +585,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.lib_stack.set_visible_child_name("list")
         elif mode == "details":
             for entry in games:
-                self.details_box.append(self._make_details_row(entry))
+                self.details_store.append(_GameRow(entry))
             self.lib_stack.set_visible_child_name("details")
         else:
             for entry in games:
@@ -680,74 +712,81 @@ class LauncherWindow(Adw.ApplicationWindow):
         row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         return row
 
-    def _make_details_row(self, entry: GameEntry) -> Gtk.Widget:
-        outer = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=14,
-            css_classes=["gog-details-row"],
+    def _build_details_column_view(self) -> Gtk.ColumnView:
+        cv = Gtk.ColumnView(
+            show_row_separators=True,
+            show_column_separators=True,
+            single_click_activate=False,
         )
-        outer.append(self._make_art_widget(entry, 56, 36, "gog-thumb"))
+        sort_model = Gtk.SortListModel(model=self.details_store, sorter=cv.get_sorter())
+        self.details_selection = Gtk.SingleSelection(model=sort_model, autoselect=False)
+        cv.set_model(self.details_selection)
+        cv.connect("activate", self._on_details_row_activated)
 
-        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
-        title_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title_line.append(Gtk.Label(label=entry.title, xalign=0, css_classes=["heading"], ellipsize=3))
-        if entry.version:
-            title_line.append(Gtk.Label(label=f"v{entry.version}", css_classes=["dim-label", "caption"]))
-        info.append(title_line)
+        def _cmp_str(getter):
+            def _cmp(a: _GameRow, b: _GameRow, *_args) -> int:
+                va = (getter(a) or "").lower()
+                vb = (getter(b) or "").lower()
+                return -1 if va < vb else (1 if va > vb else 0)
+            return Gtk.CustomSorter.new(_cmp)
 
-        meta_parts: list[str] = []
-        if entry.category:
-            meta_parts.append(entry.category)
-        if entry.installed:
-            runner_lbl = "Native Linux" if entry.runner_kind == "native" else entry.runner_kind.title()
-            meta_parts.append(f"{runner_lbl} • {entry.install_dir}")
-        elif entry.local_installers:
-            n = len(entry.local_installers)
-            meta_parts.append(f"{n} local {'installer' if n == 1 else 'installers'} ready")
-        elif entry.product_id:
-            meta_parts.append("Available to download from GOG")
-        if meta_parts:
-            info.append(
-                Gtk.Label(
-                    label=" • ".join(meta_parts),
+        def _add_text_col(
+            title: str,
+            getter,
+            *,
+            expand: bool = False,
+            fixed_width: int = -1,
+            dim: bool = False,
+            bold: bool = False,
+        ) -> Gtk.ColumnViewColumn:
+            factory = Gtk.SignalListItemFactory()
+
+            def on_setup(_f, item: Gtk.ListItem) -> None:
+                lbl = Gtk.Label(
                     xalign=0,
-                    ellipsize=3,
-                    css_classes=["dim-label", "caption"],
+                    ellipsize=3,  # PANGO_ELLIPSIZE_END
+                    margin_top=6,
+                    margin_bottom=6,
+                    margin_start=8,
+                    margin_end=8,
                 )
-            )
+                if dim:
+                    lbl.add_css_class("dim-label")
+                if bold:
+                    lbl.add_css_class("heading")
+                item.set_child(lbl)
 
-        badges = self._make_badges_box(entry)
-        if badges:
-            info.append(badges)
-        outer.append(info)
+            def on_bind(_f, item: Gtk.ListItem) -> None:
+                row_obj = item.get_item()
+                if isinstance(row_obj, _GameRow):
+                    item.get_child().set_label(getter(row_obj))
 
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
-        if entry.installed:
-            actions.append(
-                button(
-                    "Play",
-                    lambda g=entry: self._quick_play(g),
-                    icon="media-playback-start-symbolic",
-                    styles=("suggested-action",),
-                )
-            )
-        elif entry.local_installers:
-            preferred = next(
-                (p for p in entry.local_installers if p.lower().endswith(".sh")),
-                entry.local_installers[0],
-            )
-            actions.append(
-                button(
-                    "Install…",
-                    lambda fp=preferred, pid=entry.product_id: self.open_install_wizard(Path(fp), pid),
-                    styles=("suggested-action",),
-                )
-            )
-        actions.append(button("Details", lambda g=entry: self._open_detail(g), styles=("flat",)))
-        outer.append(actions)
+            factory.connect("setup", on_setup)
+            factory.connect("bind", on_bind)
 
-        row = Gtk.ListBoxRow(child=outer, activatable=True)
-        return row
+            col = Gtk.ColumnViewColumn(title=title, factory=factory)
+            col.set_resizable(True)
+            col.set_expand(expand)
+            if fixed_width > 0:
+                col.set_fixed_width(fixed_width)
+            col.set_sorter(_cmp_str(getter))
+            cv.append_column(col)
+            return col
+
+        title_col = _add_text_col("Title", lambda r: r.entry.title, expand=True, bold=True)
+        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=140)
+        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=130)
+        _add_text_col("Status", lambda r: r.status_text, fixed_width=125)
+        _add_text_col("Version", lambda r: r.version_text, fixed_width=110, dim=True)
+        _add_text_col("Location", lambda r: r.location_text, fixed_width=220, dim=True)
+
+        cv.sort_by_column(title_col, Gtk.SortType.ASCENDING)
+        return cv
+
+    def _on_details_row_activated(self, _cv: Gtk.ColumnView, pos: int) -> None:
+        item = self.details_selection.get_model().get_item(pos)
+        if isinstance(item, _GameRow):
+            self._open_detail(item.entry)
 
     def _apply_card_art(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
         tex = texture_from_path(path)
