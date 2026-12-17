@@ -329,6 +329,41 @@ class RemoteInstaller:
     downlink: str
 
 
+def pick_preferred_installer(
+    installers: list[RemoteInstaller],
+    target_os: str | None = None,
+    preferred_lang: str = "english",
+) -> RemoteInstaller | None:
+    """Picks the best offline installer for the current OS (Linux prefers Linux then Windows)."""
+    if not installers:
+        return None
+    if target_os is None:
+        import sys
+
+        if sys.platform == "darwin":
+            target_os = "mac"
+        elif sys.platform == "win32":
+            target_os = "windows"
+        else:
+            target_os = "linux"
+
+    if target_os == "mac":
+        os_order = {"mac": 0, "windows": 1, "linux": 2}
+    elif target_os == "windows":
+        os_order = {"windows": 0, "linux": 1, "mac": 2}
+    else:
+        os_order = {"linux": 0, "windows": 1, "mac": 2}
+
+    lang_needle = preferred_lang.lower()
+
+    def sort_key(inst: RemoteInstaller) -> tuple[int, int, str]:
+        os_rank = os_order.get((inst.os_name or "").lower(), 9)
+        lang_rank = 0 if lang_needle in (inst.language or "").lower() else 1
+        return (os_rank, lang_rank, inst.name.lower())
+
+    return sorted(installers, key=sort_key)[0]
+
+
 @dataclass
 class RemoteExtra:
     name: str

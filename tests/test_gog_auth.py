@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import unittest
 
-from nebula_app.core.gog_auth import build_login_url, extract_auth_code
+from nebula_app.core.gog_auth import (
+    RemoteInstaller,
+    build_login_url,
+    extract_auth_code,
+    pick_preferred_installer,
+)
 
 
 class TestGogAuth(unittest.TestCase):
@@ -24,6 +29,20 @@ class TestGogAuth(unittest.TestCase):
 
     def test_extract_auth_code_accepts_bare_code(self) -> None:
         self.assertEqual(extract_auth_code("  XYZ_9876543210  "), "XYZ_9876543210")
+
+    def test_pick_preferred_installer_respects_os_and_language(self) -> None:
+        installers = [
+            RemoteInstaller("windows", "Game (FR)", "1.0", "French", "2 GB", "/fr"),
+            RemoteInstaller("windows", "Game (EN)", "1.0", "English", "2 GB", "/en-win"),
+            RemoteInstaller("linux", "Game Linux (EN)", "1.0", "English", "2 GB", "/en-lin"),
+            RemoteInstaller("mac", "Game Mac (EN)", "1.0", "English", "2 GB", "/en-mac"),
+        ]
+        self.assertEqual(pick_preferred_installer(installers, target_os="linux").downlink, "/en-lin")
+        self.assertEqual(pick_preferred_installer(installers, target_os="windows").downlink, "/en-win")
+        self.assertEqual(pick_preferred_installer(installers, target_os="mac").downlink, "/en-mac")
+        # Linux falls back to Windows English when no Linux installer exists
+        win_only = installers[:2]
+        self.assertEqual(pick_preferred_installer(win_only, target_os="linux").downlink, "/en-win")
 
 
 if __name__ == "__main__":

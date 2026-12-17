@@ -40,6 +40,7 @@ from ..core.gog_auth import (  # noqa: E402
     download_installer,
     ensure_valid_tokens,
     fetch_game_account_details,
+    pick_preferred_installer,
 )
 from ..core.gog_metadata import (  # noqa: E402
     StoreMetadata,
@@ -183,14 +184,13 @@ class GameDetailView(Gtk.ScrolledWindow):
                 )
             )
         elif entry.product_id:
-            actions.append(
-                button(
-                    "Fetch Installers & Bonus Content",
-                    self._fetch_remote_downloads,
-                    icon="folder-download-symbolic",
-                    styles=("suggested-action", "pill"),
-                )
+            self._quick_install_btn = button(
+                "Install",
+                self._quick_install_remote,
+                icon="folder-download-symbolic",
+                styles=("suggested-action", "pill"),
             )
+            actions.append(self._quick_install_btn)
         info_box.append(actions)
         hero.append(info_box)
         self.body.append(hero)
@@ -283,17 +283,17 @@ class GameDetailView(Gtk.ScrolledWindow):
                 self._auto_load_downloads(entry.product_id, gen)
             else:
                 fetch_btn = button(
-                    "Load Downloads & Bonus Content",
+                    "Browse GOG Files",
                     self._fetch_remote_downloads,
                     icon="folder-download-symbolic",
                 )
                 self.remote_box.append(
                     group(
-                        "Downloads & Bonus Content",
-                        "Load offline installers, owned DLCs, wallpapers, soundtracks, serial keys, and changelogs from GOG.",
+                        "Other Downloads",
+                        "",
                         action_row(
-                            "GOG Downloads",
-                            "Enable automatic loading in Preferences if you always want bonus content fetched.",
+                            "Installers, DLCs & Bonus Content",
+                            "Browse alternate OS installers, owned DLCs, wallpapers, soundtracks, serial keys, and changelogs.",
                             fetch_btn,
                         ),
                     )
@@ -1090,6 +1090,56 @@ class GameDetailView(Gtk.ScrolledWindow):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _quick_install_remote(self) -> None:
+        if not self.entry or not self.entry.product_id:
+            return
+        pid = self.entry.product_id
+        title = self.entry.title
+        gen = self._load_gen
+        btn = getattr(self, "_quick_install_btn", None)
+        if btn is not None:
+            btn.set_sensitive(False)
+        self.on_toast(f"Finding installer for {title}…")
+
+        def worker() -> None:
+            try:
+                tokens = ensure_valid_tokens()
+                if not tokens:
+                    GLib.idle_add(self._on_quick_install_err, "Sign in to GOG first to install games.", gen)
+                    return
+                details = fetch_game_account_details(tokens, pid)
+                GLib.idle_add(self._on_quick_install_ready, details, gen)
+            except Exception as exc:
+                GLib.idle_add(self._on_quick_install_err, f"Could not fetch installer: {exc}", gen)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_quick_install_err(self, msg: str, gen: int) -> bool:
+        if gen != self._load_gen:
+            return False
+        btn = getattr(self, "_quick_install_btn", None)
+        if btn is not None:
+            btn.set_sensitive(True)
+        self.on_toast(msg)
+        return False
+
+    def _on_quick_install_ready(self, details: GameAccountDetails, gen: int) -> bool:
+        if gen != self._load_gen:
+            return False
+        btn = getattr(self, "_quick_install_btn", None)
+        if btn is not None:
+            btn.set_sensitive(True)
+        self._show_remote_account_details(details, gen)
+        chosen = pick_preferred_installer(details.installers)
+        if not chosen:
+            self.on_toast("No downloadable installer found for this game.")
+            return False
+        self._download_and_install(chosen)
+        if load_config().get("auto_fetch_bonus_content", False) and details.extras:
+            for ex in details.extras:
+                self._download_extra(ex)
+        return False
 
     def _fetch_remote_downloads(self) -> None:
         if not self.entry or not self.entry.product_id:

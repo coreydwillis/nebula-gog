@@ -64,8 +64,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         shortcut_row.connect("notify::active", self._on_shortcut_default_changed)
         auto_bonus_row = Adw.SwitchRow(
-            title="Auto-Fetch Installers &amp; Bonus Content",
-            subtitle="Automatically load GOG installers, DLCs, and bonus extras when opening a game page.",
+            title="Always Download Bonus Content",
+            subtitle="Automatically load and download bonus extras (wallpapers, soundtracks, manuals) with games.",
             active=bool(self.cfg.get("auto_fetch_bonus_content", False)),
         )
         auto_bonus_row.connect("notify::active", self._on_auto_bonus_changed)
@@ -108,7 +108,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             margin_top=6,
         )
         runners_group = group(
-            "Windows Compatibility (Wine &amp; Proton)",
+            "Windows Compatibility (Wine & Proton)",
             "Used when installing or playing Windows GOG games.",
             self.runners_row,
         )
