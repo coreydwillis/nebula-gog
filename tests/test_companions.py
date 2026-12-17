@@ -55,6 +55,9 @@ class TestCompanions(unittest.TestCase):
         coop = all_psy[1]
         self.assertEqual(coop.badge, "Early Preview")
         self.assertFalse(coop.recommended_by_default)
+        self.assertEqual(coop.asset_suffix_for_platform("linux"), ".flatpak")
+        self.assertEqual(coop.asset_suffix_for_platform("darwin"), ".dmg")
+        self.assertEqual(coop.asset_suffix_for_platform("win32"), ".zip")
 
         c2 = find_companion_for_game("Psychonauts 2")
         self.assertIsNone(c2)

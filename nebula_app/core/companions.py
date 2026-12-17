@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -39,6 +40,16 @@ class CompanionSpec:
     website: str = ""
     badge: str = ""
     gog_product_id: int = 0
+    macos_asset_suffix: str = ""
+    windows_asset_suffix: str = ""
+
+    def asset_suffix_for_platform(self, platform_name: str | None = None) -> str:
+        plat = (platform_name or sys.platform).lower()
+        if plat == "darwin" and self.macos_asset_suffix:
+            return self.macos_asset_suffix
+        if plat.startswith("win") and self.windows_asset_suffix:
+            return self.windows_asset_suffix
+        return self.asset_suffix
 
     @property
     def is_gog_mod(self) -> bool:
@@ -85,6 +96,8 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         recommended_by_default=False,
         passes_game_dir_flag=True,
         badge="Early Preview",
+        macos_asset_suffix=".dmg",
+        windows_asset_suffix=".zip",
     ),
     CompanionSpec(
         id="dcote-launcher",
@@ -103,6 +116,8 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         ),
         recommended_by_default=True,
         passes_game_dir_flag=False,
+        macos_asset_suffix=".dmg",
+        windows_asset_suffix=".exe",
     ),
     # ---- Official GOG Mods (https://www.gog.com/en/games/tags/mod) ----
     CompanionSpec(
@@ -668,7 +683,7 @@ def fetch_latest_companion_asset(spec: CompanionSpec) -> tuple[str, str, str]:
     with urllib.request.urlopen(req, timeout=20) as resp:
         releases = json.loads(resp.read().decode("utf-8"))
 
-    suffix = spec.asset_suffix.lower()
+    suffix = spec.asset_suffix_for_platform().lower()
     for rel in releases:
         if rel.get("draft"):
             continue
