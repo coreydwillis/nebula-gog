@@ -498,6 +498,7 @@ final class NebulaViewModel: ObservableObject {
                 if up > 0 || down > 0 {
                     self.detailStatus = "Cloud saves synced for \(game.title) (↑\(up) ↓\(down))."
                 }
+                self.load(sync: false)
             }
         }
     }

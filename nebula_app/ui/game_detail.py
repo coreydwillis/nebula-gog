@@ -79,7 +79,7 @@ from ..core.gog_metadata import (  # noqa: E402
     fetch_store_metadata,
 )
 from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
-from ..core.playtime import format_playtime, get_playtime, track_process_playtime  # noqa: E402
+from ..core.playtime import format_playtime, get_playtime, mark_played, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
 from ..core.tags import add_game_tag, all_known_tags, get_game_tags, remove_game_tag  # noqa: E402
@@ -1568,6 +1568,8 @@ class GameDetailView(Gtk.ScrolledWindow):
         try:
             gdir = Path(entry.install_dir) if entry.install_dir else None
             launch_companion(spec, gdir)
+            mark_played(entry.key)
+            self.on_changed()
             self.on_toast(f"Launching {spec.name}…")
         except Exception as exc:
             self.on_toast(f"Could not launch {spec.name}: {exc}")
@@ -1715,7 +1717,9 @@ class GameDetailView(Gtk.ScrolledWindow):
                         if (up or down)
                         else None
                     ),
+                    on_finished=lambda: GLib.idle_add(self.on_changed),
                 )
+                GLib.idle_add(self.on_changed)
             except Exception as exc:
                 GLib.idle_add(self.on_toast, f"Could not launch: {exc}")
 

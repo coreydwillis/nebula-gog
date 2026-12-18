@@ -50,7 +50,7 @@ from ..core.library import (  # noqa: E402
     load_cached_remote_games,
     save_cached_remote_games,
 )
-from ..core.playtime import format_playtime, merge_cloud_playtime, track_process_playtime  # noqa: E402
+from ..core.playtime import format_playtime, mark_played, merge_cloud_playtime, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.selfupdate import (  # noqa: E402
     ReleaseUpdate,
@@ -1355,6 +1355,8 @@ class LauncherWindow(Adw.ApplicationWindow):
             try:
                 gdir = Path(entry.install_dir) if entry.install_dir else None
                 launch_companion(companion, gdir)
+                mark_played(entry.key)
+                self.reload_library()
                 self.show_toast(f"Launching {companion.name}…")
                 return
             except Exception as exc:
@@ -1398,7 +1400,9 @@ class LauncherWindow(Adw.ApplicationWindow):
                         if (up or down)
                         else None
                     ),
+                    on_finished=lambda: GLib.idle_add(self.reload_library),
                 )
+                GLib.idle_add(self.reload_library)
             except Exception as exc:
                 GLib.idle_add(self.show_toast, f"Could not launch: {exc}")
 

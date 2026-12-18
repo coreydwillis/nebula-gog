@@ -758,6 +758,7 @@ public partial class MainWindow : Window
                     {
                         Dispatcher.Invoke(() => StatusText.Text = $"Cloud saves synced for {g.Title} (↑{up} ↓{down}).");
                     }
+                    Dispatcher.Invoke(() => { _ = RefreshAsync(sync: false); });
                 }
                 catch { }
             });

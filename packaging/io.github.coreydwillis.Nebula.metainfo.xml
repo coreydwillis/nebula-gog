@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.10" date="2026-12-17">
+      <description>
+        <p>Fixes Recently Played not populating after launching games directly or through companion launchers, immediately recording last-played timestamps on launch and refreshing the library on launch and exit across Linux, macOS, and Windows.</p>
+      </description>
+    </release>
     <release version="0.2.9" date="2026-12-17">
       <description>
         <p>Adds a built-in Downloads Manager with live progress, Pause, HTTP Range Resume, Cancel, and Clear Finished controls across Linux, macOS, and Windows, and moves the game Install progress bar directly into the Hero section at the top of the game page.</p>

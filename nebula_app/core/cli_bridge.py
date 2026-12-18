@@ -515,8 +515,9 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
         import time
         from datetime import datetime, timezone
         from .galaxy_social import push_cloud_playtime_session, report_playing_presence
-        from .playtime import record_session
+        from .playtime import mark_played, record_session
 
+        mark_played(args.game_key)
         started = time.monotonic()
         start_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         if pid_num and title:

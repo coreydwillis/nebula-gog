@@ -35,12 +35,25 @@ def get_playtime(game_key: str) -> tuple[int, float]:
     return int(rec.get("seconds") or 0), float(rec.get("last_played") or 0.0)
 
 
-def record_session(game_key: str, elapsed_seconds: float) -> None:
-    if elapsed_seconds < 1:
+def mark_played(game_key: str) -> None:
+    """Immediately updates last_played for game_key so Recently Played populates on launch."""
+    if not game_key:
         return
     all_pt = _load_all()
     rec = dict(all_pt.get(game_key) or {})
-    rec["seconds"] = int(rec.get("seconds") or 0) + int(elapsed_seconds)
+    rec.setdefault("seconds", 0)
+    rec["last_played"] = time.time()
+    all_pt[game_key] = rec
+    _atomic_write_json(playtime_path(), all_pt)
+
+
+def record_session(game_key: str, elapsed_seconds: float) -> None:
+    if not game_key:
+        return
+    all_pt = _load_all()
+    rec = dict(all_pt.get(game_key) or {})
+    if elapsed_seconds >= 1:
+        rec["seconds"] = int(rec.get("seconds") or 0) + int(elapsed_seconds)
     rec["last_played"] = time.time()
     all_pt[game_key] = rec
     _atomic_write_json(playtime_path(), all_pt)
@@ -85,9 +98,11 @@ def track_process_playtime(
     game_title: str = "",
     install_dir: str = "",
     on_cloud_synced: Any = None,
+    on_finished: Any = None,
 ) -> None:
     """Tracks elapsed time of a launched game process and runs post-exit GOG hooks
     (presence clear, cloud playtime upload, and automatic cloud save sync)."""
+    mark_played(game_key)
     started = time.monotonic()
     start_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -133,6 +148,11 @@ def track_process_playtime(
                             f"{game_title} — Cloud Saves Synced",
                             f"Uploaded {up}, downloaded {down} save file(s) to GOG Cloud.",
                         )
+            except Exception:
+                pass
+        if callable(on_finished):
+            try:
+                on_finished()
             except Exception:
                 pass
 
