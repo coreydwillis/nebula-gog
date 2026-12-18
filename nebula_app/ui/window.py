@@ -2704,6 +2704,15 @@ class LauncherWindow(Adw.ApplicationWindow):
         space_bar.append(sel_none_btn)
         outer.append(space_bar)
 
+        # Filter & Sort bar
+        filter_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bulk_search = Gtk.SearchEntry(placeholder_text="Filter games…", hexpand=True)
+        bulk_sort_dd = Gtk.DropDown.new_from_strings(["Name (A–Z)", "Largest First", "Smallest First"])
+        filter_row.append(bulk_search)
+        filter_row.append(bulk_sort_dd)
+        outer.append(filter_row)
+        selected_ids: set[str] = set()
+
         # Granular checklist
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         list_box = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
@@ -2716,7 +2725,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         outer.append(dl_btn)
 
         def _selected_candidates() -> list[BackupCandidate]:
-            return [c for c in candidates if checks.get(c.id) and checks[c.id].get_active()]
+            return [c for c in candidates if c.id in selected_ids]
 
         def _recalc_space() -> None:
             sel = _selected_candidates()
@@ -2731,7 +2740,49 @@ class LauncherWindow(Adw.ApplicationWindow):
                 space_lbl.remove_css_class("error")
             dl_btn.set_sensitive(len(sel) > 0)
 
+        def _render_checklist() -> None:
+            checks.clear()
+            while True:
+                ch = list_box.get_first_child()
+                if ch is None:
+                    break
+                list_box.remove(ch)
+            q = bulk_search.get_text().strip().lower()
+            sort_idx = bulk_sort_dd.get_selected()
+            filtered = [
+                c for c in candidates
+                if not q or q in c.game_title.lower() or q in c.item_name.lower()
+            ]
+            if sort_idx == 1:
+                filtered.sort(key=lambda c: (-c.size_bytes, c.game_title.lower()))
+            elif sort_idx == 2:
+                filtered.sort(key=lambda c: (c.size_bytes, c.game_title.lower()))
+            else:
+                filtered.sort(key=lambda c: (c.game_title.lower(), c.item_name.lower()))
+            for c in filtered:
+                cb = Gtk.CheckButton(active=(c.id in selected_ids))
+                def _on_toggled(btn: Gtk.CheckButton, cid: str = c.id) -> None:
+                    if btn.get_active():
+                        selected_ids.add(cid)
+                    else:
+                        selected_ids.discard(cid)
+                    _recalc_space()
+                cb.connect("toggled", _on_toggled)
+                checks[c.id] = cb
+                sub = f"{c.item_name} • {c.os_name.title()} • {c.size_text}"
+                row = action_row(c.game_title, sub)
+                row.add_prefix(cb)
+                list_box.append(row)
+
+        bulk_search.connect("search-changed", lambda *_: _render_checklist())
+        bulk_sort_dd.connect("notify::selected", lambda *_: _render_checklist())
+
         def _set_all(val: bool) -> None:
+            if val:
+                for c in candidates:
+                    selected_ids.add(c.id)
+            else:
+                selected_ids.clear()
             for cb in checks.values():
                 cb.set_active(val)
             _recalc_space()
@@ -2770,24 +2821,14 @@ class LauncherWindow(Adw.ApplicationWindow):
             scan_btn.set_sensitive(True)
             scan_prog.set_visible(False)
             candidates.clear()
-            checks.clear()
-            while True:
-                ch = list_box.get_first_child()
-                if ch is None:
-                    break
-                list_box.remove(ch)
+            selected_ids.clear()
             if err:
+                _render_checklist()
                 space_lbl.set_label(f"Scan failed: {err}")
                 return False
             candidates.extend(items)
-            for c in items:
-                cb = Gtk.CheckButton(active=True)
-                cb.connect("toggled", lambda *_: _recalc_space())
-                checks[c.id] = cb
-                sub = f"{c.item_name} • {c.os_name.title()} • {c.size_text}"
-                row = action_row(c.game_title, sub)
-                row.add_prefix(cb)
-                list_box.append(row)
+            selected_ids.update(c.id for c in items)
+            _render_checklist()
             _recalc_space()
             return False
 
@@ -2807,9 +2848,8 @@ class LauncherWindow(Adw.ApplicationWindow):
                     product_id=c.product_id,
                     kind=c.kind,
                 )
-            self.show_toast(f"Queued {len(sel)} offline backup download(s).")
+            self.show_toast(f"Queued {len(sel)} offline backup download(s). Click Downloads in the header to view progress.")
             dlg.close()
-            self.open_downloads_dialog()
 
         dlg.connect("closed", lambda *_: cancel_scan.set())
         toolbar.set_content(outer)

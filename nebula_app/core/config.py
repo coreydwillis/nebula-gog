@@ -177,6 +177,8 @@ def load_config() -> dict[str, Any]:
                         pass
         except (OSError, ValueError):
             pass
+    if not cfg.get("library_dir"):
+        cfg["library_dir"] = str(nebula_downloads_dir())
     return cfg
 
 

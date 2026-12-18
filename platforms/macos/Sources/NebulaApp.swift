@@ -47,14 +47,31 @@ final class NebulaViewModel: ObservableObject {
     @Published var bulkItems: [BulkBackupItem] = []
     @Published var bulkSelectedIds: Set<String> = []
     @Published var bulkSpaceSummary: String = ""
+    @Published var bulkSearch: String = ""
+    @Published var bulkSort: String = "name"
+
+    var filteredBulkItems: [BulkBackupItem] {
+        let q = bulkSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = q.isEmpty
+            ? bulkItems
+            : bulkItems.filter { $0.game_title.lowercased().contains(q) || $0.item_name.lowercased().contains(q) }
+        switch bulkSort {
+        case "largest":
+            return base.sorted { ($0.size_bytes, $1.game_title.lowercased()) > ($1.size_bytes, $0.game_title.lowercased()) }
+        case "smallest":
+            return base.sorted { ($0.size_bytes, $0.game_title.lowercased()) < ($1.size_bytes, $1.game_title.lowercased()) }
+        default:
+            return base.sorted { $0.game_title.localizedCaseInsensitiveCompare($1.game_title) == .orderedAscending }
+        }
+    }
     @Published var syncFolderPath: String = ""
 
     final class ResumableDownloadEntry: Identifiable, ObservableObject {
         let id = UUID().uuidString
-        let title: String
-        let destDir: String
-        let url: URL
-        let authHeader: String
+        var title: String
+        var destDir: String
+        var url: URL?
+        var authHeader: String
         var status: String = "Downloading…"
         var progress: Double = 0.0
         var isPaused: Bool = false
@@ -63,11 +80,12 @@ final class NebulaViewModel: ObservableObject {
         var resumeData: Data? = nil
         var observation: NSKeyValueObservation? = nil
 
-        init(title: String, destDir: String, url: URL, authHeader: String) {
+        init(title: String, destDir: String = "", url: URL? = nil, authHeader: String = "", status: String = "Downloading…") {
             self.title = title
             self.destDir = destDir
             self.url = url
             self.authHeader = authHeader
+            self.status = status
         }
     }
     @Published var friends: [FriendItem] = []
@@ -742,33 +760,94 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func downloadAndInstall(_ productId: Int, label: String, downlink: String = "", destDirOverride: String = "") {
+        let entry = ResumableDownloadEntry(title: label, status: "Resolving…")
+        downloads.insert(entry, at: 0)
         detailStatus = "Resolving download for \(label)…"
         Task.detached {
-            do {
-                var args = ["resolve-download", "\(productId)"]
-                if !downlink.isEmpty { args += ["--downlink", downlink, "--title", label] }
-                if !destDirOverride.isEmpty { args += ["--dest-dir", destDirOverride] }
-                let resolved = try NebulaBridge.shared.run(args, as: ResolveDownloadPayload.self)
-                guard let url = URL(string: resolved.url) else { return }
+            await self.resolveAndStartEntry(entry, productId: productId, label: label, downlink: downlink, destDirOverride: destDirOverride, openWhenDone: downlink.isEmpty)
+        }
+    }
+
+    func startBulkDownloads(_ items: [BulkBackupItem]) {
+        guard !items.isEmpty else { return }
+        var pairs: [(ResumableDownloadEntry, BulkBackupItem)] = []
+        for it in items {
+            let label = "\(it.game_title) — \(it.item_name)"
+            let entry = ResumableDownloadEntry(title: label, status: "Queued")
+            downloads.insert(entry, at: 0)
+            pairs.append((entry, it))
+        }
+        showBulkBackupSheet = false
+        statusMessage = "Queued \(items.count) offline backup download(s). Open Downloads in the toolbar to view progress."
+        Task.detached {
+            for (entry, it) in pairs {
+                if entry.isDone { continue }
                 await MainActor.run {
-                    let entry = ResumableDownloadEntry(
-                        title: resolved.title,
-                        destDir: resolved.dest_dir,
-                        url: url,
-                        authHeader: resolved.auth_header
-                    )
-                    self.downloads.insert(entry, at: 0)
-                    self.startResumableDownload(entry, openWhenDone: downlink.isEmpty)
-                    self.detailStatus = "Downloading \(resolved.title)…"
+                    entry.status = "Resolving…"
+                    self.objectWillChange.send()
                 }
-            } catch {
-                await MainActor.run { self.detailStatus = error.localizedDescription }
+                await self.resolveAndStartEntry(
+                    entry,
+                    productId: it.product_id,
+                    label: "\(it.game_title) — \(it.item_name)",
+                    downlink: it.downlink,
+                    destDirOverride: "",
+                    openWhenDone: false
+                )
+            }
+        }
+    }
+
+    private func resolveAndStartEntry(
+        _ entry: ResumableDownloadEntry,
+        productId: Int,
+        label: String,
+        downlink: String,
+        destDirOverride: String,
+        openWhenDone: Bool
+    ) async {
+        do {
+            var args = ["resolve-download", "\(productId)"]
+            if !downlink.isEmpty { args += ["--downlink", downlink, "--title", label] }
+            if !destDirOverride.isEmpty { args += ["--dest-dir", destDirOverride] }
+            let resolved = try NebulaBridge.shared.run(args, as: ResolveDownloadPayload.self)
+            guard let url = URL(string: resolved.url) else {
+                await MainActor.run {
+                    entry.status = "Failed: Invalid download URL"
+                    entry.isDone = true
+                    self.objectWillChange.send()
+                }
+                return
+            }
+            await MainActor.run {
+                if entry.isDone { return }
+                entry.title = resolved.title
+                entry.destDir = resolved.dest_dir
+                entry.url = url
+                entry.authHeader = resolved.auth_header
+                entry.status = "Downloading…"
+                self.startResumableDownload(entry, openWhenDone: openWhenDone)
+                self.detailStatus = "Downloading \(resolved.title)…"
+                self.objectWillChange.send()
+            }
+        } catch {
+            await MainActor.run {
+                entry.status = "Failed: \(error.localizedDescription)"
+                entry.isDone = true
+                self.detailStatus = error.localizedDescription
+                self.objectWillChange.send()
             }
         }
     }
 
     func startResumableDownload(_ entry: ResumableDownloadEntry, openWhenDone: Bool = false) {
-        var req = URLRequest(url: entry.url)
+        guard let url = entry.url else {
+            entry.status = "Failed: Missing download URL"
+            entry.isDone = true
+            objectWillChange.send()
+            return
+        }
+        var req = URLRequest(url: url)
         req.setValue(entry.authHeader, forHTTPHeaderField: "Authorization")
         let task: URLSessionDownloadTask
         if let rdata = entry.resumeData {
@@ -1953,7 +2032,17 @@ struct ContentView: View {
                     Button("Done") { vm.showBulkBackupSheet = false }
                 }
                 Text(vm.bulkSpaceSummary).font(.caption).foregroundStyle(.secondary)
-                List(vm.bulkItems) { item in
+                HStack(spacing: 8) {
+                    TextField("Filter games…", text: $vm.bulkSearch)
+                        .textFieldStyle(.roundedBorder)
+                    Picker("Sort", selection: $vm.bulkSort) {
+                        Text("Name (A–Z)").tag("name")
+                        Text("Largest First").tag("largest")
+                        Text("Smallest First").tag("smallest")
+                    }
+                    .frame(width: 150)
+                }
+                List(vm.filteredBulkItems) { item in
                     HStack {
                         Toggle(isOn: Binding(
                             get: { vm.bulkSelectedIds.contains(item.id) },
@@ -1971,11 +2060,8 @@ struct ContentView: View {
                     Button("Select None") { vm.bulkSelectedIds.removeAll() }
                     Spacer()
                     Button("Download Selected (\(vm.bulkSelectedIds.count))") {
-                        for it in vm.bulkItems where vm.bulkSelectedIds.contains(it.id) {
-                            vm.downloadAndInstall(it.product_id, label: "\(it.game_title) — \(it.item_name)", downlink: it.downlink)
-                        }
-                        vm.showBulkBackupSheet = false
-                        vm.showDownloadsSheet = true
+                        let chosen = vm.bulkItems.filter { vm.bulkSelectedIds.contains($0.id) }
+                        vm.startBulkDownloads(chosen)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(vm.bulkSelectedIds.isEmpty)

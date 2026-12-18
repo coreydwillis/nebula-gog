@@ -1293,11 +1293,48 @@ public partial class MainWindow : Window
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(14) };
+        var filterRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var sortCombo = new ComboBox { ItemsSource = new[] { "Name (A–Z)", "Largest First", "Smallest First" }, SelectedIndex = 0, Width = 140, Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(sortCombo, Dock.Right);
+        var filterBox = new TextBox { ToolTip = "Filter games…" };
+        filterRow.Children.Add(sortCombo);
+        filterRow.Children.Add(filterBox);
+
         var summary = new TextBlock { Text = "Scanning owned GOG games…", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 8) };
         var listHost = new StackPanel();
-        var scroll = new ScrollViewer { Height = 360, Content = listHost };
+        var scroll = new ScrollViewer { Height = 320, Content = listHost };
         var checks = new List<(CheckBox Box, BulkBackupItemRecord Item)>();
+        var allItems = new List<BulkBackupItemRecord>();
+        var selectedIds = new HashSet<string>();
         var startBtn = new Button { Content = "Download Selected", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), IsEnabled = false };
+
+        void RenderBulkList()
+        {
+            listHost.Children.Clear();
+            checks.Clear();
+            var q = (filterBox.Text ?? "").Trim().ToLowerInvariant();
+            IEnumerable<BulkBackupItemRecord> seq = allItems;
+            if (!string.IsNullOrEmpty(q))
+                seq = seq.Where(it => it.GameTitle.ToLowerInvariant().Contains(q) || it.ItemName.ToLowerInvariant().Contains(q));
+            seq = sortCombo.SelectedIndex switch
+            {
+                1 => seq.OrderByDescending(it => it.SizeBytes).ThenBy(it => it.GameTitle),
+                2 => seq.OrderBy(it => it.SizeBytes).ThenBy(it => it.GameTitle),
+                _ => seq.OrderBy(it => it.GameTitle).ThenBy(it => it.ItemName),
+            };
+            foreach (var it in seq)
+            {
+                var cb = new CheckBox { Content = $"{it.GameTitle} — {it.ItemName} ({it.SizeText})", IsChecked = selectedIds.Contains(it.Id), Margin = new Thickness(0, 2, 0, 2) };
+                cb.Checked += (_, _) => { selectedIds.Add(it.Id); startBtn.IsEnabled = selectedIds.Count > 0; };
+                cb.Unchecked += (_, _) => { selectedIds.Remove(it.Id); startBtn.IsEnabled = selectedIds.Count > 0; };
+                checks.Add((cb, it));
+                listHost.Children.Add(cb);
+            }
+            startBtn.IsEnabled = selectedIds.Count > 0;
+        }
+
+        filterBox.TextChanged += (_, _) => RenderBulkList();
+        sortCombo.SelectionChanged += (_, _) => RenderBulkList();
 
         dlg.Loaded += async (_, _) =>
         {
@@ -1305,25 +1342,25 @@ public partial class MainWindow : Window
             {
                 var res = await NebulaBridge.RunAsync<BulkScanResponse>("bulk-scan-installers", "--os", "current");
                 summary.Text = $"{res.Space.Count} files • {res.Space.TotalHuman} required • {res.Space.FreeHuman} free";
-                foreach (var it in res.Items)
-                {
-                    var cb = new CheckBox { Content = $"{it.GameTitle} — {it.ItemName} ({it.SizeText})", IsChecked = true, Margin = new Thickness(0, 2, 0, 2) };
-                    checks.Add((cb, it));
-                    listHost.Children.Add(cb);
-                }
-                startBtn.IsEnabled = checks.Count > 0;
+                allItems.Clear();
+                allItems.AddRange(res.Items);
+                selectedIds.Clear();
+                foreach (var it in allItems) selectedIds.Add(it.Id);
+                RenderBulkList();
             }
             catch (Exception ex) { summary.Text = ex.Message; }
         };
 
         startBtn.Click += async (_, _) =>
         {
-            foreach (var pair in checks.Where(c => c.Box.IsChecked == true))
-                await StartResumableDownloadAsync(pair.Item.ProductId, $"{pair.Item.GameTitle} — {pair.Item.ItemName}", pair.Item.Downlink);
+            var chosen = allItems.Where(it => selectedIds.Contains(it.Id)).ToList();
             dlg.Close();
+            foreach (var it in chosen)
+                await StartResumableDownloadAsync(it.ProductId, $"{it.GameTitle} — {it.ItemName}", it.Downlink);
         };
 
         sp.Children.Add(summary);
+        sp.Children.Add(filterRow);
         sp.Children.Add(scroll);
         sp.Children.Add(startBtn);
         dlg.Content = sp;

@@ -111,7 +111,8 @@ class TestCliBridge(unittest.TestCase):
             try:
                 _call_bridge("tag", "gog-42", "Classic")
                 with patch("nebula_app.core.cli_bridge.load_tokens", return_value=object()), \
-                     patch("nebula_app.core.cli_bridge.load_cached_remote_games", return_value=[fake_game]):
+                     patch("nebula_app.core.cli_bridge.load_cached_remote_games", return_value=[fake_game]), \
+                     patch("nebula_app.core.config.nebula_downloads_dir", return_value=os.path.join(tmp, "Downloads")):
                     lib = _call_bridge("library")
                 self.assertTrue(lib["ok"])
                 self.assertEqual(len(lib["data"]["games"]), 1)

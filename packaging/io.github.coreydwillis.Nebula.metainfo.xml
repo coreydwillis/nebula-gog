@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.17" date="2026-12-18">
+      <description>
+        <p>Fixes Bulk Offline Installer Backup download queueing so downloads immediately appear in the Downloads list and close the dialog so you can keep browsing, adds filter search and Name/Largest/Smallest sorting across Linux, macOS, and Windows, and sets ~/Games/GOG/Downloads as the default Offline Installers Folder.</p>
+      </description>
+    </release>
     <release version="0.4.16" date="2026-12-18">
       <description>
         <p>Detects 32-bit and Intel-only (x86_64) macOS .app binaries via Mach-O header inspection and flags games with 32-bit or macOS 28 Rosetta 2 deprecation warnings.</p>
