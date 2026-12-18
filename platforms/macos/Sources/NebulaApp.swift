@@ -37,6 +37,16 @@ final class NebulaViewModel: ObservableObject {
     @Published var showPrefsSheet = false
     @Published var showFriendsSheet = false
     @Published var friends: [FriendItem] = []
+    @Published var friendInvitations: [FriendInvitationItem] = []
+    @Published var userStatus: String = "online"
+    @Published var friendSearchQuery: String = ""
+    @Published var friendSearchResults: [UserProfilePayload] = []
+    @Published var activeChatFriend: FriendItem? = nil
+    @Published var chatMessages: [ChatMessageItem] = []
+    @Published var chatDraft: String = ""
+    @Published var dlcPayload: GameDlcsPayload? = nil
+    @Published var compareAchievements: CompareAchievementsPayload? = nil
+    @Published var enableNotifications: Bool = true
     @Published var showSaveViewSheet = false
     @Published var newViewName = ""
     @Published var loginRedirectInput = ""
@@ -194,10 +204,143 @@ final class NebulaViewModel: ObservableObject {
     func loadFriends() {
         Task.detached {
             let res = try? NebulaBridge.shared.run(["friends"], as: FriendsPayload.self)
+            let inv = try? NebulaBridge.shared.run(["friend-invitations"], as: FriendInvitationsPayload.self)
             await MainActor.run {
                 self.friends = res?.friends ?? []
+                self.userStatus = res?.user_status ?? "online"
+                self.friendInvitations = inv?.invitations ?? []
             }
         }
+    }
+
+    func setStatus(_ status: String) {
+        userStatus = status
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(["set-status", status], as: ActionResultPayload.self)
+        }
+    }
+
+    func searchUsers() {
+        let q = friendSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["friend-search", q], as: UserSearchPayload.self)
+            await MainActor.run { self.friendSearchResults = res?.users ?? [] }
+        }
+    }
+
+    func friendAction(_ action: String, userId: String) {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["friend-action", action, userId], as: ActionResultPayload.self)
+            await MainActor.run {
+                self.statusMessage = res?.message ?? "Updated."
+                self.loadFriends()
+            }
+        }
+    }
+
+    func openChat(with friend: FriendItem) {
+        activeChatFriend = friend
+        chatMessages = []
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["chat-history", friend.user_id, "--friend-name", friend.username],
+                as: ChatHistoryPayload.self
+            )
+            await MainActor.run { self.chatMessages = res?.messages ?? [] }
+        }
+    }
+
+    func sendChat() {
+        guard let friend = activeChatFriend else { return }
+        let msg = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !msg.isEmpty else { return }
+        chatDraft = ""
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(["chat-send", friend.user_id, msg], as: ActionResultPayload.self)
+            let res = try? NebulaBridge.shared.run(
+                ["chat-history", friend.user_id, "--friend-name", friend.username],
+                as: ChatHistoryPayload.self
+            )
+            await MainActor.run { self.chatMessages = res?.messages ?? [] }
+        }
+    }
+
+    func loadDlcs(for game: GameItem) {
+        guard game.product_id > 0 else { dlcPayload = nil; return }
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["game-dlcs", "\(game.product_id)", "--install-dir", game.install_dir],
+                as: GameDlcsPayload.self
+            )
+            await MainActor.run { self.dlcPayload = res }
+        }
+    }
+
+    func setGameLanguage(_ game: GameItem, language: String) {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["set-game-language", "\(game.product_id)", language, "--install-dir", game.install_dir],
+                as: ActionResultPayload.self
+            )
+            await MainActor.run {
+                self.detailStatus = res?.message ?? "Updated language."
+                self.loadDlcs(for: game)
+            }
+        }
+    }
+
+    func downloadDlc(_ game: GameItem, dlc: GameDlcItem) {
+        detailStatus = "Downloading DLC \(dlc.title)…"
+        Task.detached {
+            let _ = try? NebulaBridge.shared.run(
+                ["download-dlc", "\(game.product_id)", dlc.downlink, "--title", dlc.title],
+                as: [String: String].self
+            )
+            await MainActor.run {
+                self.detailStatus = "Downloaded \(dlc.title)."
+                self.loadDlcs(for: game)
+            }
+        }
+    }
+
+    func compareAchievementsWithFriend(_ game: GameItem, friendUserId: String) {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["compare-achievements", "\(game.product_id)", friendUserId],
+                as: CompareAchievementsPayload.self
+            )
+            await MainActor.run { self.compareAchievements = res }
+        }
+    }
+
+    func installGalaxyBuild(_ game: GameItem, build: GalaxyBuildItem, pin: Bool) {
+        guard game.installed, !game.install_dir.isEmpty else {
+            detailStatus = "Install the game first to apply Galaxy delta updates or rollbacks."
+            return
+        }
+        detailStatus = "Syncing Galaxy build \(build.version_name)…"
+        Task.detached {
+            var args = ["install-galaxy-build", "\(game.product_id)", build.build_id, game.install_dir, "--game-key", game.key]
+            if pin { args.append("--pin") }
+            let res = try? NebulaBridge.shared.run(args, as: GalaxyBuildApplyPayload.self)
+            await MainActor.run {
+                if res?.ok == true {
+                    self.detailStatus = "Updated \(res?.files_updated ?? 0) files (\(res?.files_skipped ?? 0) unchanged)."
+                    self.loadGameDetails(game)
+                } else {
+                    self.detailStatus = res?.error ?? "Build update failed."
+                }
+            }
+        }
+    }
+
+    func setNotificationsEnabled(_ enabled: Bool) {
+        enableNotifications = enabled
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--enable-notifications", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
     }
 
     func checkForUpdate(silent: Bool = true) {
@@ -248,8 +391,12 @@ final class NebulaViewModel: ObservableObject {
     func loadGameDetails(_ game: GameItem, includeAccount: Bool = false) {
         guard game.product_id > 0 else {
             detailPayload = nil
+            dlcPayload = nil
+            compareAchievements = nil
             return
         }
+        compareAchievements = nil
+        loadDlcs(for: game)
         detailLoading = true
         detailStatus = ""
         let pid = game.product_id
@@ -754,18 +901,58 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // DLCs & Language
+                if let dlcInfo = vm.dlcPayload, (!dlcInfo.dlcs.isEmpty || dlcInfo.available_languages.count > 1) {
+                    GroupBox("DLCs & Language") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if dlcInfo.available_languages.count > 1 {
+                                Picker("Language", selection: Binding(
+                                    get: { dlcInfo.current_language },
+                                    set: { vm.setGameLanguage(game, language: $0) }
+                                )) {
+                                    ForEach(dlcInfo.available_languages, id: \.self) { Text($0).tag($0) }
+                                }
+                                .pickerStyle(.menu)
+                            }
+                            ForEach(dlcInfo.dlcs) { d in
+                                HStack {
+                                    Text(d.title).font(.caption)
+                                    Spacer()
+                                    Text(d.installed ? "Installed" : d.size_text).font(.caption2).foregroundStyle(.secondary)
+                                    Button(d.installed ? "Reinstall" : "Install") { vm.downloadDlc(game, dlc: d) }
+                                        .controlSize(.small)
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+
                 // Achievements
                 if let achs = vm.detailPayload?.achievements, !achs.isEmpty {
                     let unlocked = achs.filter { $0.unlocked }.count
                     GroupBox("Achievements (\(unlocked)/\(achs.count))") {
                         VStack(alignment: .leading, spacing: 6) {
                             ProgressView(value: Double(unlocked), total: Double(max(1, achs.count)))
+                            if let firstFriend = vm.friends.first {
+                                Button("Compare with \(firstFriend.username)") {
+                                    vm.compareAchievementsWithFriend(game, friendUserId: firstFriend.user_id)
+                                }
+                                .controlSize(.small)
+                            }
+                            if let cmp = vm.compareAchievements {
+                                Text("You: \(cmp.mine_unlocked)/\(cmp.total) • Friend: \(cmp.friend_unlocked)/\(cmp.total)")
+                                    .font(.caption.bold())
+                            }
                             ForEach(achs.prefix(8)) { a in
                                 HStack {
                                     Image(systemName: a.unlocked ? "trophy.fill" : "trophy")
                                         .foregroundStyle(a.unlocked ? .yellow : .secondary)
                                     VStack(alignment: .leading) {
                                         Text(a.name).font(.callout.bold())
+                                        if let r = a.rarity, r > 0 {
+                                            Text(String(format: "%.1f%% of players", r)).font(.caption2).foregroundStyle(.secondary)
+                                        }
                                         if !a.description.isEmpty {
                                             Text(a.description).font(.caption).foregroundStyle(.secondary)
                                         }
@@ -842,6 +1029,12 @@ struct GameDetailPane: View {
                                 HStack {
                                     Text(b.display_label).font(.caption).lineLimit(1)
                                     Spacer()
+                                    if game.installed {
+                                        Button("Install / Rollback") {
+                                            vm.installGalaxyBuild(game, build: b, pin: true)
+                                        }
+                                        .controlSize(.small)
+                                    }
                                     Button(vm.detailPayload?.pinned_build?.build_id == b.build_id ? "Pinned" : "Pin") {
                                         vm.pinBuild(game, build: b)
                                     }
@@ -1007,6 +1200,10 @@ struct ContentView: View {
                             get: { vm.cometStatus?.enabled ?? false },
                             set: { vm.setCometEnabled($0) }
                         ))
+                        Toggle("Desktop Notifications", isOn: Binding(
+                            get: { vm.enableNotifications },
+                            set: { vm.setNotificationsEnabled($0) }
+                        ))
                         HStack {
                             Text(vm.cometStatus?.installed == true ? "Comet \(vm.cometStatus?.version ?? "") installed" : "Comet not installed")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -1049,10 +1246,43 @@ struct ContentView: View {
         .sheet(isPresented: $vm.showFriendsSheet) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("GOG Friends").font(.title2.bold())
+                    Text("GOG Friends & Chat").font(.title2.bold())
                     Spacer()
+                    Picker("Status", selection: Binding(get: { vm.userStatus }, set: { vm.setStatus($0) })) {
+                        Text("Online").tag("online")
+                        Text("Away").tag("away")
+                        Text("Invisible").tag("invisible")
+                    }
+                    .frame(width: 110)
                     Button("Refresh") { vm.loadFriends() }
                     Button("Done") { vm.showFriendsSheet = false }.buttonStyle(.borderedProminent)
+                }
+                HStack {
+                    TextField("Search GOG username to add…", text: $vm.friendSearchQuery)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Search") { vm.searchUsers() }
+                }
+                if !vm.friendSearchResults.isEmpty {
+                    ForEach(vm.friendSearchResults.prefix(3), id: \.user_id) { u in
+                        HStack {
+                            Text(u.username).font(.callout)
+                            Spacer()
+                            Button("Add Friend") { vm.friendAction("send", userId: u.user_id) }.controlSize(.small)
+                        }
+                    }
+                }
+                if !vm.friendInvitations.isEmpty {
+                    Text("Friend Requests").font(.headline)
+                    ForEach(vm.friendInvitations) { inv in
+                        HStack {
+                            Text("\(inv.username) (\(inv.direction))").font(.callout)
+                            Spacer()
+                            if inv.direction == "incoming" {
+                                Button("Accept") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.small)
+                                Button("Decline") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.small)
+                            }
+                        }
+                    }
                 }
                 if vm.friends.isEmpty {
                     ContentUnavailableView("No Friends Found", systemImage: "person.2")
@@ -1064,15 +1294,35 @@ struct ContentView: View {
                                 .frame(width: 8, height: 8)
                             VStack(alignment: .leading) {
                                 Text(f.username).font(.headline)
-                                Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : f.status.capitalized)
-                                    .font(.caption).foregroundStyle(.secondary)
+                                let detail = !f.game_title.isEmpty ? "Playing \(f.game_title)" : (f.presence_text ?? f.status.capitalized)
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Chat") { vm.openChat(with: f) }.controlSize(.small)
+                            Button("Remove") { vm.friendAction("remove", userId: f.user_id) }.controlSize(.small)
+                        }
+                    }
+                }
+                if let chatFriend = vm.activeChatFriend {
+                    Divider()
+                    Text("Chat with \(chatFriend.username)").font(.headline)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(vm.chatMessages) { m in
+                                Text("\(m.sender_name): \(m.body)").font(.caption)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 110)
+                    HStack {
+                        TextField("Message…", text: $vm.chatDraft).textFieldStyle(.roundedBorder)
+                        Button("Send") { vm.sendChat() }.buttonStyle(.borderedProminent)
                     }
                 }
             }
             .padding(20)
-            .frame(width: 420, height: 480)
+            .frame(width: 500, height: 600)
             .onAppear { vm.loadFriends() }
         }
         .sheet(isPresented: $vm.showSaveViewSheet) {

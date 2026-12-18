@@ -121,6 +121,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "create_desktop_shortcut": True,
     "auto_fetch_bonus_content": False,
     "enable_comet": True,
+    "enable_notifications": True,
+    "user_status": "online",
     "check_updates_on_start": True,
     "onboarding_completed": False,
     "theme": "system",

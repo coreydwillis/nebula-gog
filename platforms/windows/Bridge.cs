@@ -230,6 +230,74 @@ public sealed class ApplyUpdateResponse
     [JsonPropertyName("message")] public string Message { get; set; } = "";
 }
 
+public sealed class FriendInvitationRecord
+{
+    [JsonPropertyName("invitation_id")] public string InvitationId { get; set; } = "";
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("direction")] public string Direction { get; set; } = "incoming";
+    [JsonPropertyName("date_created")] public string DateCreated { get; set; } = "";
+}
+
+public sealed class FriendInvitationsResponse
+{
+    [JsonPropertyName("invitations")] public List<FriendInvitationRecord> Invitations { get; set; } = new();
+}
+
+public sealed class UserSearchResponse
+{
+    [JsonPropertyName("users")] public List<UserProfileRecord> Users { get; set; } = new();
+}
+
+public sealed class ActionResultResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("message")] public string Message { get; set; } = "";
+}
+
+public sealed class ChatMessageRecord
+{
+    [JsonPropertyName("sender_name")] public string SenderName { get; set; } = "";
+    [JsonPropertyName("body")] public string Body { get; set; } = "";
+    [JsonPropertyName("is_mine")] public bool IsMine { get; set; }
+}
+
+public sealed class ChatHistoryResponse
+{
+    [JsonPropertyName("messages")] public List<ChatMessageRecord> Messages { get; set; } = new();
+}
+
+public sealed class GameDlcRecord
+{
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("installed")] public bool Installed { get; set; }
+    [JsonPropertyName("size_text")] public string SizeText { get; set; } = "";
+    [JsonPropertyName("downlink")] public string Downlink { get; set; } = "";
+}
+
+public sealed class GameDlcsResponse
+{
+    [JsonPropertyName("current_language")] public string CurrentLanguage { get; set; } = "English";
+    [JsonPropertyName("available_languages")] public List<string> AvailableLanguages { get; set; } = new();
+    [JsonPropertyName("dlcs")] public List<GameDlcRecord> Dlcs { get; set; } = new();
+}
+
+public sealed class CompareAchievementsResponse
+{
+    [JsonPropertyName("total")] public int Total { get; set; }
+    [JsonPropertyName("mine_unlocked")] public int MineUnlocked { get; set; }
+    [JsonPropertyName("friend_unlocked")] public int FriendUnlocked { get; set; }
+}
+
+public sealed class GalaxyBuildApplyResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("files_updated")] public int FilesUpdated { get; set; }
+    [JsonPropertyName("files_skipped")] public int FilesSkipped { get; set; }
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("error")] public string Error { get; set; } = "";
+}
+
 internal sealed class BridgeEnvelope<T>
 {
     [JsonPropertyName("ok")] public bool Ok { get; set; }

@@ -131,6 +131,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         self.comet_switch.connect("notify::active", self._on_comet_toggled)
 
+        self.notif_switch = Adw.SwitchRow(
+            title="Desktop Notifications",
+            subtitle="Show notifications when GOG friends come online, send requests, or start playing.",
+            active=bool(self.cfg.get("enable_notifications", True)),
+        )
+        self.notif_switch.connect("notify::active", self._on_notifications_toggled)
+
         comet_sub = (
             f"Installed ({cs['version']})" if cs.get("installed") and cs.get("version")
             else ("Installed" if cs.get("installed") else "Not installed")
@@ -161,6 +168,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             "Open-source GOG Galaxy Communication Service daemon.",
             self.comet_switch,
             self.comet_row,
+            self.notif_switch,
         )
         comet_group.add(self.comet_progress)
         comet_group.add(self.comet_error_lbl)
@@ -426,6 +434,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
             ensure_comet_running()
         else:
             stop_comet()
+
+    def _on_notifications_toggled(self, row: Adw.SwitchRow, _param) -> None:
+        self.cfg["enable_notifications"] = bool(row.get_active())
+        save_config(self.cfg)
 
     def _on_download_comet(self) -> None:
         self.comet_btn.set_sensitive(False)

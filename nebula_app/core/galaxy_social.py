@@ -105,6 +105,7 @@ class FriendInfo:
     avatar_url: str = ""
     status: str = "offline"  # "online" | "away" | "offline"
     game_title: str = ""
+    presence_text: str = ""
 
 
 def parse_friends_and_presence(
@@ -145,7 +146,7 @@ def parse_friends_and_presence(
             if p.user_id:
                 profiles[p.user_id] = p
 
-    presences: dict[str, tuple[str, str]] = {}
+    presences: dict[str, tuple[str, str, str]] = {}
     if isinstance(presence_raw, dict):
         p_items = presence_raw.get("items") or presence_raw.get("statuses") or []
     elif isinstance(presence_raw, list):
@@ -158,13 +159,21 @@ def parse_friends_and_presence(
         uid = str(pr.get("user_id") or pr.get("id") or "")
         st = str(pr.get("status") or pr.get("presence") or "offline").lower()
         game = ""
+        ptext = ""
         data_blob = pr.get("data") or {}
         if isinstance(data_blob, dict):
             game = str(data_blob.get("game_title") or data_blob.get("title") or "")
+            ptext = str(
+                data_blob.get("status")
+                or data_blob.get("description")
+                or data_blob.get("rich_presence")
+                or data_blob.get("details")
+                or ""
+            ).strip()
         elif isinstance(pr.get("game_title"), str):
             game = str(pr["game_title"])
         if uid:
-            presences[uid] = (st, game)
+            presences[uid] = (st, game, ptext)
 
     result: list[FriendInfo] = []
     seen: set[str] = set()
@@ -173,7 +182,7 @@ def parse_friends_and_presence(
             continue
         seen.add(fid)
         prof = profiles.get(fid)
-        st, game = presences.get(fid, ("offline", ""))
+        st, game, ptext = presences.get(fid, ("offline", "", ""))
         result.append(
             FriendInfo(
                 user_id=fid,
@@ -181,6 +190,7 @@ def parse_friends_and_presence(
                 avatar_url=prof.avatar_url if prof else "",
                 status=st,
                 game_title=game,
+                presence_text=ptext,
             )
         )
 
@@ -275,6 +285,413 @@ def report_playing_presence(
         return False
 
 
+VALID_PRESENCE_STATUSES = ("online", "away", "offline", "invisible")
+
+
+def set_user_status(
+    status: str,
+    *,
+    status_text: str = "",
+    tokens: GogTokens | None = None,
+) -> bool:
+    """Sets the signed-in user's GOG Galaxy presence status (online, away, invisible/offline)."""
+    st = (status or "online").strip().lower()
+    if st not in VALID_PRESENCE_STATUSES:
+        return False
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False
+    api_presence = "offline" if st == "invisible" else st
+    uid = urllib.parse.quote(tok.user_id)
+    url = f"https://presence.gog.com/users/{uid}/status"
+    data_payload: dict[str, Any] = {}
+    if status_text.strip():
+        data_payload["status"] = status_text.strip()[:120]
+    try:
+        _http_json(
+            url,
+            token=tok.access_token,
+            method="POST",
+            body={
+                "application_type": "Nebula",
+                "force_update": True,
+                "presence": api_presence,
+                "data": data_payload,
+            },
+            timeout=6,
+        )
+        return True
+    except Exception:
+        return False
+
+
+# ---- Friend Invitations & User Search (IFriends: chat.gog.com + users.gog.com) ----
+
+@dataclass
+class FriendInvitation:
+    invitation_id: str
+    user_id: str
+    username: str
+    avatar_url: str = ""
+    direction: str = "incoming"  # "incoming" | "outgoing"
+    date_created: str = ""
+
+
+def parse_friend_invitations(
+    raw: Any,
+    direction: str = "incoming",
+    users_raw: Any = None,
+) -> list[FriendInvitation]:
+    """Parses GOG chat.gog.com friend_invitations payload into FriendInvitation entries."""
+    items = raw.get("items") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    profiles: dict[str, UserProfile] = {}
+    if isinstance(users_raw, dict):
+        u_items = users_raw.get("items") or users_raw.get("users") or []
+    elif isinstance(users_raw, list):
+        u_items = users_raw
+    else:
+        u_items = []
+    for u in u_items:
+        if isinstance(u, dict):
+            p = parse_user_profile(u)
+            if p.user_id:
+                profiles[p.user_id] = p
+
+    out: list[FriendInvitation] = []
+    seen: set[str] = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        uid = str(
+            item.get("sender_id")
+            if direction == "incoming"
+            else item.get("receiver_id")
+            or item.get("friend_id")
+            or item.get("user_id")
+            or item.get("id")
+            or ""
+        )
+        if not uid:
+            uid = str(item.get("friend_id") or item.get("user_id") or item.get("id") or "")
+        if not uid or uid in seen:
+            continue
+        seen.add(uid)
+        inv_id = str(item.get("invitation_id") or item.get("id") or uid)
+        prof = profiles.get(uid)
+        uname = str(item.get("username") or (prof.username if prof else "") or f"User {uid}")
+        avatar = prof.avatar_url if prof else ""
+        created = str(item.get("date_created") or item.get("created_at") or "")
+        if "T" in created:
+            created = created.split("T", 1)[0]
+        out.append(
+            FriendInvitation(
+                invitation_id=inv_id,
+                user_id=uid,
+                username=uname,
+                avatar_url=avatar,
+                direction=direction,
+                date_created=created,
+            )
+        )
+    return out
+
+
+def fetch_friend_invitations(tokens: GogTokens | None = None) -> list[FriendInvitation]:
+    """Fetches both incoming and outgoing friend invitations for the signed-in user."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return []
+    uid = urllib.parse.quote(tok.user_id)
+    incoming_raw: Any = []
+    outgoing_raw: Any = []
+    try:
+        incoming_raw = _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations",
+            token=tok.access_token,
+        )
+    except Exception:
+        pass
+    try:
+        outgoing_raw = _http_json(
+            f"https://chat.gog.com/users/{uid}/sent_friend_invitations",
+            token=tok.access_token,
+        )
+    except Exception:
+        pass
+
+    base_in = parse_friend_invitations(incoming_raw, "incoming")
+    base_out = parse_friend_invitations(outgoing_raw, "outgoing")
+    all_ids = list({inv.user_id for inv in base_in + base_out})
+    users_raw: Any = None
+    if all_ids:
+        try:
+            users_raw = _http_json(
+                f"https://users.gog.com/users?ids={urllib.parse.quote(','.join(all_ids[:100]))}",
+                token=tok.access_token,
+            )
+        except Exception:
+            pass
+    return (
+        parse_friend_invitations(incoming_raw, "incoming", users_raw)
+        + parse_friend_invitations(outgoing_raw, "outgoing", users_raw)
+    )
+
+
+def search_gog_users(query: str, tokens: GogTokens | None = None) -> list[UserProfile]:
+    """Searches GOG users by username for sending friend invitations."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    tok = tokens or ensure_valid_tokens()
+    if not tok:
+        return []
+    encoded = urllib.parse.quote(q)
+    for url in (
+        f"https://users.gog.com/users?username={encoded}",
+        f"https://users.gog.com/users/search?query={encoded}",
+    ):
+        try:
+            data = _http_json(url, token=tok.access_token)
+            items = data.get("items") or data.get("users") if isinstance(data, dict) else data
+            if isinstance(data, dict) and data.get("id") and not items:
+                items = [data]
+            if isinstance(items, list) and items:
+                out = [parse_user_profile(u) for u in items if isinstance(u, dict)]
+                return [u for u in out if u.user_id]
+        except Exception:
+            continue
+    return []
+
+
+def send_friend_invitation(
+    target_user_id: str, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Sends a GOG friend invitation to target_user_id."""
+    tid = (target_user_id or "").strip()
+    if not tid:
+        return False, "Missing user ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    try:
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations",
+            token=tok.access_token,
+            method="POST",
+            body={"friend_id": tid},
+        )
+        return True, "Friend invitation sent."
+    except urllib.error.HTTPError as exc:
+        return False, f"GOG rejected invitation (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+def respond_friend_invitation(
+    target_user_id: str, accept: bool, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Accepts or declines an incoming GOG friend invitation."""
+    tid = (target_user_id or "").strip()
+    if not tid:
+        return False, "Missing user ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    qtid = urllib.parse.quote(tid)
+    try:
+        if accept:
+            _http_json(
+                f"https://chat.gog.com/users/{uid}/friends/{qtid}",
+                token=tok.access_token,
+                method="POST",
+                body={},
+            )
+            return True, "Friend invitation accepted."
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations/{qtid}",
+            token=tok.access_token,
+            method="DELETE",
+        )
+        return True, "Friend invitation declined."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not update invitation (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+def remove_friend(
+    friend_user_id: str, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Removes a friend from the signed-in user's GOG friends list."""
+    fid = (friend_user_id or "").strip()
+    if not fid:
+        return False, "Missing friend ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    qfid = urllib.parse.quote(fid)
+    try:
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friends/{qfid}",
+            token=tok.access_token,
+            method="DELETE",
+        )
+        return True, "Friend removed."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not remove friend (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+# ---- Direct Chat with Friends (IChat: chat.gog.com) ----
+
+@dataclass
+class ChatMessage:
+    message_id: str
+    sender_id: str
+    sender_name: str
+    body: str
+    timestamp: str = ""
+    is_mine: bool = False
+
+
+def parse_chat_messages(
+    raw: Any,
+    *,
+    my_user_id: str = "",
+    my_username: str = "You",
+    friend_name: str = "Friend",
+) -> list[ChatMessage]:
+    """Parses GOG chat.gog.com messages payload into chronological ChatMessage entries."""
+    items = raw.get("items") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    out: list[ChatMessage] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        body = str(item.get("body") or item.get("message") or "").strip()
+        if not body:
+            continue
+        sender_id = str(item.get("sender_id") or item.get("user_id") or "")
+        is_mine = bool(my_user_id and sender_id == my_user_id)
+        sender_name = my_username if is_mine else (str(item.get("sender_name") or "") or friend_name)
+        ts = str(item.get("date_created") or item.get("timestamp") or "")
+        out.append(
+            ChatMessage(
+                message_id=str(item.get("id") or item.get("message_id") or ""),
+                sender_id=sender_id,
+                sender_name=sender_name,
+                body=body,
+                timestamp=ts,
+                is_mine=is_mine,
+            )
+        )
+    out.sort(key=lambda m: (m.timestamp, m.message_id))
+    return out
+
+
+def get_or_create_chat_room(
+    friend_user_id: str, tokens: GogTokens | None = None
+) -> str:
+    """Resolves or opens a direct GOG Galaxy chat room ID with friend_user_id."""
+    fid = (friend_user_id or "").strip()
+    if not fid:
+        return ""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return ""
+    uid = urllib.parse.quote(tok.user_id)
+    try:
+        rooms = _http_json(
+            f"https://chat.gog.com/users/{uid}/chat_rooms",
+            token=tok.access_token,
+        )
+        items = rooms.get("items") if isinstance(rooms, dict) else (rooms if isinstance(rooms, list) else [])
+        for r in items or []:
+            if not isinstance(r, dict):
+                continue
+            members = [str(m) for m in (r.get("users") or r.get("members") or [])]
+            if fid in members and (len(members) <= 2 or r.get("type") == "direct"):
+                rid = str(r.get("id") or r.get("chat_room_id") or "")
+                if rid:
+                    return rid
+    except Exception:
+        pass
+    try:
+        created = _http_json(
+            f"https://chat.gog.com/users/{uid}/chat_rooms",
+            token=tok.access_token,
+            method="POST",
+            body={"users": [tok.user_id, fid]},
+        )
+        if isinstance(created, dict):
+            return str(created.get("id") or created.get("chat_room_id") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def fetch_chat_messages(
+    friend_user_id: str,
+    *,
+    limit: int = 40,
+    friend_name: str = "Friend",
+    tokens: GogTokens | None = None,
+) -> list[ChatMessage]:
+    """Fetches recent direct chat messages with friend_user_id."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return []
+    room_id = get_or_create_chat_room(friend_user_id, tokens=tok)
+    if not room_id:
+        return []
+    try:
+        raw = _http_json(
+            f"https://chat.gog.com/chat_rooms/{urllib.parse.quote(room_id)}/messages?limit={int(limit)}",
+            token=tok.access_token,
+        )
+        return parse_chat_messages(
+            raw,
+            my_user_id=tok.user_id,
+            my_username=tok.username or "You",
+            friend_name=friend_name,
+        )
+    except Exception:
+        return []
+
+
+def send_chat_message(
+    friend_user_id: str,
+    body: str,
+    tokens: GogTokens | None = None,
+) -> tuple[bool, str]:
+    """Sends a direct chat message to friend_user_id via chat.gog.com."""
+    text = (body or "").strip()
+    if not text:
+        return False, "Message cannot be empty."
+    text = text[:2000]
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    room_id = get_or_create_chat_room(friend_user_id, tokens=tok)
+    if not room_id:
+        return False, "Could not open chat room with this user."
+    try:
+        _http_json(
+            f"https://chat.gog.com/chat_rooms/{urllib.parse.quote(room_id)}/messages",
+            token=tok.access_token,
+            method="POST",
+            body={"body": text},
+        )
+        return True, "Message sent."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not send message (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
 # ---- Cloud Playtime Sync (gameplay.gog.com) ----
 
 def parse_cloud_playtime_minutes(data: Any) -> dict[int, int]:
@@ -339,6 +756,413 @@ def push_cloud_playtime_session(
         return True
     except Exception:
         return False
+
+
+VALID_PRESENCE_STATUSES = ("online", "away", "offline", "invisible")
+
+
+def set_user_status(
+    status: str,
+    *,
+    status_text: str = "",
+    tokens: GogTokens | None = None,
+) -> bool:
+    """Sets the signed-in user's GOG Galaxy presence status (online, away, invisible/offline)."""
+    st = (status or "online").strip().lower()
+    if st not in VALID_PRESENCE_STATUSES:
+        return False
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False
+    api_presence = "offline" if st == "invisible" else st
+    uid = urllib.parse.quote(tok.user_id)
+    url = f"https://presence.gog.com/users/{uid}/status"
+    data_payload: dict[str, Any] = {}
+    if status_text.strip():
+        data_payload["status"] = status_text.strip()[:120]
+    try:
+        _http_json(
+            url,
+            token=tok.access_token,
+            method="POST",
+            body={
+                "application_type": "Nebula",
+                "force_update": True,
+                "presence": api_presence,
+                "data": data_payload,
+            },
+            timeout=6,
+        )
+        return True
+    except Exception:
+        return False
+
+
+# ---- Friend Invitations & User Search (IFriends: chat.gog.com + users.gog.com) ----
+
+@dataclass
+class FriendInvitation:
+    invitation_id: str
+    user_id: str
+    username: str
+    avatar_url: str = ""
+    direction: str = "incoming"  # "incoming" | "outgoing"
+    date_created: str = ""
+
+
+def parse_friend_invitations(
+    raw: Any,
+    direction: str = "incoming",
+    users_raw: Any = None,
+) -> list[FriendInvitation]:
+    """Parses GOG chat.gog.com friend_invitations payload into FriendInvitation entries."""
+    items = raw.get("items") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    profiles: dict[str, UserProfile] = {}
+    if isinstance(users_raw, dict):
+        u_items = users_raw.get("items") or users_raw.get("users") or []
+    elif isinstance(users_raw, list):
+        u_items = users_raw
+    else:
+        u_items = []
+    for u in u_items:
+        if isinstance(u, dict):
+            p = parse_user_profile(u)
+            if p.user_id:
+                profiles[p.user_id] = p
+
+    out: list[FriendInvitation] = []
+    seen: set[str] = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        uid = str(
+            item.get("sender_id")
+            if direction == "incoming"
+            else item.get("receiver_id")
+            or item.get("friend_id")
+            or item.get("user_id")
+            or item.get("id")
+            or ""
+        )
+        if not uid:
+            uid = str(item.get("friend_id") or item.get("user_id") or item.get("id") or "")
+        if not uid or uid in seen:
+            continue
+        seen.add(uid)
+        inv_id = str(item.get("invitation_id") or item.get("id") or uid)
+        prof = profiles.get(uid)
+        uname = str(item.get("username") or (prof.username if prof else "") or f"User {uid}")
+        avatar = prof.avatar_url if prof else ""
+        created = str(item.get("date_created") or item.get("created_at") or "")
+        if "T" in created:
+            created = created.split("T", 1)[0]
+        out.append(
+            FriendInvitation(
+                invitation_id=inv_id,
+                user_id=uid,
+                username=uname,
+                avatar_url=avatar,
+                direction=direction,
+                date_created=created,
+            )
+        )
+    return out
+
+
+def fetch_friend_invitations(tokens: GogTokens | None = None) -> list[FriendInvitation]:
+    """Fetches both incoming and outgoing friend invitations for the signed-in user."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return []
+    uid = urllib.parse.quote(tok.user_id)
+    incoming_raw: Any = []
+    outgoing_raw: Any = []
+    try:
+        incoming_raw = _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations",
+            token=tok.access_token,
+        )
+    except Exception:
+        pass
+    try:
+        outgoing_raw = _http_json(
+            f"https://chat.gog.com/users/{uid}/sent_friend_invitations",
+            token=tok.access_token,
+        )
+    except Exception:
+        pass
+
+    base_in = parse_friend_invitations(incoming_raw, "incoming")
+    base_out = parse_friend_invitations(outgoing_raw, "outgoing")
+    all_ids = list({inv.user_id for inv in base_in + base_out})
+    users_raw: Any = None
+    if all_ids:
+        try:
+            users_raw = _http_json(
+                f"https://users.gog.com/users?ids={urllib.parse.quote(','.join(all_ids[:100]))}",
+                token=tok.access_token,
+            )
+        except Exception:
+            pass
+    return (
+        parse_friend_invitations(incoming_raw, "incoming", users_raw)
+        + parse_friend_invitations(outgoing_raw, "outgoing", users_raw)
+    )
+
+
+def search_gog_users(query: str, tokens: GogTokens | None = None) -> list[UserProfile]:
+    """Searches GOG users by username for sending friend invitations."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    tok = tokens or ensure_valid_tokens()
+    if not tok:
+        return []
+    encoded = urllib.parse.quote(q)
+    for url in (
+        f"https://users.gog.com/users?username={encoded}",
+        f"https://users.gog.com/users/search?query={encoded}",
+    ):
+        try:
+            data = _http_json(url, token=tok.access_token)
+            items = data.get("items") or data.get("users") if isinstance(data, dict) else data
+            if isinstance(data, dict) and data.get("id") and not items:
+                items = [data]
+            if isinstance(items, list) and items:
+                out = [parse_user_profile(u) for u in items if isinstance(u, dict)]
+                return [u for u in out if u.user_id]
+        except Exception:
+            continue
+    return []
+
+
+def send_friend_invitation(
+    target_user_id: str, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Sends a GOG friend invitation to target_user_id."""
+    tid = (target_user_id or "").strip()
+    if not tid:
+        return False, "Missing user ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    try:
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations",
+            token=tok.access_token,
+            method="POST",
+            body={"friend_id": tid},
+        )
+        return True, "Friend invitation sent."
+    except urllib.error.HTTPError as exc:
+        return False, f"GOG rejected invitation (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+def respond_friend_invitation(
+    target_user_id: str, accept: bool, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Accepts or declines an incoming GOG friend invitation."""
+    tid = (target_user_id or "").strip()
+    if not tid:
+        return False, "Missing user ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    qtid = urllib.parse.quote(tid)
+    try:
+        if accept:
+            _http_json(
+                f"https://chat.gog.com/users/{uid}/friends/{qtid}",
+                token=tok.access_token,
+                method="POST",
+                body={},
+            )
+            return True, "Friend invitation accepted."
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friend_invitations/{qtid}",
+            token=tok.access_token,
+            method="DELETE",
+        )
+        return True, "Friend invitation declined."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not update invitation (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+def remove_friend(
+    friend_user_id: str, tokens: GogTokens | None = None
+) -> tuple[bool, str]:
+    """Removes a friend from the signed-in user's GOG friends list."""
+    fid = (friend_user_id or "").strip()
+    if not fid:
+        return False, "Missing friend ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    uid = urllib.parse.quote(tok.user_id)
+    qfid = urllib.parse.quote(fid)
+    try:
+        _http_json(
+            f"https://chat.gog.com/users/{uid}/friends/{qfid}",
+            token=tok.access_token,
+            method="DELETE",
+        )
+        return True, "Friend removed."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not remove friend (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
+
+
+# ---- Direct Chat with Friends (IChat: chat.gog.com) ----
+
+@dataclass
+class ChatMessage:
+    message_id: str
+    sender_id: str
+    sender_name: str
+    body: str
+    timestamp: str = ""
+    is_mine: bool = False
+
+
+def parse_chat_messages(
+    raw: Any,
+    *,
+    my_user_id: str = "",
+    my_username: str = "You",
+    friend_name: str = "Friend",
+) -> list[ChatMessage]:
+    """Parses GOG chat.gog.com messages payload into chronological ChatMessage entries."""
+    items = raw.get("items") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    out: list[ChatMessage] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        body = str(item.get("body") or item.get("message") or "").strip()
+        if not body:
+            continue
+        sender_id = str(item.get("sender_id") or item.get("user_id") or "")
+        is_mine = bool(my_user_id and sender_id == my_user_id)
+        sender_name = my_username if is_mine else (str(item.get("sender_name") or "") or friend_name)
+        ts = str(item.get("date_created") or item.get("timestamp") or "")
+        out.append(
+            ChatMessage(
+                message_id=str(item.get("id") or item.get("message_id") or ""),
+                sender_id=sender_id,
+                sender_name=sender_name,
+                body=body,
+                timestamp=ts,
+                is_mine=is_mine,
+            )
+        )
+    out.sort(key=lambda m: (m.timestamp, m.message_id))
+    return out
+
+
+def get_or_create_chat_room(
+    friend_user_id: str, tokens: GogTokens | None = None
+) -> str:
+    """Resolves or opens a direct GOG Galaxy chat room ID with friend_user_id."""
+    fid = (friend_user_id or "").strip()
+    if not fid:
+        return ""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return ""
+    uid = urllib.parse.quote(tok.user_id)
+    try:
+        rooms = _http_json(
+            f"https://chat.gog.com/users/{uid}/chat_rooms",
+            token=tok.access_token,
+        )
+        items = rooms.get("items") if isinstance(rooms, dict) else (rooms if isinstance(rooms, list) else [])
+        for r in items or []:
+            if not isinstance(r, dict):
+                continue
+            members = [str(m) for m in (r.get("users") or r.get("members") or [])]
+            if fid in members and (len(members) <= 2 or r.get("type") == "direct"):
+                rid = str(r.get("id") or r.get("chat_room_id") or "")
+                if rid:
+                    return rid
+    except Exception:
+        pass
+    try:
+        created = _http_json(
+            f"https://chat.gog.com/users/{uid}/chat_rooms",
+            token=tok.access_token,
+            method="POST",
+            body={"users": [tok.user_id, fid]},
+        )
+        if isinstance(created, dict):
+            return str(created.get("id") or created.get("chat_room_id") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def fetch_chat_messages(
+    friend_user_id: str,
+    *,
+    limit: int = 40,
+    friend_name: str = "Friend",
+    tokens: GogTokens | None = None,
+) -> list[ChatMessage]:
+    """Fetches recent direct chat messages with friend_user_id."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return []
+    room_id = get_or_create_chat_room(friend_user_id, tokens=tok)
+    if not room_id:
+        return []
+    try:
+        raw = _http_json(
+            f"https://chat.gog.com/chat_rooms/{urllib.parse.quote(room_id)}/messages?limit={int(limit)}",
+            token=tok.access_token,
+        )
+        return parse_chat_messages(
+            raw,
+            my_user_id=tok.user_id,
+            my_username=tok.username or "You",
+            friend_name=friend_name,
+        )
+    except Exception:
+        return []
+
+
+def send_chat_message(
+    friend_user_id: str,
+    body: str,
+    tokens: GogTokens | None = None,
+) -> tuple[bool, str]:
+    """Sends a direct chat message to friend_user_id via chat.gog.com."""
+    text = (body or "").strip()
+    if not text:
+        return False, "Message cannot be empty."
+    text = text[:2000]
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return False, "Not signed in to GOG."
+    room_id = get_or_create_chat_room(friend_user_id, tokens=tok)
+    if not room_id:
+        return False, "Could not open chat room with this user."
+    try:
+        _http_json(
+            f"https://chat.gog.com/chat_rooms/{urllib.parse.quote(room_id)}/messages",
+            token=tok.access_token,
+            method="POST",
+            body={"body": text},
+        )
+        return True, "Message sent."
+    except urllib.error.HTTPError as exc:
+        return False, f"Could not send message (HTTP {exc.code})."
+    except Exception as exc:
+        return False, str(exc)
 
 
 # ---- Game Stats & Leaderboards (gameplay.gog.com) ----

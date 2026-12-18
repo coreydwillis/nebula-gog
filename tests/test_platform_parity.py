@@ -73,6 +73,17 @@ class TestPlatformParity(unittest.TestCase):
             "comet-install",
             "account-switch",
             "account-remove",
+            "friend-invitations",
+            "friend-search",
+            "friend-action",
+            "set-status",
+            "chat-history",
+            "chat-send",
+            "game-dlcs",
+            "set-game-language",
+            "download-dlc",
+            "compare-achievements",
+            "install-galaxy-build",
         ]
         for cmd in required_cmds:
             self.assertIn(f'"{cmd}"', macos_src, f"macOS missing bridge command: {cmd}")

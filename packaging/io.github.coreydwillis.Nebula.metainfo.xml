@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.2" date="2026-12-17">
+      <description>
+        <p>Adds full GOG Galaxy SDK social and content features across Linux, macOS, and Windows: Friend Requests and User Search, Direct Friend Chat, Online/Away/Invisible status and Rich Presence, DLC and Game Language management, Achievement Rarity and Friend Comparison, Galaxy v2 Depot delta updates and one-click version rollback, and Desktop Notifications.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-17">
       <description>
         <p>Security hardening against Tar Slip, Zip Slip, and non-HTTPS update URLs, plus unified GOG Galaxy Builds and Rollback, Comet in-game Galaxy SDK bridge, Friends, Cloud Playtime Sync, Stats, Leaderboards, and Community Reviews across Linux, macOS, and Windows.</p>

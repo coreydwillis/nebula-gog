@@ -12,7 +12,11 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from ..core.achievements import Achievement, fetch_game_achievements  # noqa: E402
+from ..core.achievements import (  # noqa: E402
+    Achievement,
+    compare_game_achievements_with_friend,
+    fetch_game_achievements,
+)
 from ..core.cloud_saves import (  # noqa: E402
     CloudNotSupportedError,
     get_cloud_folder,
@@ -33,6 +37,11 @@ from ..core.companions import (  # noqa: E402
     should_launch_with_companion,
 )
 from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
+from ..core.dlc_manager import (  # noqa: E402
+    fetch_game_dlcs_and_languages,
+    record_dlc_installed,
+    set_game_language,
+)
 from ..core.galaxy_builds import (  # noqa: E402
     GalaxyBuild,
     check_build_update,
@@ -40,10 +49,12 @@ from ..core.galaxy_builds import (  # noqa: E402
     get_pinned_build,
     set_pinned_build,
 )
+from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
 from ..core.galaxy_social import (  # noqa: E402
     GameReviewsSummary,
     GameStat,
     LeaderboardInfo,
+    fetch_friends_with_presence,
     fetch_game_reviews,
     fetch_game_stats_and_leaderboards,
 )
@@ -269,7 +280,9 @@ class GameDetailView(Gtk.ScrolledWindow):
             ]
             self.body.append(group("Installation", "", *rows))
 
-        # ---- Achievements, Stats, Leaderboards & Community Reviews (async) ----
+        # ---- Achievements, Stats, Leaderboards, DLCs, Builds & Community Reviews (async) ----
+        self.dlc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.dlc_box)
         self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.achievements_box)
         self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -279,6 +292,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.reviews_box)
         if entry.product_id:
+            self._load_dlcs_async(entry, gen)
             self._load_achievements_async(entry.product_id, gen)
             self._load_stats_and_reviews_async(entry.product_id, gen)
             self._load_builds_async(entry.product_id, entry.key, entry.version, gen)
@@ -486,6 +500,87 @@ class GameDetailView(Gtk.ScrolledWindow):
         show_index(state["idx"])
         dlg.present(self.window)
 
+    # ---- DLCs & Language (IApps) ----
+
+    def _load_dlcs_async(self, entry: GameEntry, gen: int) -> None:
+        def worker() -> None:
+            try:
+                info = fetch_game_dlcs_and_languages(entry.product_id, install_dir=entry.install_dir)
+                if info.get("dlcs") or len(info.get("available_languages") or []) > 1:
+                    GLib.idle_add(self._render_dlcs_and_language, entry, info, gen)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_dlcs_and_language(
+        self, entry: GameEntry, info: dict, gen: int
+    ) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.dlc_box)
+        rows = []
+
+        langs = info.get("available_languages") or ["English"]
+        cur_lang = info.get("current_language") or "English"
+        if len(langs) > 1 or entry.installed:
+            lang_row = Adw.ComboRow(
+                title="Game Language",
+                subtitle="Updates goggame info for Galaxy SDK games.",
+                model=Gtk.StringList.new(langs),
+                selected=langs.index(cur_lang) if cur_lang in langs else 0,
+            )
+
+            def _on_lang_changed(row: Adw.ComboRow, _pspec) -> None:
+                idx = row.get_selected()
+                if 0 <= idx < len(langs):
+                    ok, msg = set_game_language(entry.install_dir, entry.product_id, langs[idx])
+                    self.on_toast(msg)
+
+            lang_row.connect("notify::selected", _on_lang_changed)
+            rows.append(lang_row)
+
+        dlcs = info.get("dlcs") or []
+        if dlcs:
+            installed_n = sum(1 for d in dlcs if d.get("installed"))
+            exp = Adw.ExpanderRow(
+                title=esc("Owned DLCs"),
+                subtitle=esc(f"{installed_n} of {len(dlcs)} installed"),
+            )
+            for d in dlcs:
+                is_inst = bool(d.get("installed"))
+                sub = f"{'Installed' if is_inst else 'Not installed'} • {d.get('size_text') or d.get('os_name', '')}"
+
+                def _install_dlc(dlc=d) -> None:
+                    self.on_toast(f"Downloading DLC: {dlc['title']}…")
+
+                    def dw() -> None:
+                        try:
+                            tok = ensure_valid_tokens()
+                            if not tok:
+                                GLib.idle_add(self.on_toast, "Sign in to GOG to download DLCs.")
+                                return
+                            dest = nebula_downloads_dir() / "DLC"
+                            path = download_installer(tok, dlc["downlink"], dest)
+                            record_dlc_installed(entry.product_id, dlc["title"], installed=True)
+                            GLib.idle_add(self.on_install_file, path, entry.product_id)
+                        except Exception as exc:
+                            GLib.idle_add(self.on_toast, f"DLC download failed: {exc}")
+
+                    threading.Thread(target=dw, daemon=True).start()
+
+                btn = button(
+                    "Reinstall" if is_inst else "Install DLC",
+                    _install_dlc,
+                    styles=("flat",) if is_inst else ("suggested-action",),
+                )
+                exp.add_row(action_row(d["title"], sub, btn))
+            rows.append(exp)
+
+        if rows:
+            self.dlc_box.append(group("DLCs & Language", "", *rows))
+        return False
+
     # ---- GOG Achievements ----
 
     def _load_achievements_async(self, product_id: int, gen: int) -> None:
@@ -493,13 +588,13 @@ class GameDetailView(Gtk.ScrolledWindow):
             try:
                 achs = fetch_game_achievements(product_id)
                 if achs:
-                    GLib.idle_add(self._render_achievements, achs, gen)
+                    GLib.idle_add(self._render_achievements, product_id, achs, gen)
             except Exception:
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _render_achievements(self, achievements: list[Achievement], gen: int) -> bool:
+    def _render_achievements(self, product_id: int, achievements: list[Achievement], gen: int) -> bool:
         if gen != self._load_gen:
             return False
         self._clear_box(self.achievements_box)
@@ -511,21 +606,91 @@ class GameDetailView(Gtk.ScrolledWindow):
             subtitle=f"{unlocked} of {total} unlocked ({int(100 * unlocked / max(1, total))}%)",
         )
         for ach in achievements[:40]:
-            sub = ach.description
+            parts = []
             if ach.unlocked and ach.date_unlocked:
-                sub = f"Unlocked {ach.date_unlocked} • {sub}" if sub else f"Unlocked {ach.date_unlocked}"
-            elif ach.rarity > 0:
-                sub = f"{ach.rarity:.1f}% of players • {sub}" if sub else f"{ach.rarity:.1f}% of players"
+                parts.append(f"Unlocked {ach.date_unlocked}")
+            if ach.rarity_label:
+                parts.append(ach.rarity_label)
+            if ach.description:
+                parts.append(ach.description)
+            sub = " • ".join(parts)
             row = action_row(ach.name, sub)
             icon_name = "emblem-ok-symbolic" if ach.unlocked else "changes-prevent-symbolic"
             row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
             exp.add_row(row)
 
+        cmp_btn = button(
+            "Compare with Friend",
+            lambda pid=product_id: self._open_compare_achievements_dialog(pid),
+            icon="system-users-symbolic",
+            styles=("flat",),
+        )
         prog = Gtk.ProgressBar(fraction=unlocked / max(1, total), margin_top=6)
-        grp = group("GOG Achievements", "", exp)
+        grp = group("GOG Achievements", "", exp, action_row("Friend Comparison", "See which achievements your GOG friends have unlocked.", cmp_btn))
         grp.add(prog)
         self.achievements_box.append(grp)
         return False
+
+    def _open_compare_achievements_dialog(self, product_id: int) -> None:
+        dlg = Adw.Dialog(title="Compare Achievements", content_width=480, content_height=540)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        body = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=14,
+            margin_bottom=16,
+            margin_start=16,
+            margin_end=16,
+        )
+        body.append(Gtk.Label(label="Loading friends…", css_classes=["dim-label"]))
+        scroll.set_child(body)
+        toolbar.set_content(scroll)
+        dlg.set_child(toolbar)
+        dlg.present(self)
+
+        def load_friends() -> None:
+            friends = fetch_friends_with_presence()
+            GLib.idle_add(show_friends, friends)
+
+        def show_friends(friends) -> bool:
+            self._clear_box(body)
+            if not friends:
+                body.append(Gtk.Label(label="No GOG friends found to compare with.", css_classes=["dim-label"]))
+                return False
+            f_rows = []
+            for fr in friends[:30]:
+                def _pick(friend=fr) -> None:
+                    self._clear_box(body)
+                    body.append(Gtk.Label(label=f"Comparing with {friend.username}…", css_classes=["dim-label"]))
+
+                    def cw() -> None:
+                        res = compare_game_achievements_with_friend(product_id, friend.user_id)
+                        GLib.idle_add(show_comparison, friend.username, res)
+
+                    threading.Thread(target=cw, daemon=True).start()
+
+                f_rows.append(action_row(fr.username, fr.status.title(), button("Compare", _pick, styles=("suggested-action",))))
+            body.append(group("Select a Friend", "", *f_rows))
+            return False
+
+        def show_comparison(friend_name: str, res: dict) -> bool:
+            self._clear_box(body)
+            items = res.get("items") or []
+            if not items:
+                body.append(Gtk.Label(label="No achievement data available for comparison.", css_classes=["dim-label"]))
+                return False
+            summary = f"You: {res['mine_unlocked']}/{res['total']}  •  {friend_name}: {res['friend_unlocked']}/{res['total']}"
+            c_rows = []
+            for it in items[:50]:
+                m_str = "You ✓" if it["mine_unlocked"] else "You —"
+                f_str = f"{friend_name} ✓" if it["friend_unlocked"] else f"{friend_name} —"
+                c_rows.append(action_row(it["name"], f"{m_str}  •  {f_str}"))
+            body.append(group(summary, "", *c_rows))
+            return False
+
+        threading.Thread(target=load_friends, daemon=True).start()
 
     def _load_stats_and_reviews_async(self, product_id: int, gen: int) -> None:
         def worker() -> None:
@@ -619,6 +784,60 @@ class GameDetailView(Gtk.ScrolledWindow):
             status_sub = f"{len(builds)} published GOG Galaxy builds"
 
         exp = Adw.ExpanderRow(title=esc("Versions & Rollback"), subtitle=esc(status_sub))
+        build_progress = Gtk.ProgressBar(
+            show_text=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            visible=False,
+            margin_top=6,
+        )
+
+        entry = self.current_entry
+        can_delta = bool(entry and entry.installed and entry.install_dir)
+
+        def _apply_build(target_build: GalaxyBuild, pin_after: bool) -> None:
+            if not entry or not entry.install_dir:
+                self.on_toast("Install the game first to apply Galaxy delta updates or rollbacks.")
+                return
+            build_progress.set_visible(True)
+            build_progress.set_fraction(0.02)
+            build_progress.set_text(f"Starting Galaxy depot sync for {target_build.version_name or target_build.build_id}…")
+
+            def _cb(frac: float, msg: str) -> None:
+                GLib.idle_add(build_progress.set_fraction, frac)
+                GLib.idle_add(build_progress.set_text, msg)
+
+            def worker() -> None:
+                res = apply_galaxy_build(
+                    target_build,
+                    entry.install_dir,
+                    game_key=game_key,
+                    pin_after_install=pin_after,
+                    progress_cb=_cb,
+                )
+                def _done() -> bool:
+                    if res.get("ok"):
+                        self.on_toast(
+                            f"Build {res.get('version')}: updated {res.get('files_updated', 0)} files "
+                            f"({res.get('files_skipped', 0)} unchanged)."
+                        )
+                        self._render_builds(builds, game_key, str(res.get("version") or installed_version), gen)
+                    else:
+                        build_progress.set_text(f"Failed: {res.get('error', 'Unknown error')}")
+                        self.on_toast(f"Build update failed: {res.get('error')}")
+                    return False
+                GLib.idle_add(_done)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        if update and can_delta:
+            upd_btn = button(
+                f"Delta Update to {update.version_name}",
+                lambda b=update: _apply_build(b, False),
+                icon="software-update-available-symbolic",
+                styles=("suggested-action",),
+            )
+            exp.add_row(action_row("Update Available", f"Download only changed files for {update.version_name}.", upd_btn))
+
         if pinned:
             clear_btn = button(
                 "Use Latest",
@@ -637,9 +856,19 @@ class GameDetailView(Gtk.ScrolledWindow):
             sub = f"Build {b.build_id} • {b.os_name.title()} • {b.date_published}"
             if b.branch:
                 sub = f"Branch: {b.branch} • {sub}"
-            exp.add_row(action_row(b.version_name or f"Build {b.build_id}", sub, pin_btn))
+            if can_delta:
+                apply_btn = button(
+                    "Install / Rollback",
+                    lambda item=b: _apply_build(item, True),
+                    styles=("flat",),
+                )
+                exp.add_row(action_row(b.version_name or f"Build {b.build_id}", sub, apply_btn, pin_btn))
+            else:
+                exp.add_row(action_row(b.version_name or f"Build {b.build_id}", sub, pin_btn))
 
-        self.builds_box.append(group("GOG Galaxy Builds", "", exp))
+        grp = group("GOG Galaxy Builds", "", exp)
+        grp.add(build_progress)
+        self.builds_box.append(grp)
         return False
 
     def _pin_build(

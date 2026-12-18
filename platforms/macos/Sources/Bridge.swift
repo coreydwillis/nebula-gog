@@ -121,6 +121,7 @@ struct AchievementItem: Identifiable, Decodable {
     let name: String
     let description: String
     let unlocked: Bool
+    let rarity: Double?
 }
 
 struct GameStatItem: Identifiable, Decodable {
@@ -166,10 +167,91 @@ struct FriendItem: Identifiable, Decodable {
     let avatar_url: String
     let status: String
     let game_title: String
+    let presence_text: String?
 }
 
 struct FriendsPayload: Decodable {
     let friends: [FriendItem]
+    let user_status: String?
+}
+
+struct FriendInvitationItem: Identifiable, Decodable {
+    var id: String { "\(direction)-\(user_id)" }
+    let invitation_id: String
+    let user_id: String
+    let username: String
+    let direction: String
+    let date_created: String
+}
+
+struct FriendInvitationsPayload: Decodable {
+    let invitations: [FriendInvitationItem]
+}
+
+struct UserSearchPayload: Decodable {
+    let users: [UserProfilePayload]
+}
+
+struct ActionResultPayload: Decodable {
+    let ok: Bool
+    let message: String?
+}
+
+struct ChatMessageItem: Identifiable, Decodable {
+    var id: String { message_id.isEmpty ? "\(sender_id)-\(timestamp)-\(body.prefix(12))" : message_id }
+    let message_id: String
+    let sender_id: String
+    let sender_name: String
+    let body: String
+    let timestamp: String
+    let is_mine: Bool
+}
+
+struct ChatHistoryPayload: Decodable {
+    let messages: [ChatMessageItem]
+}
+
+struct GameDlcItem: Identifiable, Decodable {
+    var id: String { title }
+    let title: String
+    let installed: Bool
+    let installer_name: String
+    let os_name: String
+    let language: String
+    let size_text: String
+    let downlink: String
+}
+
+struct GameDlcsPayload: Decodable {
+    let product_id: Int
+    let current_language: String
+    let available_languages: [String]
+    let dlcs: [GameDlcItem]
+}
+
+struct AchievementComparisonItem: Identifiable, Decodable {
+    var id: String { key }
+    let key: String
+    let name: String
+    let description: String
+    let rarity: Double
+    let mine_unlocked: Bool
+    let friend_unlocked: Bool
+}
+
+struct CompareAchievementsPayload: Decodable {
+    let total: Int
+    let mine_unlocked: Int
+    let friend_unlocked: Int
+    let items: [AchievementComparisonItem]
+}
+
+struct GalaxyBuildApplyPayload: Decodable {
+    let ok: Bool
+    let files_updated: Int?
+    let files_skipped: Int?
+    let version: String?
+    let error: String?
 }
 
 struct GalaxyBuildItem: Identifiable, Decodable {

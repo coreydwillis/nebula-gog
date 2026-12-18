@@ -508,14 +508,81 @@ public partial class MainWindow : Window
                     foreach (var b in det.Builds.Take(5))
                     {
                         var build = b;
-                        var pBtn = new Button { Content = $"Pin {build.DisplayLabel}", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 0, 3), HorizontalAlignment = HorizontalAlignment.Left };
+                        var bRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+                        var pBtn = new Button { Content = $"Pin {build.DisplayLabel}", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 0) };
                         pBtn.Click += async (_, _) =>
                         {
                             await NebulaBridge.RunAsync<Dictionary<string, object>>("pin-build", game.Key, game.ProductId.ToString(), "--build-id", build.BuildId, "--version-name", build.VersionName);
                             await ShowGameDetailAsync(game, includeAccount);
                         };
-                        extraHost.Children.Add(pBtn);
+                        bRow.Children.Add(pBtn);
+                        if (game.Installed && !string.IsNullOrEmpty(game.InstallDir))
+                        {
+                            var instBtn = new Button { Content = "Install / Rollback", Padding = new Thickness(8, 2, 8, 2) };
+                            instBtn.Click += async (_, _) =>
+                            {
+                                StatusText.Text = $"Syncing Galaxy build {build.VersionName}…";
+                                var res = await NebulaBridge.RunAsync<GalaxyBuildApplyResponse>("install-galaxy-build", game.ProductId.ToString(), build.BuildId, game.InstallDir, "--game-key", game.Key, "--pin");
+                                StatusText.Text = res.Ok ? $"Updated {res.FilesUpdated} files ({res.FilesSkipped} unchanged)." : res.Error;
+                                await ShowGameDetailAsync(game, includeAccount);
+                            };
+                            bRow.Children.Add(instBtn);
+                        }
+                        extraHost.Children.Add(bRow);
                     }
+                }
+                // DLCs & Game Language (IApps)
+                try
+                {
+                    var dlcInfo = await NebulaBridge.RunAsync<GameDlcsResponse>("game-dlcs", game.ProductId.ToString(), "--install-dir", game.InstallDir ?? "");
+                    if (dlcInfo.Dlcs.Count > 0 || dlcInfo.AvailableLanguages.Count > 1)
+                    {
+                        extraHost.Children.Add(new TextBlock { Text = "DLCs & Language", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                        if (dlcInfo.AvailableLanguages.Count > 1)
+                        {
+                            var langBox = new ComboBox { ItemsSource = dlcInfo.AvailableLanguages, SelectedItem = dlcInfo.CurrentLanguage, Width = 180, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
+                            langBox.SelectionChanged += async (_, _) =>
+                            {
+                                if (langBox.SelectedItem is string lang)
+                                {
+                                    var r = await NebulaBridge.RunAsync<ActionResultResponse>("set-game-language", game.ProductId.ToString(), lang, "--install-dir", game.InstallDir ?? "");
+                                    StatusText.Text = r.Message;
+                                }
+                            };
+                            extraHost.Children.Add(langBox);
+                        }
+                        foreach (var d in dlcInfo.Dlcs)
+                        {
+                            var dlc = d;
+                            var dBtn = new Button { Content = $"{(dlc.Installed ? "Reinstall" : "Install")} DLC: {dlc.Title}", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 0, 3), HorizontalAlignment = HorizontalAlignment.Left };
+                            dBtn.Click += async (_, _) =>
+                            {
+                                StatusText.Text = $"Downloading DLC {dlc.Title}…";
+                                await NebulaBridge.RunAsync<Dictionary<string, object>>("download-dlc", game.ProductId.ToString(), dlc.Downlink, "--title", dlc.Title);
+                                StatusText.Text = $"Downloaded {dlc.Title}.";
+                            };
+                            extraHost.Children.Add(dBtn);
+                        }
+                    }
+                }
+                catch { }
+                // Achievement Friend Comparison
+                if (det.Achievements.Count > 0)
+                {
+                    var cmpBtn = new Button { Content = "Compare Achievements with Friend", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 6, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
+                    cmpBtn.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            var fr = await NebulaBridge.RunAsync<FriendsResponse>("friends");
+                            if (fr.Friends.Count == 0) { StatusText.Text = "No friends found to compare."; return; }
+                            var f = fr.Friends[0];
+                            var cmp = await NebulaBridge.RunAsync<CompareAchievementsResponse>("compare-achievements", game.ProductId.ToString(), f.UserId);
+                            StatusText.Text = $"Achievements — You: {cmp.MineUnlocked}/{cmp.Total} • {f.Username}: {cmp.FriendUnlocked}/{cmp.Total}";
+                        }
+                        catch (Exception ex) { StatusText.Text = ex.Message; }
+                    };
+                    extraHost.Children.Add(cmpBtn);
                 }
                 if (det.Account is not null)
                 {
@@ -662,28 +729,110 @@ public partial class MainWindow : Window
     {
         var dlg = new Window
         {
-            Title = "GOG Friends",
-            Width = 420,
-            Height = 480,
+            Title = "GOG Friends & Chat",
+            Width = 500,
+            Height = 580,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(14) };
-        var status = new TextBlock { Text = "Loading friends…", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 8) };
-        var list = new ListBox { Height = 380 };
+        var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        var statusCombo = new ComboBox { ItemsSource = new[] { "online", "away", "invisible" }, SelectedIndex = 0, Width = 110, Margin = new Thickness(0, 0, 8, 0) };
+        statusCombo.SelectionChanged += async (_, _) =>
+        {
+            if (statusCombo.SelectedItem is string st)
+                await NebulaBridge.RunAsync<ActionResultResponse>("set-status", st);
+        };
+        var searchBox = new TextBox { Width = 220, Margin = new Thickness(0, 0, 6, 0) };
+        var searchBtn = new Button { Content = "Add Friend", Padding = new Thickness(8, 2, 8, 2) };
+        statusRow.Children.Add(statusCombo);
+        statusRow.Children.Add(searchBox);
+        statusRow.Children.Add(searchBtn);
+        sp.Children.Add(statusRow);
+
+        var status = new TextBlock { Text = "Loading friends…", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 6) };
+        var invHost = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var list = new ListBox { Height = 220, Margin = new Thickness(0, 0, 0, 8) };
+        var chatHistory = new TextBox { Height = 110, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 6) };
+        var chatRow = new DockPanel();
+        var sendBtn = new Button { Content = "Send", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(6, 0, 0, 0) };
+        DockPanel.SetDock(sendBtn, Dock.Right);
+        var chatInput = new TextBox();
+        chatRow.Children.Add(sendBtn);
+        chatRow.Children.Add(chatInput);
+
         sp.Children.Add(status);
+        sp.Children.Add(invHost);
         sp.Children.Add(list);
+        sp.Children.Add(chatHistory);
+        sp.Children.Add(chatRow);
         dlg.Content = sp;
+
+        List<FriendRecord> loadedFriends = new();
+        FriendRecord? selectedFriend = null;
+
+        async Task ReloadFriendsAsync()
+        {
+            var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
+            var invs = await NebulaBridge.RunAsync<FriendInvitationsResponse>("friend-invitations");
+            loadedFriends = res.Friends;
+            status.Text = res.Friends.Count == 0 ? "No friends found." : $"{res.Friends.Count} friends • {invs.Invitations.Count} pending requests";
+            list.ItemsSource = res.Friends.Select(f =>
+                string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} — Playing {f.GameTitle}"
+            ).ToList();
+            invHost.Children.Clear();
+            foreach (var inv in invs.Invitations.Where(i => i.Direction == "incoming"))
+            {
+                var iv = inv;
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+                row.Children.Add(new TextBlock { Text = $"Request: {iv.Username}", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+                var acc = new Button { Content = "Accept", Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 4, 0) };
+                acc.Click += async (_, _) => { await NebulaBridge.RunAsync<ActionResultResponse>("friend-action", "accept", iv.UserId); await ReloadFriendsAsync(); };
+                var dec = new Button { Content = "Decline", Padding = new Thickness(6, 1, 6, 1) };
+                dec.Click += async (_, _) => { await NebulaBridge.RunAsync<ActionResultResponse>("friend-action", "decline", iv.UserId); await ReloadFriendsAsync(); };
+                row.Children.Add(acc);
+                row.Children.Add(dec);
+                invHost.Children.Add(row);
+            }
+        }
+
+        searchBtn.Click += async (_, _) =>
+        {
+            var q = searchBox.Text.Trim();
+            if (string.IsNullOrEmpty(q)) return;
+            var res = await NebulaBridge.RunAsync<UserSearchResponse>("friend-search", q);
+            if (res.Users.Count > 0)
+            {
+                var r = await NebulaBridge.RunAsync<ActionResultResponse>("friend-action", "send", res.Users[0].UserId);
+                status.Text = r.Message;
+                await ReloadFriendsAsync();
+            }
+            else status.Text = "No matching GOG user found.";
+        };
+
+        list.SelectionChanged += async (_, _) =>
+        {
+            if (list.SelectedIndex >= 0 && list.SelectedIndex < loadedFriends.Count)
+            {
+                selectedFriend = loadedFriends[list.SelectedIndex];
+                var hist = await NebulaBridge.RunAsync<ChatHistoryResponse>("chat-history", selectedFriend.UserId, "--friend-name", selectedFriend.Username);
+                chatHistory.Text = string.Join(Environment.NewLine, hist.Messages.Select(m => $"{m.SenderName}: {m.Body}"));
+            }
+        };
+
+        sendBtn.Click += async (_, _) =>
+        {
+            if (selectedFriend is null || string.IsNullOrWhiteSpace(chatInput.Text)) return;
+            var msg = chatInput.Text.Trim();
+            chatInput.Text = "";
+            await NebulaBridge.RunAsync<ActionResultResponse>("chat-send", selectedFriend.UserId, msg);
+            var hist = await NebulaBridge.RunAsync<ChatHistoryResponse>("chat-history", selectedFriend.UserId, "--friend-name", selectedFriend.Username);
+            chatHistory.Text = string.Join(Environment.NewLine, hist.Messages.Select(m => $"{m.SenderName}: {m.Body}"));
+        };
+
         dlg.Loaded += async (_, _) =>
         {
-            try
-            {
-                var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
-                status.Text = res.Friends.Count == 0 ? "No friends found." : $"{res.Friends.Count} friends";
-                list.ItemsSource = res.Friends.Select(f =>
-                    string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} — Playing {f.GameTitle}"
-                ).ToList();
-            }
+            try { await ReloadFriendsAsync(); }
             catch (Exception ex) { status.Text = ex.Message; }
         };
         dlg.ShowDialog();
@@ -775,6 +924,13 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(cometCheck);
         sp.Children.Add(cometBtn);
+
+        var notifCheck = new CheckBox { Content = "Enable Desktop Notifications", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
+        notifCheck.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--enable-notifications", notifCheck.IsChecked == true ? "true" : "false");
+        };
+        sp.Children.Add(notifCheck);
 
         var backupRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         var expBtn = new Button { Content = "Export Backup (.zip)…", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };

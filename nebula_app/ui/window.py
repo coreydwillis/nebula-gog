@@ -16,10 +16,21 @@ from ..core.comet import ensure_comet_ready_async  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
 from ..core.galaxy_social import (  # noqa: E402
+    ChatMessage,
     FriendInfo,
+    FriendInvitation,
+    fetch_chat_messages,
     fetch_cloud_playtime,
+    fetch_friend_invitations,
     fetch_friends_with_presence,
+    remove_friend,
+    respond_friend_invitation,
+    search_gog_users,
+    send_chat_message,
+    send_friend_invitation,
+    set_user_status,
 )
+from ..core.notifications import PresenceNotifier, send_desktop_notification  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     RemoteGame,
     clear_tokens,
@@ -59,7 +70,7 @@ from .game_detail import GameDetailView  # noqa: E402
 from .install_wizard import InstallWizard  # noqa: E402
 from .login_dialog import LoginDialog  # noqa: E402
 from .preferences_dialog import PreferencesDialog  # noqa: E402
-from .widgets import button, esc, open_uri, texture_from_path  # noqa: E402
+from .widgets import action_row, button, esc, group, open_uri, texture_from_path  # noqa: E402
 
 FILTERS = (
     ("all", "All Games", "view-grid-symbolic"),
@@ -1391,13 +1402,13 @@ class LauncherWindow(Adw.ApplicationWindow):
         return False
 
     def open_friends_dialog(self) -> None:
-        dlg = Adw.Dialog(title="GOG Friends", content_width=440, content_height=520)
+        dlg = Adw.Dialog(title="GOG Friends & Chat", content_width=520, content_height=600)
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(Adw.HeaderBar())
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         body = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=12,
+            spacing=14,
             margin_top=14,
             margin_bottom=18,
             margin_start=16,
@@ -1406,7 +1417,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         loading = Adw.StatusPage(
             icon_name="system-users-symbolic",
             title="Loading Friends…",
-            description="Fetching your GOG friends and online status.",
+            description="Fetching your GOG friends, requests, and online status.",
         )
         body.append(loading)
         scroll.set_child(body)
@@ -1414,14 +1425,127 @@ class LauncherWindow(Adw.ApplicationWindow):
         dlg.set_child(toolbar)
         dlg.present(self)
 
-        def worker() -> None:
-            friends = fetch_friends_with_presence()
-            GLib.idle_add(self._populate_friends_dialog, body, friends)
+        def refresh() -> None:
+            def worker() -> None:
+                friends = fetch_friends_with_presence()
+                invites = fetch_friend_invitations()
+                if not hasattr(self, "_presence_notifier"):
+                    self._presence_notifier = PresenceNotifier()
+                for n_title, n_body in self._presence_notifier.diff_events(friends, invites):
+                    GLib.idle_add(
+                        send_desktop_notification,
+                        n_title,
+                        n_body,
+                        app=self.get_application(),
+                    )
+                GLib.idle_add(self._populate_friends_dialog, body, friends, invites, refresh)
 
-        threading.Thread(target=worker, daemon=True).start()
+            threading.Thread(target=worker, daemon=True).start()
 
-    def _populate_friends_dialog(self, body: Gtk.Box, friends: list[FriendInfo]) -> bool:
+        refresh()
+
+    def _populate_friends_dialog(
+        self,
+        body: Gtk.Box,
+        friends: list[FriendInfo],
+        invites: list[FriendInvitation],
+        refresh_cb,
+    ) -> bool:
         self._clear_container(body)
+
+        # ---- Own Online Status selector ----
+        cfg = load_config()
+        cur_status = str(cfg.get("user_status", "online"))
+        statuses = ["online", "away", "invisible"]
+        status_labels = ["Online", "Away", "Invisible"]
+        status_row = Adw.ComboRow(
+            title="Your Status",
+            subtitle="Visible to your GOG Galaxy friends.",
+            model=Gtk.StringList.new(status_labels),
+            selected=statuses.index(cur_status) if cur_status in statuses else 0,
+        )
+
+        def _on_status_changed(row: Adw.ComboRow, _pspec) -> None:
+            idx = row.get_selected()
+            st = statuses[idx] if 0 <= idx < len(statuses) else "online"
+            c = load_config()
+            c["user_status"] = st
+            save_config(c)
+            threading.Thread(target=set_user_status, args=(st,), daemon=True).start()
+            self.show_toast(f"GOG status set to {status_labels[idx]}.")
+
+        status_row.connect("notify::selected", _on_status_changed)
+
+        # ---- Add Friend Search ----
+        search_entry = Gtk.SearchEntry(placeholder_text="Search GOG username…", hexpand=True)
+        search_results_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def _do_search(*_a) -> None:
+            q = search_entry.get_text().strip()
+            if not q:
+                return
+            self._clear_container(search_results_box)
+            search_results_box.append(Gtk.Label(label="Searching GOG users…", xalign=0, css_classes=["dim-label"]))
+
+            def worker() -> None:
+                users = search_gog_users(q)
+                GLib.idle_add(_render_search, users)
+
+            def _render_search(users) -> bool:
+                self._clear_container(search_results_box)
+                if not users:
+                    search_results_box.append(Gtk.Label(label="No matching GOG users found.", xalign=0, css_classes=["dim-label"]))
+                    return False
+                u_rows = []
+                for u in users[:6]:
+                    def _send(uid=u.user_id, uname=u.username) -> None:
+                        def sw() -> None:
+                            ok, msg = send_friend_invitation(uid)
+                            GLib.idle_add(self.show_toast, f"{uname}: {msg}" if ok else msg)
+                            if ok:
+                                refresh_cb()
+                        threading.Thread(target=sw, daemon=True).start()
+
+                    add_btn = button("Add Friend", _send, styles=("suggested-action",))
+                    u_rows.append(action_row(u.username or f"User {u.user_id}", f"ID {u.user_id}", add_btn))
+                search_results_box.append(group("Search Results", "", *u_rows))
+                return False
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        search_entry.connect("activate", _do_search)
+        search_btn = button("Search", _do_search)
+        search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        search_bar.append(search_entry)
+        search_bar.append(search_btn)
+
+        body.append(group("Presence", "", status_row))
+        add_grp = group("Add GOG Friend", "Search by GOG username to send a friend request.")
+        add_grp.add(search_bar)
+        add_grp.add(search_results_box)
+        body.append(add_grp)
+
+        # ---- Friend Requests ----
+        if invites:
+            inv_rows = []
+            for inv in invites:
+                if inv.direction == "incoming":
+                    def _respond(uid=inv.user_id, accept=True) -> None:
+                        def rw() -> None:
+                            ok, msg = respond_friend_invitation(uid, accept=accept)
+                            GLib.idle_add(self.show_toast, msg)
+                            if ok:
+                                refresh_cb()
+                        threading.Thread(target=rw, daemon=True).start()
+
+                    acc_btn = button("Accept", lambda u=inv.user_id: _respond(u, True), styles=("suggested-action",))
+                    dec_btn = button("Decline", lambda u=inv.user_id: _respond(u, False), styles=("flat",))
+                    inv_rows.append(action_row(inv.username, f"Incoming request • {inv.date_created}", acc_btn, dec_btn))
+                else:
+                    inv_rows.append(action_row(inv.username, f"Sent request • {inv.date_created}"))
+            body.append(group("Friend Requests", f"{len(invites)} pending", *inv_rows))
+
+        # ---- Friends List ----
         if not friends:
             body.append(
                 Adw.StatusPage(
@@ -1431,26 +1555,129 @@ class LauncherWindow(Adw.ApplicationWindow):
                 )
             )
             return False
+
         rows = []
         for f in friends:
             if f.game_title:
                 sub = f"Playing {f.game_title}"
+                if f.presence_text:
+                    sub += f" • {f.presence_text}"
                 icon = "media-playback-start-symbolic"
             elif f.status == "online":
-                sub = "Online"
+                sub = f.presence_text or "Online"
                 icon = "user-available-symbolic"
             elif f.status == "away":
-                sub = "Away"
+                sub = f.presence_text or "Away"
                 icon = "user-away-symbolic"
             else:
                 sub = "Offline"
                 icon = "user-offline-symbolic"
-            r = action_row(f.username, sub)
+
+            chat_btn = button(
+                "Chat",
+                lambda fr=f: self._open_friend_chat_dialog(fr),
+                icon="mail-unread-symbolic",
+                styles=("flat",),
+            )
+
+            def _rm_friend(fr=f) -> None:
+                def rw() -> None:
+                    ok, msg = remove_friend(fr.user_id)
+                    GLib.idle_add(self.show_toast, msg)
+                    if ok:
+                        refresh_cb()
+                threading.Thread(target=rw, daemon=True).start()
+
+            rm_btn = button("Remove", _rm_friend, styles=("flat", "destructive-action"))
+            r = action_row(f.username, sub, chat_btn, rm_btn)
             r.add_prefix(Gtk.Image.new_from_icon_name(icon))
             rows.append(r)
         online_n = sum(1 for f in friends if f.status == "online" or f.game_title)
         body.append(group("Friends", f"{online_n} online • {len(friends)} total", *rows))
         return False
+
+    def _open_friend_chat_dialog(self, friend: FriendInfo) -> None:
+        dlg = Adw.Dialog(title=f"Chat with {friend.username}", content_width=460, content_height=500)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        msgs_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            margin_top=12,
+            margin_bottom=12,
+            margin_start=14,
+            margin_end=14,
+        )
+        msgs_box.append(Gtk.Label(label="Loading messages…", css_classes=["dim-label"]))
+        scroll.set_child(msgs_box)
+        outer.append(scroll)
+
+        compose = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=8,
+            margin_start=12,
+            margin_end=12,
+            margin_bottom=12,
+        )
+        entry = Gtk.Entry(placeholder_text=f"Message {friend.username}…", hexpand=True)
+
+        def load_history() -> None:
+            def worker() -> None:
+                msgs = fetch_chat_messages(friend.user_id, friend_name=friend.username)
+                GLib.idle_add(render_messages, msgs)
+            threading.Thread(target=worker, daemon=True).start()
+
+        def render_messages(msgs: list[ChatMessage]) -> bool:
+            self._clear_container(msgs_box)
+            if not msgs:
+                msgs_box.append(Gtk.Label(label="No messages yet. Say hello!", css_classes=["dim-label"]))
+                return False
+            for m in msgs:
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                hdr = Gtk.Label(
+                    label=f"{m.sender_name}",
+                    xalign=1.0 if m.is_mine else 0.0,
+                    css_classes=["caption", "dim-label"],
+                )
+                txt = Gtk.Label(
+                    label=m.body,
+                    xalign=1.0 if m.is_mine else 0.0,
+                    wrap=True,
+                    selectable=True,
+                )
+                box.append(hdr)
+                box.append(txt)
+                msgs_box.append(box)
+            return False
+
+        def on_send(*_a) -> None:
+            text = entry.get_text().strip()
+            if not text:
+                return
+            entry.set_text("")
+
+            def sw() -> None:
+                ok, msg = send_chat_message(friend.user_id, text)
+                if not ok:
+                    GLib.idle_add(self.show_toast, msg)
+                else:
+                    load_history()
+
+            threading.Thread(target=sw, daemon=True).start()
+
+        entry.connect("activate", on_send)
+        send_btn = button("Send", on_send, styles=("suggested-action",))
+        compose.append(entry)
+        compose.append(send_btn)
+        outer.append(compose)
+
+        toolbar.set_content(outer)
+        dlg.set_child(toolbar)
+        dlg.present(self)
+        load_history()
 
     def open_preferences(self) -> None:
         dlg = PreferencesDialog(

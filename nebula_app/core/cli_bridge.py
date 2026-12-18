@@ -15,20 +15,38 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .achievements import fetch_game_achievements
+from .achievements import (
+    compare_game_achievements_with_friend,
+    fetch_game_achievements,
+)
 from .backup import default_backup_filename, export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
 from .comet import comet_status, download_comet, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
+from .dlc_manager import (
+    fetch_game_dlcs_and_languages,
+    record_dlc_installed,
+    set_game_language,
+)
 from .galaxy_builds import GalaxyBuild, check_build_update, fetch_game_builds, get_pinned_build, set_pinned_build
+from .galaxy_depot import apply_galaxy_build
 from .galaxy_social import (
+    fetch_chat_messages,
     fetch_cloud_playtime,
+    fetch_friend_invitations,
     fetch_friends_with_presence,
     fetch_game_reviews,
     fetch_game_stats_and_leaderboards,
     fetch_user_profile,
+    remove_friend,
+    respond_friend_invitation,
+    search_gog_users,
+    send_chat_message,
+    send_friend_invitation,
+    set_user_status,
 )
+from .notifications import send_desktop_notification
 from .gog_auth import (
     SUCCESS_PREFIX,
     build_login_url,
@@ -233,7 +251,98 @@ def _cmd_profile(_args: argparse.Namespace) -> Any:
 
 
 def _cmd_friends(_args: argparse.Namespace) -> Any:
-    return {"friends": [asdict(f) for f in fetch_friends_with_presence()]}
+    cfg = load_config()
+    return {
+        "friends": [asdict(f) for f in fetch_friends_with_presence()],
+        "user_status": cfg.get("user_status", "online"),
+    }
+
+
+def _cmd_friend_invitations(_args: argparse.Namespace) -> Any:
+    return {"invitations": [asdict(i) for i in fetch_friend_invitations()]}
+
+
+def _cmd_friend_search(args: argparse.Namespace) -> Any:
+    return {"users": [asdict(u) for u in search_gog_users(args.query)]}
+
+
+def _cmd_friend_action(args: argparse.Namespace) -> Any:
+    act = args.action
+    uid = args.user_id
+    if act == "send":
+        ok, msg = send_friend_invitation(uid)
+    elif act == "accept":
+        ok, msg = respond_friend_invitation(uid, accept=True)
+    elif act == "decline":
+        ok, msg = respond_friend_invitation(uid, accept=False)
+    elif act == "remove":
+        ok, msg = remove_friend(uid)
+    else:
+        raise ValueError(f"Unknown friend action: {act}")
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_set_status(args: argparse.Namespace) -> Any:
+    ok = set_user_status(args.status, status_text=args.text or "")
+    cfg = load_config()
+    cfg["user_status"] = args.status
+    save_config(cfg)
+    return {"ok": ok, "status": args.status}
+
+
+def _cmd_chat_history(args: argparse.Namespace) -> Any:
+    msgs = fetch_chat_messages(args.friend_user_id, friend_name=args.friend_name or "Friend")
+    return {"messages": [asdict(m) for m in msgs]}
+
+
+def _cmd_chat_send(args: argparse.Namespace) -> Any:
+    ok, msg = send_chat_message(args.friend_user_id, args.message)
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_game_dlcs(args: argparse.Namespace) -> Any:
+    return fetch_game_dlcs_and_languages(int(args.product_id), install_dir=args.install_dir or "")
+
+
+def _cmd_set_game_language(args: argparse.Namespace) -> Any:
+    ok, msg = set_game_language(args.install_dir or "", int(args.product_id), args.language)
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_download_dlc(args: argparse.Namespace) -> Any:
+    tok = ensure_valid_tokens()
+    if not tok:
+        raise RuntimeError("Sign in to GOG first to download DLCs.")
+    cfg = load_config()
+    dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir()) / "DLC"
+    path = download_installer(tok, args.downlink, dest_dir)
+    if args.title:
+        record_dlc_installed(int(args.product_id), args.title, installed=True)
+    return {"path": str(path), "title": args.title}
+
+
+def _cmd_compare_achievements(args: argparse.Namespace) -> Any:
+    return compare_game_achievements_with_friend(int(args.product_id), args.friend_user_id)
+
+
+def _cmd_install_galaxy_build(args: argparse.Namespace) -> Any:
+    pid = int(args.product_id)
+    builds = fetch_game_builds(pid)
+    chosen = next((b for b in builds if b.build_id == args.build_id), None)
+    if not chosen:
+        raise RuntimeError(f"Galaxy build {args.build_id} not found for product {pid}.")
+    return apply_galaxy_build(
+        chosen,
+        args.install_dir,
+        game_key=args.game_key or "",
+        language=args.language or "English",
+        pin_after_install=bool(args.pin),
+    )
+
+
+def _cmd_notify(args: argparse.Namespace) -> Any:
+    sent = send_desktop_notification(args.title, args.body)
+    return {"sent": sent}
 
 
 def _cmd_playtime_sync(_args: argparse.Namespace) -> Any:
@@ -289,6 +398,8 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         else:
             stop_comet()
         return cfg
+    if getattr(args, "enable_notifications", None) is not None:
+        cfg["enable_notifications"] = args.enable_notifications.lower() in ("1", "true", "yes")
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
@@ -435,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg = sub.add_parser("config-set")
     p_cfg.add_argument("--auto-fetch-bonus-content", default=None)
     p_cfg.add_argument("--enable-comet", default=None)
+    p_cfg.add_argument("--enable-notifications", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
@@ -510,6 +622,68 @@ def main(argv: list[str] | None = None) -> int:
     p_bi = sub.add_parser("backup-import")
     p_bi.add_argument("src")
     p_bi.set_defaults(fn=_cmd_backup_import)
+
+    sub.add_parser("friend-invitations").set_defaults(fn=_cmd_friend_invitations)
+
+    p_fs = sub.add_parser("friend-search")
+    p_fs.add_argument("query")
+    p_fs.set_defaults(fn=_cmd_friend_search)
+
+    p_fa = sub.add_parser("friend-action")
+    p_fa.add_argument("action", choices=("send", "accept", "decline", "remove"))
+    p_fa.add_argument("user_id")
+    p_fa.set_defaults(fn=_cmd_friend_action)
+
+    p_st = sub.add_parser("set-status")
+    p_st.add_argument("status", choices=("online", "away", "offline", "invisible"))
+    p_st.add_argument("--text", default="")
+    p_st.set_defaults(fn=_cmd_set_status)
+
+    p_ch = sub.add_parser("chat-history")
+    p_ch.add_argument("friend_user_id")
+    p_ch.add_argument("--friend-name", default="Friend")
+    p_ch.set_defaults(fn=_cmd_chat_history)
+
+    p_cs = sub.add_parser("chat-send")
+    p_cs.add_argument("friend_user_id")
+    p_cs.add_argument("message")
+    p_cs.set_defaults(fn=_cmd_chat_send)
+
+    p_dlc = sub.add_parser("game-dlcs")
+    p_dlc.add_argument("product_id", type=int)
+    p_dlc.add_argument("--install-dir", default="")
+    p_dlc.set_defaults(fn=_cmd_game_dlcs)
+
+    p_lang = sub.add_parser("set-game-language")
+    p_lang.add_argument("product_id", type=int)
+    p_lang.add_argument("language")
+    p_lang.add_argument("--install-dir", default="")
+    p_lang.set_defaults(fn=_cmd_set_game_language)
+
+    p_ddlc = sub.add_parser("download-dlc")
+    p_ddlc.add_argument("product_id", type=int)
+    p_ddlc.add_argument("downlink")
+    p_ddlc.add_argument("--title", default="")
+    p_ddlc.set_defaults(fn=_cmd_download_dlc)
+
+    p_cmp = sub.add_parser("compare-achievements")
+    p_cmp.add_argument("product_id", type=int)
+    p_cmp.add_argument("friend_user_id")
+    p_cmp.set_defaults(fn=_cmd_compare_achievements)
+
+    p_igb = sub.add_parser("install-galaxy-build")
+    p_igb.add_argument("product_id", type=int)
+    p_igb.add_argument("build_id")
+    p_igb.add_argument("install_dir")
+    p_igb.add_argument("--game-key", default="")
+    p_igb.add_argument("--language", default="English")
+    p_igb.add_argument("--pin", action="store_true")
+    p_igb.set_defaults(fn=_cmd_install_galaxy_build)
+
+    p_ntf = sub.add_parser("notify")
+    p_ntf.add_argument("title")
+    p_ntf.add_argument("body")
+    p_ntf.set_defaults(fn=_cmd_notify)
 
     args = parser.parse_args(argv)
     try:
