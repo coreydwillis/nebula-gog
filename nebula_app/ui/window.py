@@ -516,6 +516,9 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.update_banner.connect("button-clicked", lambda *_: self._open_update_dialog())
         lib_toolbar.add_top_bar(self.update_banner)
 
+        self._sub_toolbar = self._build_sub_toolbar()
+        lib_toolbar.add_top_bar(self._sub_toolbar)
+
         self.lib_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
 
         # Empty library state (dynamically updated based on active filter & auth state)
@@ -691,23 +694,6 @@ class LauncherWindow(Adw.ApplicationWindow):
         sort_box.append(sort_dd)
         box.append(sort_box)
 
-        # Thumbnail Size slider (for Grid & Mosaic views)
-        self._opt_size_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        size_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        size_hdr.append(Gtk.Label(label="Thumbnail Size", xalign=0, hexpand=True, css_classes=["caption-heading", "dim-label"]))
-        cur_px = self._get_thumbnail_size()
-        size_val_lbl = Gtk.Label(label=f"{cur_px} px", xalign=1, css_classes=["numeric", "dim-label", "caption"])
-        size_hdr.append(size_val_lbl)
-        self._opt_size_box.append(size_hdr)
-
-        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 120, 360, 4)
-        size_scale.set_increments(4, 16)
-        size_scale.set_draw_value(False)
-        size_scale.set_value(cur_px)
-        size_scale.connect("value-changed", self._on_thumbnail_slider_changed, size_val_lbl)
-        self._opt_size_box.append(size_scale)
-        box.append(self._opt_size_box)
-
         self._opt_art_sep = Gtk.Separator()
         box.append(self._opt_art_sep)
 
@@ -772,14 +758,101 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._refresh_view_options_popover()
         return pop
 
+    def _build_sub_toolbar(self) -> Gtk.Widget:
+        bar = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            css_classes=["gog-sub-toolbar"],
+        )
+
+        # Left: quick tag filter pills (matching macOS & Windows)
+        self._sub_tag_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        tag_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            vscrollbar_policy=Gtk.PolicyType.NEVER,
+            hexpand=True,
+            child=self._sub_tag_box,
+        )
+        bar.append(tag_scroll)
+
+        # Right (Grid & Mosaic): visible Thumbnail Size slider
+        self._sub_size_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        self._sub_size_box.append(Gtk.Image.new_from_icon_name("image-x-generic-symbolic"))
+        cur_px = self._get_thumbnail_size()
+        self._sub_size_lbl = Gtk.Label(
+            label=f"{cur_px} px",
+            width_chars=6,
+            xalign=1,
+            css_classes=["numeric", "dim-label", "caption"],
+        )
+        self._sub_size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 120, 360, 4)
+        self._sub_size_scale.set_increments(4, 16)
+        self._sub_size_scale.set_draw_value(False)
+        self._sub_size_scale.set_size_request(130, -1)
+        self._sub_size_scale.set_value(cur_px)
+        self._sub_size_scale.connect("value-changed", self._on_thumbnail_slider_changed, self._sub_size_lbl)
+        self._sub_size_box.append(self._sub_size_scale)
+        self._sub_size_box.append(self._sub_size_lbl)
+        bar.append(self._sub_size_box)
+
+        # Right (Details): quick Columns popover button
+        cols_pop = Gtk.Popover()
+        cols_pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=10, margin_bottom=10, margin_start=12, margin_end=12)
+        cols_pop_box.append(Gtk.Label(label="Visible Columns", xalign=0, css_classes=["caption-heading", "dim-label"]))
+        enabled_cols = self._get_details_columns()
+        for col_key, col_label in ALL_DETAILS_COLUMNS:
+            chk = Gtk.CheckButton(label=col_label, active=(col_key in enabled_cols))
+            chk.connect("toggled", lambda btn, k=col_key: self._toggle_details_column(k, btn.get_active()))
+            cols_pop_box.append(chk)
+        cols_pop.set_child(cols_pop_box)
+
+        self._sub_cols_btn = Gtk.MenuButton(
+            label="Columns",
+            popover=cols_pop,
+            css_classes=["flat"],
+            valign=Gtk.Align.CENTER,
+        )
+        bar.append(self._sub_cols_btn)
+
+        self._refresh_sub_toolbar()
+        return bar
+
+    def _refresh_sub_toolbar(self) -> None:
+        if not hasattr(self, "_sub_size_box"):
+            return
+        mode = self.cfg.get("view_mode", "grid")
+        self._sub_size_box.set_visible(mode in ("grid", "mosaic"))
+        self._sub_cols_btn.set_visible(mode == "details")
+        self._rebuild_sub_toolbar_tags()
+
+    def _rebuild_sub_toolbar_tags(self) -> None:
+        if not hasattr(self, "_sub_tag_box"):
+            return
+        self._clear_container(self._sub_tag_box)
+        tags = all_known_tags()
+        if not tags:
+            return
+        all_btn = Gtk.Button(
+            label="All",
+            css_classes=["pill", "suggested-action"] if not self.selected_tags else ["pill"],
+        )
+        all_btn.connect("clicked", lambda *_: self._clear_tag_filters())
+        self._sub_tag_box.append(all_btn)
+        for t in tags[:14]:
+            active = t in self.selected_tags
+            btn = Gtk.Button(
+                label=t,
+                css_classes=["pill", "suggested-action"] if active else ["pill"],
+            )
+            btn.connect("clicked", lambda *_, tag=t, is_on=active: self._toggle_tag_filter(tag, not is_on))
+            self._sub_tag_box.append(btn)
+
     def _refresh_view_options_popover(self) -> None:
         mode = self.cfg.get("view_mode", "grid")
-        show_size = mode in ("grid", "mosaic")
         show_art = mode in ("grid", "list")
         show_badges = mode in ("grid", "mosaic")
         show_cols = mode == "details"
 
-        self._opt_size_box.set_visible(show_size)
         self._opt_art_row.set_visible(show_art)
         self._opt_badge_row.set_visible(show_badges)
         self._opt_art_sep.set_visible(show_art or show_badges)
@@ -813,6 +886,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.selected_tags.discard(tag)
         self.active_saved_view_name = ""
         self._update_content_title()
+        self._refresh_sub_toolbar()
         self._render_library()
 
     def _clear_tag_filters(self) -> None:
@@ -820,6 +894,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.active_saved_view_name = ""
         self._refresh_tag_filter_box()
         self._update_content_title()
+        self._refresh_sub_toolbar()
         self._render_library()
 
     def _prompt_save_view(self) -> None:
@@ -899,6 +974,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.nav_view.pop_to_page(self.library_nav_page)
         self.split_view.set_show_content(True)
         self._update_content_title()
+        self._refresh_sub_toolbar()
         self._render_library()
 
     def _delete_saved_view(self, view_id: str, view_name: str) -> None:
@@ -926,6 +1002,9 @@ class LauncherWindow(Adw.ApplicationWindow):
             return
         self.cfg[key] = value
         save_config(self.cfg)
+        if key == "view_mode":
+            self._refresh_sub_toolbar()
+            self._refresh_view_options_popover()
         self._render_library()
 
     def _on_view_mode_toggled(self, btn: Gtk.ToggleButton, mode: str) -> None:
@@ -966,6 +1045,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             remote_games=self.remote_games,
         )
         self._render_library()
+        self._refresh_sub_toolbar()
         if load_tokens() is not None:
             self._refresh_sidebar_friends()
         elif hasattr(self, "friends_sidebar_box"):

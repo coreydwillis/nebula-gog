@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.8" date="2026-12-18">
+      <description>
+        <p>Brings the visible Thumbnail Size slider, quick tag filter pills, and Details Columns selector directly onto a clean library sub-toolbar on Linux to match macOS and Windows.</p>
+      </description>
+    </release>
     <release version="0.4.7" date="2026-12-18">
       <description>
         <p>Clicking any left-sidebar library section (including the currently selected one, such as All Games) or Saved View now reliably exits an open game detail page back to the library on Linux and macOS.</p>

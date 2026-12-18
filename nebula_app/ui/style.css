@@ -165,3 +165,8 @@
   border-top: 1px solid alpha(currentColor, 0.10);
   padding: 6px 10px 4px 10px;
 }
+
+.gog-sub-toolbar {
+  border-bottom: 1px solid alpha(currentColor, 0.10);
+  padding: 5px 14px;
+}
