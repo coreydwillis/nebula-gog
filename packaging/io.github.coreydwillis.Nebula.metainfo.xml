@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.15" date="2026-12-18">
+      <description>
+        <p>Detects installed macOS native .app bundles in /Applications, ~/Applications, and ~/Games so installed macOS games show the Play button, supports direct .app bundle launching, and auto-refreshes the library when returning from a macOS .pkg/.dmg installer.</p>
+      </description>
+    </release>
     <release version="0.4.14" date="2026-12-18">
       <description>
         <p>Adds macOS Metal compatibility for running Windows games using open-source tools: Wine engine discovery and Kegworks Wine installer, DXVK (DirectX 8/9 to Vulkan/MoltenVK/Metal), DXMT (DirectX 10/11 to Metal), automatic prefix DLL injection, and a Metal Performance HUD toggle in macOS Preferences.</p>

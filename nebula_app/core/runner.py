@@ -401,13 +401,19 @@ def launch_installed_game(
 
     if platform.system() == "Darwin":
         # Native macOS .app bundle launch
-        apps = sorted(install_dir.glob("*.app"))
-        if apps:
+        app_bundle: Path | None = None
+        if install_dir.suffix.lower() == ".app" and install_dir.is_dir():
+            app_bundle = install_dir
+        else:
+            apps = sorted(install_dir.glob("*.app"))
+            if apps:
+                app_bundle = apps[0]
+        if app_bundle:
             env = dict(os.environ, **overrides)
-            cmd = ["open", "-a", str(apps[0])]
+            cmd = ["open", "-a", str(app_bundle)]
             if parsed_args:
                 cmd.extend(["--args", *parsed_args])
-            return subprocess.Popen(cmd, cwd=str(install_dir), env=env)
+            return subprocess.Popen(cmd, cwd=str(app_bundle.parent), env=env)
         # If no .app bundle and runner_kind is native, fall back to discovered macOS Wine + Metal Compat
         if (runner_kind == "native" or not runner_kind) and not (install_dir / "start.sh").is_file():
             wine_runner = pick_default_runner("")

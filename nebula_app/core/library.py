@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import re
 import shutil
 import urllib.request
@@ -160,6 +161,42 @@ def build_library(
                 entry.works_on_linux = True
             elif inst.suffix.lower() == ".exe":
                 entry.works_on_windows = True
+
+    # 4. macOS native .app bundles in /Applications, ~/Applications, and ~/Games
+    if platform.system() == "Darwin":
+        app_dirs = [Path("/Applications"), Path.home() / "Applications", Path.home() / "Games"]
+        discovered_apps: list[Path] = []
+        for root in app_dirs:
+            if not root.is_dir():
+                continue
+            try:
+                for child in root.iterdir():
+                    if child.suffix.lower() == ".app" and child.is_dir():
+                        discovered_apps.append(child)
+                    elif child.is_dir() and root.name == "Games" and not child.name.startswith("."):
+                        for sub in child.iterdir():
+                            if sub.suffix.lower() == ".app" and sub.is_dir():
+                                discovered_apps.append(sub)
+            except OSError:
+                continue
+        for app in discovered_apps:
+            app_norm = _norm(app.stem)
+            if not app_norm:
+                continue
+            target_key = by_title.get(app_norm)
+            if not target_key and len(app_norm) >= 4:
+                for k_norm, k_key in by_title.items():
+                    cand_entry = by_key.get(k_key)
+                    if cand_entry and cand_entry.works_on_mac and (k_norm.startswith(app_norm) or app_norm.startswith(k_norm)):
+                        target_key = k_key
+                        break
+            if target_key:
+                entry = by_key[target_key]
+                if not entry.installed:
+                    entry.installed = True
+                    entry.install_dir = str(app)
+                    entry.runner_kind = "native"
+                    entry.works_on_mac = True
 
     tags_map = load_all_tags()
     meta_map = load_all_user_meta()

@@ -98,6 +98,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var cometStatus: CometStatusPayload? = nil
     @Published var metalCompat: MetalCompatStatusPayload? = nil
     @Published var isInstallingMetalCompat = false
+    @Published var pendingInstallerRefresh = false
 
     var preferredColorScheme: ColorScheme? {
         switch theme {
@@ -818,7 +819,10 @@ final class NebulaViewModel: ObservableObject {
                 entry.status = "Completed (\(fname))"
                 entry.isDone = true
                 self.detailStatus = "Downloaded \(fname)"
-                if openWhenDone { NSWorkspace.shared.open(dest) }
+                if openWhenDone {
+                    self.pendingInstallerRefresh = true
+                    NSWorkspace.shared.open(dest)
+                }
             } catch {
                 entry.status = "Save failed: \(error.localizedDescription)"
                 entry.isDone = true
@@ -1140,7 +1144,12 @@ struct GameDetailPane: View {
                                     .buttonStyle(.borderedProminent)
                                 if !game.install_dir.isEmpty {
                                     Button("Open Folder") {
-                                        NSWorkspace.shared.open(URL(fileURLWithPath: game.install_dir))
+                                        let u = URL(fileURLWithPath: game.install_dir)
+                                        if game.install_dir.lowercased().hasSuffix(".app") {
+                                            NSWorkspace.shared.activateFileViewerSelecting([u])
+                                        } else {
+                                            NSWorkspace.shared.open(u)
+                                        }
                                     }
                                 }
                             } else if game.product_id > 0 {
@@ -1970,6 +1979,12 @@ struct ContentView: View {
             .frame(width: 340)
         }
         .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadMetalCompatStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if vm.pendingInstallerRefresh {
+                vm.pendingInstallerRefresh = false
+                vm.load(sync: false)
+            }
+        }
         .preferredColorScheme(vm.preferredColorScheme)
     }
 
