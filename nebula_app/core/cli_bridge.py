@@ -78,6 +78,7 @@ from .gog_auth import (
     extract_auth_code,
     fetch_game_account_details,
     fetch_owned_games,
+    find_installer_parts,
     list_accounts,
     load_tokens,
     pick_preferred_installer,
@@ -527,18 +528,13 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
         url = args.downlink
         title = args.title or f"GOG Download {args.product_id}"
         # If this is Part 1 of a multi-part Windows installer, also return its sibling .bin parts
-        if int(args.product_id) > 0 and ("part 1 of" in title.lower() or "(1/" in title.lower()):
+        if int(args.product_id) > 0:
             try:
                 details = fetch_game_account_details(tok, int(args.product_id))
                 matched = next((i for i in details.installers if i.downlink == url), None)
                 if matched:
-                    for sib in details.installers:
-                        if (
-                            sib.downlink != url
-                            and sib.os_name == matched.os_name
-                            and sib.language == matched.language
-                            and sib.version == matched.version
-                        ):
+                    for sib in find_installer_parts(details.installers, matched):
+                        if sib.downlink != url:
                             companion_parts.append({"title": sib.name, "url": sib.downlink})
             except Exception:
                 pass
@@ -549,13 +545,8 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
             raise RuntimeError("No downloadable installer found for this game.")
         url = chosen.downlink
         title = chosen.name or f"GOG Installer {args.product_id}"
-        for sib in details.installers:
-            if (
-                sib.downlink != url
-                and sib.os_name == chosen.os_name
-                and sib.language == chosen.language
-                and sib.version == chosen.version
-            ):
+        for sib in find_installer_parts(details.installers, chosen):
+            if sib.downlink != url:
                 companion_parts.append({"title": sib.name, "url": sib.downlink})
     return {
         "title": title,

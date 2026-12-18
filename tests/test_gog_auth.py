@@ -87,6 +87,15 @@ class TestGogAuth(unittest.TestCase):
                 else:
                     os.environ["XDG_CONFIG_HOME"] = old_cfg
 
+    def test_find_installer_parts_matches_bin_parts_with_empty_version(self) -> None:
+        from nebula_app.core.gog_auth import RemoteInstaller, find_installer_parts
+
+        p1 = RemoteInstaller("windows", "Arx Fatalis (Part 1 of 2)", "1.22", "English", "1 MB", "https://gog.com/p1")
+        p2 = RemoteInstaller("windows", "Arx Fatalis (Part 2 of 2)", "", "English", "520 MB", "https://gog.com/p2")
+        fr = RemoteInstaller("windows", "Arx Fatalis (Part 1 of 2)", "1.22", "French", "1 MB", "https://gog.com/fr")
+        parts = find_installer_parts([p1, p2, fr], p1)
+        self.assertEqual([p.downlink for p in parts], ["https://gog.com/p1", "https://gog.com/p2"])
+
 
 if __name__ == "__main__":
     unittest.main()

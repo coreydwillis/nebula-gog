@@ -72,6 +72,7 @@ from ..core.gog_auth import (  # noqa: E402
     download_installer,
     ensure_valid_tokens,
     fetch_game_account_details,
+    find_installer_parts,
     pick_preferred_installer,
 )
 from ..core.gog_metadata import (  # noqa: E402
@@ -1991,11 +1992,12 @@ class GameDetailView(Gtk.ScrolledWindow):
         btn = getattr(self, "_quick_install_btn", None)
         if btn is not None:
             btn.set_sensitive(True)
+        self._remote_installers = list(details.installers or [])
         chosen = pick_preferred_installer(details.installers)
         if not chosen:
             self.on_toast("No downloadable installer found for this game.")
             return False
-        self._download_and_install(chosen)
+        self._download_and_install(chosen, all_installers=details.installers)
         if load_config().get("auto_fetch_bonus_content", False) and details.extras:
             for ex in details.extras:
                 self._download_extra(ex)
@@ -2063,12 +2065,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             installed_ver = self.entry.version if (self.entry and self.entry.installed) else ""
             rows = []
             for inst in ordered:
-                siblings = [
-                    s for s in ordered
-                    if s.os_name == inst.os_name
-                    and s.language == inst.language
-                    and s.version == inst.version
-                ]
+                siblings = find_installer_parts(ordered, inst)
                 subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
                 if inst.version:
                     subtitle = f"v{inst.version} • {subtitle}"
@@ -2214,7 +2211,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.hero_dl_box.set_visible(True)
         return False
 
-    def _download_and_install(self, inst: RemoteInstaller) -> None:
+    def _download_and_install(
+        self,
+        inst: RemoteInstaller,
+        all_installers: list[RemoteInstaller] | None = None,
+    ) -> None:
         if not self.entry:
             return
         pid = self.entry.product_id
@@ -2222,14 +2223,8 @@ class GameDetailView(Gtk.ScrolledWindow):
         cfg = load_config()
         dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
 
-        all_insts = getattr(self, "_remote_installers", None) or [inst]
-        siblings = [
-            s for s in all_insts
-            if s.os_name == inst.os_name
-            and s.language == inst.language
-            and s.version == inst.version
-        ]
-        parts_to_fetch = siblings if (inst.os_name == "windows" and len(siblings) > 1) else [inst]
+        all_insts = all_installers if all_installers is not None else (getattr(self, "_remote_installers", None) or [inst])
+        parts_to_fetch = find_installer_parts(all_insts, inst)
 
         dm = get_download_manager()
         if len(parts_to_fetch) == 1:

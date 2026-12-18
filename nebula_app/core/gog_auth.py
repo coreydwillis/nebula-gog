@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -532,6 +533,39 @@ class GameAccountDetails:
     dlcs: list[RemoteDlc]
     changelog: str = ""
     cd_key: str = ""
+
+
+def _installer_base_name(name: str) -> str:
+    """Normalizes a GOG installer title by stripping '(Part 1 of 2)' / '(1/2)' suffixes."""
+    cleaned = re.sub(r"\s*\((?:part\s+\d+\s+of\s+\d+|\d+\s*/\s*\d+)\)\s*$", "", name or "", flags=re.I)
+    return cleaned.strip().lower()
+
+
+def find_installer_parts(
+    installers: list[RemoteInstaller],
+    chosen: RemoteInstaller,
+) -> list[RemoteInstaller]:
+    """Returns all parts belonging to the same GOG offline installer (e.g. .exe + .bin parts).
+
+    GOG's gameDetails API frequently leaves `version` blank on Part 2+ (.bin) entries,
+    so we match by (os_name, language) and either matching/empty version or matching base name.
+    """
+    if chosen.os_name != "windows":
+        return [chosen]
+    base = _installer_base_name(chosen.name)
+    parts: list[RemoteInstaller] = []
+    for item in installers:
+        if item.os_name != chosen.os_name or item.language != chosen.language:
+            continue
+        same_ver = (
+            not item.version
+            or not chosen.version
+            or item.version == chosen.version
+        )
+        same_base = (not base) or (_installer_base_name(item.name) == base)
+        if same_ver and same_base:
+            parts.append(item)
+    return parts if parts else [chosen]
 
 
 def _parse_installers_block(downloads_raw: Any) -> list[RemoteInstaller]:
