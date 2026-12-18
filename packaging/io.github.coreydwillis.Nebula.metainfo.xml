@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.3" date="2026-12-17">
+      <description>
+        <p>Switches to clean numeric version tags for reliable self-updates, enables automatic GOG Cloud Save sync by default on install, launch, and exit, and auto-enables and downloads the Comet Galaxy SDK daemon.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-17">
       <description>
         <p>Adds full GOG Galaxy SDK social and content features across Linux, macOS, and Windows: Friend Requests and User Search, Direct Friend Chat, Online/Away/Invisible status and Rich Presence, DLC and Game Language management, Achievement Rarity and Friend Comparison, Galaxy v2 Depot delta updates and one-click version rollback, and Desktop Notifications.</p>

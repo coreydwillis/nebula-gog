@@ -45,8 +45,15 @@ class TestSelfUpdate(unittest.TestCase):
             old_data = os.environ.get("XDG_DATA_HOME")
             os.environ["XDG_DATA_HOME"] = tmp
             try:
-                record_installed_tag("v0.1.0-alpha.2")
-                self.assertEqual(get_installed_tag(), "v0.1.0-alpha.2")
+                from nebula_app import VERSION
+
+                # Stale older recorded tag should not override newer installed VERSION
+                record_installed_tag("v0.1.0")
+                self.assertEqual(get_installed_tag(), f"v{VERSION}")
+
+                # Newer self-updated tag persists
+                record_installed_tag("v9.9.9")
+                self.assertEqual(get_installed_tag(), "v9.9.9")
             finally:
                 if old_data is None:
                     os.environ.pop("XDG_DATA_HOME", None)

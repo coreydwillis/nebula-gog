@@ -37,15 +37,19 @@ def _update_state_path() -> Path:
 
 
 def get_installed_tag() -> str:
+    pkg_tag = f"v{VERSION}"
     p = _update_state_path()
     if p.is_file():
         try:
             raw = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(raw, dict) and raw.get("installed_tag"):
-                return str(raw["installed_tag"])
+                saved = str(raw["installed_tag"])
+                # Return whichever is newer so manual installs never look older than update_state.json
+                if is_version_outdated(pkg_tag, saved):
+                    return saved
         except (OSError, ValueError):
             pass
-    return f"v{VERSION}"
+    return pkg_tag
 
 
 def record_installed_tag(tag: str) -> None:
