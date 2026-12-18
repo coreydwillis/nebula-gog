@@ -1604,7 +1604,7 @@ public partial class MainWindow : Window
             catch { }
             _dismissedOnboarding = false;
             _selectedGame = null;
-            _activeChatFriend = null;
+            _dockedChatFriend = null;
             DockedChatPanel.Visibility = Visibility.Collapsed;
             DockedChatSplitter.Visibility = Visibility.Collapsed;
             ChatColumn.Width = new GridLength(0);
