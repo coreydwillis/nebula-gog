@@ -576,7 +576,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         # Detail page
         detail_toolbar = Adw.ToolbarView()
         self.detail_title = Adw.WindowTitle(title="Game")
-        detail_toolbar.add_top_bar(Adw.HeaderBar(title_widget=self.detail_title))
+        self._detail_header = Adw.HeaderBar(title_widget=self.detail_title)
+        detail_toolbar.add_top_bar(self._detail_header)
         self.detail_view = GameDetailView(
             window=self,
             on_install_file=self.open_install_wizard,
@@ -589,12 +590,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.nav_view.set_hexpand(True)
         self._active_chat_friend: FriendInfo | None = None
         self._chat_poll_id: int = 0
-        self._chat_revealer = self._build_docked_chat_panel()
+        self._content_header = content_header
+        self._chat_panel = self._build_docked_chat_panel()
 
-        content_hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        content_hbox.append(self.nav_view)
-        content_hbox.append(self._chat_revealer)
-        self.split_view.set_content(Adw.NavigationPage(child=content_hbox, title="Library"))
+        self._content_paned = Gtk.Paned(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            wide_handle=True,
+            start_child=self.nav_view,
+            end_child=self._chat_panel,
+            resize_start_child=True,
+            shrink_start_child=False,
+            resize_end_child=False,
+            shrink_end_child=False,
+        )
+        self.split_view.set_content(Adw.NavigationPage(child=self._content_paned, title="Library"))
         self.nav_list.select_row(self.nav_rows["all"])
         return self.split_view
 
@@ -1890,64 +1899,33 @@ class LauncherWindow(Adw.ApplicationWindow):
         body.append(group("Friends", f"{online_n} online • {len(friends)} total", *rows))
         return False
 
-    def _build_docked_chat_panel(self) -> Gtk.Revealer:
-        rev = Gtk.Revealer(
-            reveal_child=False,
-            transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT,
-        )
-        wrapper = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        wrapper.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+    def _build_docked_chat_panel(self) -> Gtk.Widget:
+        toolbar = Adw.ToolbarView(visible=False, width_request=260)
 
-        panel = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            spacing=0,
-            width_request=310,
+        self._chat_win_title = Adw.WindowTitle(title="Chat", subtitle="")
+        chat_header = Adw.HeaderBar(
+            title_widget=self._chat_win_title,
+            show_start_title_buttons=False,
+            show_end_title_buttons=True,
         )
-
-        # Docked chat header bar
-        hdr = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=6,
-            margin_top=10,
-            margin_bottom=10,
-            margin_start=12,
-            margin_end=8,
-        )
-        title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
-        self._chat_title_lbl = Gtk.Label(
-            label="Chat",
-            xalign=0,
-            ellipsize=Pango.EllipsizeMode.END,
-            css_classes=["heading"],
-        )
-        self._chat_sub_lbl = Gtk.Label(
-            label="",
-            xalign=0,
-            ellipsize=Pango.EllipsizeMode.END,
-            css_classes=["caption", "dim-label"],
-        )
-        title_col.append(self._chat_title_lbl)
-        title_col.append(self._chat_sub_lbl)
 
         refresh_btn = Gtk.Button(
             icon_name="view-refresh-symbolic",
             tooltip_text="Refresh Messages",
-            css_classes=["flat", "circular"],
+            css_classes=["flat"],
         )
         refresh_btn.connect("clicked", lambda *_: self._reload_docked_chat())
 
         close_btn = Gtk.Button(
-            icon_name="window-close-symbolic",
-            tooltip_text="Close Chat",
-            css_classes=["flat", "circular"],
+            icon_name="go-next-symbolic",
+            tooltip_text="Hide Chat Panel",
+            css_classes=["flat"],
         )
         close_btn.connect("clicked", lambda *_: self._close_docked_chat())
 
-        hdr.append(title_col)
-        hdr.append(refresh_btn)
-        hdr.append(close_btn)
-        panel.append(hdr)
-        panel.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        chat_header.pack_start(close_btn)
+        chat_header.pack_end(refresh_btn)
+        toolbar.add_top_bar(chat_header)
 
         # Scrollable messages area
         self._chat_scroll = Gtk.ScrolledWindow(
@@ -1963,10 +1941,9 @@ class LauncherWindow(Adw.ApplicationWindow):
             margin_end=12,
         )
         self._chat_scroll.set_child(self._chat_msgs_box)
-        panel.append(self._chat_scroll)
+        toolbar.set_content(self._chat_scroll)
 
         # Message composer pinned at bottom
-        panel.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         compose = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
             spacing=6,
@@ -1980,21 +1957,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         send_btn = button("Send", self._send_docked_chat, styles=("suggested-action",))
         compose.append(self._chat_entry)
         compose.append(send_btn)
-        panel.append(compose)
-
-        wrapper.append(panel)
-        rev.set_child(wrapper)
-        return rev
+        toolbar.add_bottom_bar(compose)
+        return toolbar
 
     def _close_docked_chat(self) -> None:
         self._active_chat_friend = None
         if self._chat_poll_id:
             GLib.source_remove(self._chat_poll_id)
             self._chat_poll_id = 0
-        self._chat_revealer.set_reveal_child(False)
+        self._chat_panel.set_visible(False)
+        self._content_header.set_show_end_title_buttons(True)
+        self._detail_header.set_show_end_title_buttons(True)
 
     def _poll_docked_chat(self) -> bool:
-        if not self._active_chat_friend or not self._chat_revealer.get_reveal_child():
+        if not self._active_chat_friend or not self._chat_panel.get_visible():
             self._chat_poll_id = 0
             return False
         self._reload_docked_chat(silent=True)
@@ -2065,13 +2041,19 @@ class LauncherWindow(Adw.ApplicationWindow):
         threading.Thread(target=sw, daemon=True).start()
 
     def _open_friend_chat_dialog(self, friend: FriendInfo) -> None:
-        """Opens the non-blocking docked Chat Panel so you can chat while browsing Nebula."""
+        """Opens the non-blocking resizable Chat Panel so you can chat while browsing Nebula."""
+        was_hidden = not self._chat_panel.get_visible()
         self._active_chat_friend = friend
-        self._chat_title_lbl.set_label(friend.username)
+        self._chat_win_title.set_title(friend.username)
         sub = f"Playing {friend.game_title}" if friend.game_title else (friend.presence_text or friend.status.title())
-        self._chat_sub_lbl.set_label(sub)
+        self._chat_win_title.set_subtitle(sub)
         self._chat_entry.set_placeholder_text(f"Message {friend.username}…")
-        self._chat_revealer.set_reveal_child(True)
+        self._chat_panel.set_visible(True)
+        self._content_header.set_show_end_title_buttons(False)
+        self._detail_header.set_show_end_title_buttons(False)
+        if was_hidden:
+            total_w = self._content_paned.get_width() or 900
+            self._content_paned.set_position(max(360, total_w - 320))
         self._reload_docked_chat()
         if not self._chat_poll_id:
             self._chat_poll_id = GLib.timeout_add_seconds(10, self._poll_docked_chat)

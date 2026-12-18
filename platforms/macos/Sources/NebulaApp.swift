@@ -45,6 +45,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var activeChatFriend: FriendItem? = nil
     @Published var chatMessages: [ChatMessageItem] = []
     @Published var chatDraft: String = ""
+    @Published var chatPanelWidth: CGFloat = 300
     @Published var dlcPayload: GameDlcsPayload? = nil
     @Published var compareAchievements: CompareAchievementsPayload? = nil
     @Published var enableNotifications: Bool = true
@@ -1582,7 +1583,16 @@ struct ContentView: View {
             }
         }
         if let chatFriend = vm.activeChatFriend {
-            Divider()
+            Rectangle()
+                .fill(Color.secondary.opacity(0.25))
+                .frame(width: 4)
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            let next = vm.chatPanelWidth - value.translation.width
+                            vm.chatPanelWidth = min(520, max(240, next))
+                        }
+                )
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
@@ -1627,7 +1637,7 @@ struct ContentView: View {
                 }
                 .padding(10)
             }
-            .frame(width: 300)
+            .frame(width: vm.chatPanelWidth)
         }
         }
     }

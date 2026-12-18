@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.7" date="2026-12-17">
+      <description>
+        <p>Fixes right-side empty spacing when the Chat Panel is closed and makes the docked Chat Panel smoothly resizable via a draggable splitter across Linux, macOS, and Windows.</p>
+      </description>
+    </release>
     <release version="0.2.6" date="2026-12-17">
       <description>
         <p>Adds automatic Comet GalaxyCommunication.exe dummy-service installation and Wine/Proton prefix registration so GOG Galaxy multiplayer, matchmaking, lobbies, and achievements work reliably for Windows games on Linux as well as native games, plus automatic Comet account-switch restarts.</p>

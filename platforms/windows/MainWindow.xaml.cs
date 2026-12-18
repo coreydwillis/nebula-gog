@@ -156,6 +156,8 @@ public partial class MainWindow : Window
         DockedChatTitle.Text = friend.Username;
         DockedChatSub.Text = string.IsNullOrEmpty(friend.GameTitle) ? friend.Status : $"Playing {friend.GameTitle}";
         DockedChatHistory.Text = "Loading messages…";
+        ChatColumn.Width = new GridLength(310);
+        DockedChatSplitter.Visibility = Visibility.Visible;
         DockedChatPanel.Visibility = Visibility.Visible;
         await ReloadDockedChatAsync();
     }
@@ -180,6 +182,8 @@ public partial class MainWindow : Window
     {
         _dockedChatFriend = null;
         DockedChatPanel.Visibility = Visibility.Collapsed;
+        DockedChatSplitter.Visibility = Visibility.Collapsed;
+        ChatColumn.Width = new GridLength(0);
     }
 
     private async void SendDockedChat_Click(object sender, RoutedEventArgs e)
