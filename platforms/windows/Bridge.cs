@@ -79,9 +79,11 @@ public sealed class LoginUrlResponse
 
 public sealed class StoreMetaRecord
 {
+    [JsonPropertyName("summary")] public string Summary { get; set; } = "";
     [JsonPropertyName("description")] public string Description { get; set; } = "";
     [JsonPropertyName("developer")] public string Developer { get; set; } = "";
     [JsonPropertyName("publisher")] public string Publisher { get; set; } = "";
+    [JsonPropertyName("screenshot_urls")] public List<string> ScreenshotUrls { get; set; } = new();
 }
 
 public sealed class AccountDetailsRecord

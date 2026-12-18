@@ -367,6 +367,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             rows.append(action_row("Store Page", "Open product page in your browser", store_btn))
 
         if meta.screenshot_urls:
+            shots = list(meta.screenshot_urls[:6])
             strip = Gtk.Box(
                 orientation=Gtk.Orientation.HORIZONTAL,
                 spacing=10,
@@ -375,18 +376,30 @@ class GameDetailView(Gtk.ScrolledWindow):
                 margin_start=12,
                 margin_end=12,
             )
-            for idx, shot_url in enumerate(meta.screenshot_urls[:5]):
+            for idx, shot_url in enumerate(shots):
                 pic = Gtk.Picture(
                     content_fit=Gtk.ContentFit.COVER,
                     can_shrink=True,
                     css_classes=["gog-cover"],
                 )
                 pic.set_size_request(220, 124)
-                strip.append(pic)
+                shot_btn = Gtk.Button(
+                    child=pic,
+                    css_classes=["flat"],
+                    tooltip_text="Click to view larger screenshot",
+                )
+                shot_btn.set_cursor_from_name("pointer")
+                shot_btn.connect(
+                    "clicked",
+                    lambda _b, pid=meta.product_id, all_urls=shots, i=idx: self._open_screenshot_lightbox(
+                        pid, all_urls, i
+                    ),
+                )
+                strip.append(shot_btn)
                 self._load_screenshot_async(meta.product_id, idx, shot_url, pic, gen)
             scroll = Gtk.ScrolledWindow(
                 vscrollbar_policy=Gtk.PolicyType.NEVER,
-                min_content_height=144,
+                min_content_height=152,
                 child=strip,
             )
             rows.append(Adw.PreferencesRow(activatable=False, child=scroll))
@@ -412,6 +425,66 @@ class GameDetailView(Gtk.ScrolledWindow):
         if tex:
             pic.set_paintable(tex)
         return False
+
+    def _open_screenshot_lightbox(
+        self, product_id: int, urls: list[str], start_idx: int
+    ) -> None:
+        if not urls:
+            return
+        state = {"idx": max(0, min(start_idx, len(urls) - 1))}
+        dlg = Adw.Dialog(
+            title=f"Screenshot {state['idx'] + 1} of {len(urls)}",
+            content_width=920,
+            content_height=600,
+        )
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+
+        prev_btn = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Previous screenshot")
+        next_btn = Gtk.Button(icon_name="go-next-symbolic", tooltip_text="Next screenshot")
+        if len(urls) > 1:
+            header.pack_start(prev_btn)
+            header.pack_start(next_btn)
+        toolbar.add_top_bar(header)
+
+        pic = Gtk.Picture(
+            content_fit=Gtk.ContentFit.CONTAIN,
+            can_shrink=True,
+            hexpand=True,
+            vexpand=True,
+            margin_top=12,
+            margin_bottom=12,
+            margin_start=12,
+            margin_end=12,
+        )
+        toolbar.set_content(pic)
+        dlg.set_child(toolbar)
+
+        def show_index(new_idx: int) -> None:
+            idx = new_idx % len(urls)
+            state["idx"] = idx
+            dlg.set_title(f"Screenshot {idx + 1} of {len(urls)}")
+            url = urls[idx]
+
+            def worker() -> None:
+                p = fetch_cached_screenshot(product_id, idx, url)
+                if p:
+                    GLib.idle_add(_apply_lightbox, idx, p)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _apply_lightbox(expected_idx: int, path: Path) -> bool:
+            if state["idx"] != expected_idx:
+                return False
+            tex = texture_from_path(path)
+            if tex:
+                pic.set_paintable(tex)
+            return False
+
+        prev_btn.connect("clicked", lambda *_: show_index(state["idx"] - 1))
+        next_btn.connect("clicked", lambda *_: show_index(state["idx"] + 1))
+        show_index(state["idx"])
+        dlg.present(self.window)
 
     # ---- GOG Achievements ----
 

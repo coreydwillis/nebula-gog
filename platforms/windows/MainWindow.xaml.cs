@@ -418,10 +418,30 @@ public partial class MainWindow : Window
                     : await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString());
                 if (_selectedGame?.Key != game.Key) return;
 
-                if (det.Store is not null && !string.IsNullOrEmpty(det.Store.Description))
+                if (det.Store is not null)
                 {
-                    extraHost.Children.Add(new TextBlock { Text = "About This Game", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
-                    extraHost.Children.Add(new TextBlock { Text = det.Store.Description.Length > 500 ? det.Store.Description[..500] + "…" : det.Store.Description, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 10) });
+                    var body = !string.IsNullOrEmpty(det.Store.Summary) ? det.Store.Summary : det.Store.Description;
+                    if (!string.IsNullOrEmpty(body) || det.Store.ScreenshotUrls.Count > 0)
+                    {
+                        extraHost.Children.Add(new TextBlock { Text = "About This Game", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
+                        if (!string.IsNullOrEmpty(body))
+                            extraHost.Children.Add(new TextBlock { Text = body.Length > 500 ? body[..500] + "…" : body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 8) });
+                        if (det.Store.ScreenshotUrls.Count > 0)
+                        {
+                            var shots = det.Store.ScreenshotUrls.Take(6).ToList();
+                            var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+                            for (int i = 0; i < shots.Count; i++)
+                            {
+                                int idx = i;
+                                if (!Uri.TryCreate(shots[i], UriKind.Absolute, out var suri)) continue;
+                                var thumb = new Image { Source = new BitmapImage(suri), Width = 148, Height = 84, Stretch = Stretch.UniformToFill };
+                                var sbtn = new Button { Content = thumb, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 6), BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Click to enlarge screenshot" };
+                                sbtn.Click += (_, _) => ShowScreenshotLightbox(shots, idx);
+                                strip.Children.Add(sbtn);
+                            }
+                            extraHost.Children.Add(strip);
+                        }
+                    }
                 }
                 if (det.Achievements.Count > 0)
                 {
@@ -764,6 +784,59 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(ex.Message, "Sign-In Failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void ShowScreenshotLightbox(List<string> urls, int startIdx)
+    {
+        if (urls.Count == 0) return;
+        int idx = Math.Clamp(startIdx, 0, urls.Count - 1);
+        var dlg = new Window
+        {
+            Title = $"Screenshot {idx + 1} of {urls.Count}",
+            Width = 900,
+            Height = 580,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = Brushes.Black,
+        };
+        var dock = new DockPanel();
+        var topBar = new DockPanel { Background = new SolidColorBrush(Color.FromRgb(30, 30, 30)), LastChildFill = false };
+        var titleLbl = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 8, 12, 8) };
+        DockPanel.SetDock(titleLbl, Dock.Left);
+        topBar.Children.Add(titleLbl);
+
+        var closeBtn = new Button { Content = "Close", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(6), IsCancel = true };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        topBar.Children.Add(closeBtn);
+
+        var img = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(12) };
+        void Show(int newIdx)
+        {
+            idx = (newIdx % urls.Count + urls.Count) % urls.Count;
+            dlg.Title = $"Screenshot {idx + 1} of {urls.Count}";
+            titleLbl.Text = dlg.Title;
+            if (Uri.TryCreate(urls[idx], UriKind.Absolute, out var u))
+                img.Source = new BitmapImage(u);
+        }
+
+        if (urls.Count > 1)
+        {
+            var nextBtn = new Button { Content = "Next ›", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(4, 6, 4, 6) };
+            var prevBtn = new Button { Content = "‹ Prev", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(4, 6, 4, 6) };
+            nextBtn.Click += (_, _) => Show(idx + 1);
+            prevBtn.Click += (_, _) => Show(idx - 1);
+            DockPanel.SetDock(nextBtn, Dock.Right);
+            DockPanel.SetDock(prevBtn, Dock.Right);
+            topBar.Children.Add(nextBtn);
+            topBar.Children.Add(prevBtn);
+        }
+
+        DockPanel.SetDock(topBar, Dock.Top);
+        dock.Children.Add(topBar);
+        dock.Children.Add(img);
+        dlg.Content = dock;
+        Show(idx);
+        dlg.ShowDialog();
     }
 
     private string? PromptInput(string title, string prompt)

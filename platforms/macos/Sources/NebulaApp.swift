@@ -504,6 +504,7 @@ struct GameDetailPane: View {
     @State private var notesDraft = ""
     @State private var launchArgsDraft = ""
     @State private var envVarsDraft = ""
+    @State private var lightboxIndex: Int? = nil
 
     var body: some View {
         ScrollView {
@@ -563,18 +564,43 @@ struct GameDetailPane: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
 
-                // Store metadata
-                if let store = vm.detailPayload?.store, !store.description.isEmpty {
-                    GroupBox("About This Game") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !store.developer.isEmpty || !store.publisher.isEmpty {
-                                Text("Developer: \(store.developer) • Publisher: \(store.publisher)")
-                                    .font(.caption).foregroundStyle(.secondary)
+                // Store metadata + clickable screenshots lightbox
+                if let store = vm.detailPayload?.store {
+                    let bodyText = (store.summary?.isEmpty == false ? store.summary : store.description) ?? ""
+                    let shots = store.screenshot_urls ?? []
+                    if !bodyText.isEmpty || !shots.isEmpty {
+                        GroupBox("About This Game") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                if let dev = store.developer, let pub = store.publisher, (!dev.isEmpty || !pub.isEmpty) {
+                                    Text("Developer: \(dev) • Publisher: \(pub)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                if !bodyText.isEmpty {
+                                    Text(bodyText).font(.body).lineLimit(8)
+                                }
+                                if !shots.isEmpty {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 10) {
+                                            ForEach(Array(shots.prefix(6).enumerated()), id: \.offset) { idx, shotURL in
+                                                Button { lightboxIndex = idx } label: {
+                                                    AsyncImage(url: URL(string: shotURL)) { img in
+                                                        img.resizable().scaledToFill()
+                                                    } placeholder: {
+                                                        RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                                    }
+                                                    .frame(width: 200, height: 112)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help("Click to view larger screenshot")
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            Text(store.description).font(.body).lineLimit(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(4)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
                     }
                 }
 
@@ -847,6 +873,36 @@ struct GameDetailPane: View {
         }
         .onAppear { syncDrafts(); vm.loadGameDetails(game) }
         .onChange(of: game.key) { _, _ in syncDrafts(); vm.loadGameDetails(game) }
+        .sheet(isPresented: Binding(
+            get: { lightboxIndex != nil },
+            set: { if !$0 { lightboxIndex = nil } }
+        )) {
+            let shots = vm.detailPayload?.store?.screenshot_urls ?? []
+            let idx = min(max(0, lightboxIndex ?? 0), max(0, shots.count - 1))
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Screenshot \(idx + 1) of \(shots.count)").font(.headline)
+                    Spacer()
+                    if shots.count > 1 {
+                        Button { lightboxIndex = (idx - 1 + shots.count) % shots.count } label: { Image(systemName: "chevron.left") }
+                        Button { lightboxIndex = (idx + 1) % shots.count } label: { Image(systemName: "chevron.right") }
+                    }
+                    Button("Close") { lightboxIndex = nil }.buttonStyle(.borderedProminent)
+                }
+                .padding(12)
+                Divider()
+                if idx < shots.count, let url = URL(string: shots[idx]) {
+                    AsyncImage(url: url) { img in
+                        img.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(12)
+                }
+            }
+            .frame(width: 860, height: 560)
+        }
     }
 
     private func syncDrafts() {

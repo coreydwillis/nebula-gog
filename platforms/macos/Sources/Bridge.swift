@@ -68,11 +68,12 @@ struct LoginUrlPayload: Decodable {
 }
 
 struct StoreMeta: Decodable {
-    let description: String
-    let developer: String
-    let publisher: String
-    let release_date: String
-    let genres: [String]
+    let summary: String?
+    let description: String?
+    let developer: String?
+    let publisher: String?
+    let release_date: String?
+    let screenshot_urls: [String]?
 }
 
 struct RemoteInstallerItem: Identifiable, Decodable {
