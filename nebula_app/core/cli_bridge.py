@@ -9,6 +9,7 @@ or {"ok": false, "error": "..."}.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sys
 from dataclasses import asdict
@@ -198,15 +199,25 @@ def _cmd_library(args: argparse.Namespace) -> Any:
 
 def _cmd_game_details(args: argparse.Namespace) -> Any:
     pid = int(args.product_id)
-    meta = fetch_store_metadata(pid)
     tok = ensure_valid_tokens()
     include_account = bool(args.include_account) or bool(load_config().get("auto_fetch_bonus_content", False))
-    account = fetch_game_account_details(tok, pid) if (tok and pid and include_account) else None
-    achs = fetch_game_achievements(pid, tok) if (tok and pid) else []
-    stats, leaderboards = fetch_game_stats_and_leaderboards(pid, tok) if (tok and pid) else ([], [])
-    reviews = fetch_game_reviews(pid) if pid else None
-    builds = fetch_game_builds(pid) if pid else []
     pinned = get_pinned_build(f"gog-{pid}") if pid else None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        f_meta = pool.submit(fetch_store_metadata, pid) if pid else None
+        f_acc = pool.submit(fetch_game_account_details, tok, pid) if (tok and pid and include_account) else None
+        f_achs = pool.submit(fetch_game_achievements, pid, tok) if (tok and pid) else None
+        f_stats = pool.submit(fetch_game_stats_and_leaderboards, pid, tok) if (tok and pid) else None
+        f_rev = pool.submit(fetch_game_reviews, pid) if pid else None
+        f_bld = pool.submit(fetch_game_builds, pid) if pid else None
+
+        meta = f_meta.result() if f_meta else None
+        account = f_acc.result() if f_acc else None
+        achs = f_achs.result() if f_achs else []
+        stats, leaderboards = f_stats.result() if f_stats else ([], [])
+        reviews = f_rev.result() if f_rev else None
+        builds = f_bld.result() if f_bld else []
+
     return {
         "store": asdict(meta) if meta else None,
         "account": asdict(account) if account else None,

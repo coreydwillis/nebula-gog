@@ -110,6 +110,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var detailLoading = false
     @Published var detailPayload: GameDetailsPayload? = nil
     @Published var detailStatus = ""
+    private var detailCache: [Int: GameDetailsPayload] = [:]
 
     var filteredGames: [GameItem] {
         games.filter { g in
@@ -474,13 +475,22 @@ final class NebulaViewModel: ObservableObject {
         }
         compareAchievements = nil
         loadDlcs(for: game)
+        let pid = game.product_id
+        if !includeAccount, let cached = detailCache[pid] {
+            detailPayload = cached
+            detailLoading = false
+            detailStatus = ""
+            return
+        }
         detailLoading = true
         detailStatus = ""
-        let pid = game.product_id
         let args = includeAccount ? ["game-details", "\(pid)", "--include-account"] : ["game-details", "\(pid)"]
         Task.detached {
             let res = try? NebulaBridge.shared.run(args, as: GameDetailsPayload.self)
             await MainActor.run {
+                if let res {
+                    self.detailCache[pid] = res
+                }
                 if self.selectedGame?.product_id == pid {
                     self.detailPayload = res
                     self.detailLoading = false
@@ -973,13 +983,10 @@ struct GameDetailPane: View {
             VStack(alignment: .leading, spacing: 18) {
                 // Hero header
                 HStack(alignment: .top, spacing: 16) {
-                    AsyncImage(url: URL(string: game.cover_url)) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
-                        RoundedRectangle(cornerRadius: 10).fill(.quaternary)
-                    }
-                    .frame(width: 170, height: 110)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
+                        .frame(width: 196, height: 110)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(game.title).font(.title.bold())
@@ -1045,13 +1052,10 @@ struct GameDetailPane: View {
                                         HStack(spacing: 10) {
                                             ForEach(Array(shots.prefix(6).enumerated()), id: \.offset) { idx, shotURL in
                                                 Button { lightboxIndex = idx } label: {
-                                                    AsyncImage(url: URL(string: shotURL)) { img in
-                                                        img.resizable().scaledToFill()
-                                                    } placeholder: {
-                                                        RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                                    }
-                                                    .frame(width: 200, height: 112)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                                    CachedCoverImage(urlString: shotURL, contentMode: .fill)
+                                                        .frame(width: 200, height: 112)
+                                                        .clipped()
+                                                        .clipShape(RoundedRectangle(cornerRadius: 8))
                                                 }
                                                 .buttonStyle(.plain)
                                                 .help("Click to view larger screenshot")
@@ -1970,11 +1974,7 @@ struct ContentView: View {
                                         Color.clear
                                             .aspectRatio(16.0 / 9.0, contentMode: .fit)
                                             .overlay(
-                                                AsyncImage(url: URL(string: game.cover_url)) { img in
-                                                    img.resizable().scaledToFill()
-                                                } placeholder: {
-                                                    Rectangle().fill(.quaternary)
-                                                }
+                                                CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
                                             )
                                             .overlay(alignment: .bottomLeading) {
                                                 LinearGradient(
@@ -2030,11 +2030,7 @@ struct ContentView: View {
                                             Color.clear
                                                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                                                 .overlay(
-                                                    AsyncImage(url: URL(string: game.cover_url)) { img in
-                                                        img.resizable().scaledToFill()
-                                                    } placeholder: {
-                                                        RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                                    }
+                                                    CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
                                                 )
                                                 .clipped()
                                                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -2103,11 +2099,7 @@ struct ContentView: View {
                                 Color.clear
                                     .frame(width: 64, height: 36)
                                     .overlay(
-                                        AsyncImage(url: URL(string: game.cover_url)) { img in
-                                            img.resizable().scaledToFill()
-                                        } placeholder: {
-                                            Color.secondary.opacity(0.15)
-                                        }
+                                        CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
                                     )
                                     .clipped()
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
