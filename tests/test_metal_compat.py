@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nebula_app.core import cloud_saves, dosbox, galaxy_social, library, metal_compat
+from nebula_app.core import achievements, cloud_saves, dosbox, galaxy_social, library, metal_compat
 
 
 class MetalCompatTests(unittest.TestCase):
@@ -139,6 +139,13 @@ class MetalCompatTests(unittest.TestCase):
             ok_inv, _ = galaxy_social.send_game_invitation("222", 1207658691, "lobby-42", tokens=tok)
             self.assertTrue(ok_inv)
             self.assertIn("lobby-42", m_chat.call_args[0][1])
+
+        with (
+            mock.patch.object(achievements, "mint_game_client_token", return_value=("cid", "gtok", "111")),
+            mock.patch.object(achievements, "_http_bytes", return_value=(204, {}, b"")),
+        ):
+            ok_clr, _ = achievements.clear_game_achievement(1207658691, "ach_first_step", tokens=tok)
+            self.assertTrue(ok_clr)
 
 
 if __name__ == "__main__":

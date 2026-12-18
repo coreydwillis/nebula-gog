@@ -117,6 +117,40 @@ def fetch_game_achievements(
     return parse_achievements(data)
 
 
+def clear_game_achievement(
+    product_id: int,
+    achievement_id: str,
+    tokens: GogTokens | None = None,
+) -> tuple[bool, str]:
+    """Clears a single unlocked GOG Galaxy achievement (IStats::ClearAchievement)."""
+    if not product_id or not (achievement_id or "").strip():
+        return False, "Missing product ID or achievement ID."
+    tok = tokens or ensure_valid_tokens()
+    if not tok:
+        return False, "Sign in to GOG first."
+    minted = mint_game_client_token(product_id, tok)
+    if not minted:
+        return False, "This game does not support GOG Galaxy achievements."
+    client_id, game_token, user_id = minted
+    ach_url = (
+        f"https://gameplay.gog.com/clients/{client_id}/users/{user_id}/achievements/"
+        f"{urllib.parse.quote(achievement_id.strip())}"
+    )
+    code, _, _ = _http_bytes(
+        ach_url,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {game_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        body=json.dumps({"date_unlocked": None}).encode("utf-8"),
+    )
+    if code in (200, 204):
+        return True, "Achievement cleared."
+    return False, f"GOG rejected ClearAchievement (HTTP {code})."
+
+
 def fetch_friend_achievements(
     product_id: int, friend_user_id: str, tokens: GogTokens | None = None
 ) -> list[Achievement]:

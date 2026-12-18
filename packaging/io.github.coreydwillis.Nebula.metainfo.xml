@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.25" date="2026-12-18">
+      <description>
+        <p>Wires GOG Galaxy API controls into the UI: Cloud Save storage quota &amp; interactive conflict resolution prompt, Leaderboard scope switcher (Global / Around Me / Friends), Friend Game Invite &amp; Block User actions in the Chat panel, and ClearAchievement API support.</p>
+      </description>
+    </release>
     <release version="0.4.24" date="2026-12-18">
       <description>
         <p>Completes GOG Galaxy API audit improvements: deduplicates galaxy_social.py, adds scoped Leaderboard Entries (global/around_user/friends), Cloud Save quota &amp; conflict detection, user blocking/unblocking, multiplayer game invitations, and apply-build CLI bridge support.</p>

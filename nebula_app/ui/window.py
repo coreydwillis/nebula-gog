@@ -2341,6 +2341,57 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         refresh_btn.connect("clicked", lambda *_: self._reload_docked_chat())
 
+        chat_more_pop = Gtk.Popover()
+        chat_more_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            margin_top=6,
+            margin_bottom=6,
+            margin_start=6,
+            margin_end=6,
+        )
+
+        def _on_invite_game() -> None:
+            chat_more_pop.popdown()
+            f = getattr(self, "_chat_friend", None)
+            entry = getattr(self.detail_page, "entry", None)
+            if not f:
+                return
+            if not entry or not entry.product_id:
+                self.show_toast("Open a GOG game page first to invite this friend to it.")
+                return
+            def _w() -> None:
+                from ..core.galaxy_social import send_game_invitation
+                ok, msg = send_game_invitation(f.user_id, entry.product_id)
+                GLib.idle_add(self.show_toast, f"Invited {f.username} to {entry.title}" if ok else msg)
+                if ok:
+                    GLib.idle_add(self._reload_docked_chat)
+            threading.Thread(target=_w, daemon=True).start()
+
+        def _on_block_friend() -> None:
+            chat_more_pop.popdown()
+            f = getattr(self, "_chat_friend", None)
+            if not f:
+                return
+            def _w() -> None:
+                from ..core.galaxy_social import block_user
+                ok, msg = block_user(f.user_id)
+                GLib.idle_add(self.show_toast, msg)
+                if ok:
+                    GLib.idle_add(self._close_docked_chat)
+                    GLib.idle_add(self._refresh_sidebar_friends)
+            threading.Thread(target=_w, daemon=True).start()
+
+        chat_more_box.append(button("Invite to Current Game", _on_invite_game, styles=("flat",)))
+        chat_more_box.append(button("Block User", _on_block_friend, styles=("flat", "destructive-action")))
+        chat_more_pop.set_child(chat_more_box)
+        chat_more_btn = Gtk.MenuButton(
+            icon_name="view-more-symbolic",
+            popover=chat_more_pop,
+            tooltip_text="Friend Actions",
+            css_classes=["flat", "circular"],
+        )
+
         close_btn = Gtk.Button(
             icon_name="window-close-symbolic",
             tooltip_text="Close Chat Panel",
@@ -2349,6 +2400,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         close_btn.connect("clicked", lambda *_: self._close_docked_chat())
 
         chat_header.pack_end(close_btn)
+        chat_header.pack_end(chat_more_btn)
         chat_header.pack_end(refresh_btn)
         toolbar.add_top_bar(chat_header)
 

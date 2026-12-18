@@ -22,6 +22,8 @@ from ..core.achievements import (  # noqa: E402
 from ..core.cloud_saves import (  # noqa: E402
     CloudNotSupportedError,
     auto_sync_cloud_saves,
+    detect_cloud_conflicts,
+    fetch_cloud_quota,
     get_cloud_folder,
     is_auto_cloud_sync_enabled,
     open_cloud_session,
@@ -818,8 +820,44 @@ class GameDetailView(Gtk.ScrolledWindow):
             rows.append(exp)
         for lb in leaderboards[:3]:
             exp = Adw.ExpanderRow(title=esc(lb.name), subtitle="GOG Galaxy Leaderboard")
-            for entry in lb.entries[:10]:
-                exp.add_row(action_row(f"#{entry.rank} {entry.username}", str(entry.score)))
+            entry_rows: list[Gtk.Widget] = []
+
+            def _set_lb_rows(items_list, target_exp=exp, tracked=entry_rows) -> bool:
+                for old_r in tracked:
+                    target_exp.remove(old_r)
+                tracked.clear()
+                if not items_list:
+                    r = action_row("No entries found", "Try another leaderboard scope.")
+                    target_exp.add_row(r)
+                    tracked.append(r)
+                else:
+                    for e in items_list[:10]:
+                        r = action_row(f"#{e.rank} {e.username}", str(e.score))
+                        target_exp.add_row(r)
+                        tracked.append(r)
+                return False
+
+            if lb.leaderboard_id and self.entry and self.entry.product_id:
+                scope_dd = Gtk.DropDown.new_from_strings(["Global", "Around Me", "Friends"])
+                scope_dd.set_valign(Gtk.Align.CENTER)
+                scope_keys = ["global", "around_user", "friends"]
+                pid_val = self.entry.product_id
+
+                def _on_scope_change(dd, _pspec, lid=lb.leaderboard_id, pid=pid_val, cb=_set_lb_rows) -> None:
+                    sc = scope_keys[dd.get_selected()]
+
+                    def _w() -> None:
+                        from ..core.galaxy_social import fetch_leaderboard_entries
+
+                        ents = fetch_leaderboard_entries(pid, lid, scope=sc, count=10)
+                        GLib.idle_add(cb, ents)
+
+                    _DETAIL_EXECUTOR.submit(_w)
+
+                scope_dd.connect("notify::selected", _on_scope_change)
+                exp.add_suffix(scope_dd)
+
+            _set_lb_rows(lb.entries)
             rows.append(exp)
         if rows:
             self.stats_box.append(group("Stats & Leaderboards", "", *rows))
@@ -1352,11 +1390,57 @@ class GameDetailView(Gtk.ScrolledWindow):
                         False,
                     )
                     return
+                if mode == "sync":
+                    conflicts = detect_cloud_conflicts(session)
+                    if conflicts:
+                        names = ", ".join(c["rel_path"] for c in conflicts[:4])
+                        if len(conflicts) > 4:
+                            names += f" (+{len(conflicts) - 4} more)"
+
+                        def _prompt_conflict() -> bool:
+                            prog_bar.set_visible(False)
+                            dlg = Adw.AlertDialog(
+                                heading="Cloud Save Conflict Detected",
+                                body=f"Local and GOG Cloud copies both changed recently for: {names}. Choose which version to keep.",
+                            )
+                            dlg.add_response("cancel", "Cancel")
+                            dlg.add_response("download", "Keep Cloud (Download)")
+                            dlg.add_response("upload", "Keep Local (Upload)")
+                            dlg.set_response_appearance("upload", Adw.ResponseAppearance.SUGGESTED)
+                            dlg.set_default_response("download")
+
+                            def _on_choice(_d, resp: str) -> None:
+                                if resp in ("upload", "download"):
+                                    self._run_cloud_sync(entry, resp, status_lbl, prog_bar)
+                                else:
+                                    status_lbl.set_label("Cloud sync cancelled.")
+
+                            dlg.connect("response", _on_choice)
+                            dlg.present(self.window)
+                            return False
+
+                        GLib.idle_add(_prompt_conflict)
+                        return
                 up, down = sync_cloud_saves(session, entry.key, mode=mode, on_progress=on_prog)
+                quota_suffix = ""
+                try:
+                    q = fetch_cloud_quota(session)
+                    used = q.get("used_bytes", 0)
+                    total_q = q.get("quota_bytes", 0)
+                    files_n = q.get("file_count", 0)
+                    if used > 0 or files_n > 0:
+                        used_mb = f"{used / (1024 * 1024):.2f} MB" if used >= 1024 * 1024 else f"{max(1, used // 1024)} KB"
+                        if total_q > 0:
+                            q_mb = f"{total_q / (1024 * 1024):.0f} MB"
+                            quota_suffix = f" ({used_mb} / {q_mb}, {files_n} files)"
+                        else:
+                            quota_suffix = f" ({used_mb} used, {files_n} files)"
+                except Exception:
+                    pass
                 if up == 0 and down == 0:
-                    msg = "Cloud saves are already up to date."
+                    msg = f"Cloud saves are already up to date.{quota_suffix}"
                 else:
-                    msg = f"Synced: {up} uploaded, {down} downloaded."
+                    msg = f"Synced: {up} uploaded, {down} downloaded.{quota_suffix}"
                 GLib.idle_add(self._on_cloud_done, prog_bar, status_lbl, msg, True)
             except CloudNotSupportedError as exc:
                 GLib.idle_add(self._on_cloud_done, prog_bar, status_lbl, str(exc), False)

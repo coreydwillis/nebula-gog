@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .achievements import (
+    clear_game_achievement,
     compare_game_achievements_with_friend,
     fetch_game_achievements,
 )
@@ -269,6 +270,11 @@ def _cmd_builds(args: argparse.Namespace) -> Any:
         "builds": [b.to_dict() for b in builds[:20]],
         "pinned_build": pinned,
     }
+
+
+def _cmd_clear_achievement(args: argparse.Namespace) -> Any:
+    ok, msg = clear_game_achievement(int(args.product_id), args.achievement_id)
+    return {"ok": ok, "message": msg}
 
 
 def _cmd_leaderboard_entries(args: argparse.Namespace) -> Any:
@@ -835,6 +841,11 @@ def main(argv: list[str] | None = None) -> int:
     p_bld.add_argument("product_id", type=int)
     p_bld.add_argument("--game-key", default="")
     p_bld.set_defaults(fn=_cmd_builds)
+
+    p_ca = sub.add_parser("clear-achievement")
+    p_ca.add_argument("product_id", type=int)
+    p_ca.add_argument("achievement_id")
+    p_ca.set_defaults(fn=_cmd_clear_achievement)
 
     p_le = sub.add_parser("leaderboard-entries")
     p_le.add_argument("product_id", type=int)

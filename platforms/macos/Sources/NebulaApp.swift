@@ -485,6 +485,37 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    func blockUser(_ friend: FriendItem) {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["block-user", friend.user_id], as: ActionResultPayload.self)
+            await MainActor.run {
+                self.statusMessage = res?.message ?? "User blocked."
+                if res?.ok == true {
+                    if self.activeChatFriend?.user_id == friend.user_id {
+                        self.activeChatFriend = nil
+                    }
+                    self.loadFriends()
+                }
+            }
+        }
+    }
+
+    func sendGameInvite(to friend: FriendItem, game: GameItem) {
+        guard game.product_id > 0 else { return }
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["send-game-invite", friend.user_id, "\(game.product_id)"],
+                as: ActionResultPayload.self
+            )
+            await MainActor.run {
+                self.statusMessage = res?.ok == true ? "Invited \(friend.username) to \(game.title)." : (res?.message ?? "Invite failed.")
+                if res?.ok == true {
+                    self.openChat(with: friend)
+                }
+            }
+        }
+    }
+
     func sendChat() {
         guard let friend = activeChatFriend else { return }
         let msg = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1060,8 +1091,22 @@ final class NebulaViewModel: ObservableObject {
                 var args = ["cloud-sync", "\(game.product_id)", game.key, "--mode", mode]
                 if !game.install_dir.isEmpty { args += ["--install-dir", game.install_dir] }
                 let res = try NebulaBridge.shared.run(args, as: CloudSyncResult.self)
+                var qSuffix = ""
+                var qArgs = ["cloud-quota", "\(game.product_id)", game.key]
+                if !game.install_dir.isEmpty { qArgs += ["--install-dir", game.install_dir] }
+                if let q = try? NebulaBridge.shared.run(qArgs, as: [String: Int].self) {
+                    let used = q["used_bytes"] ?? 0
+                    let files = q["file_count"] ?? 0
+                    if used > 0 || files > 0 {
+                        let usedStr = used >= 1024 * 1024
+                            ? String(format: "%.2f MB", Double(used) / 1048576.0)
+                            : "\(max(1, used / 1024)) KB"
+                        qSuffix = " • \(usedStr) used (\(files) files)"
+                    }
+                }
+                let finalSuffix = qSuffix
                 await MainActor.run {
-                    self.detailStatus = "Cloud sync complete: ↑\(res.uploaded) uploaded, ↓\(res.downloaded) downloaded."
+                    self.detailStatus = "Cloud sync complete: ↑\(res.uploaded) uploaded, ↓\(res.downloaded) downloaded\(finalSuffix)."
                 }
             } catch {
                 await MainActor.run { self.detailStatus = error.localizedDescription }
@@ -2783,6 +2828,16 @@ struct ContentView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .buttonStyle(.plain)
+                    Menu {
+                        if let g = vm.selectedGame, g.product_id > 0 {
+                            Button("Invite to \(g.title)") { vm.sendGameInvite(to: chatFriend, game: g) }
+                        }
+                        Button("Block User", role: .destructive) { vm.blockUser(chatFriend) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                     Button { vm.activeChatFriend = nil } label: {
                         Image(systemName: "xmark")
                     }
