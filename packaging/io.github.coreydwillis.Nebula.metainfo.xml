@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.32" date="2026-12-18">
+      <description>
+        <p>Security hardening release: added Zip Slip, Tar Slip, and symlink-escape guards to DOSBox Staging and macOS Metal/Wine extractors, enforced HTTPS on helper downloads, blocked remote path traversal in GOG Cloud Saves and local backups, scoped GOG Bearer auth headers strictly to GOG hosts in the Downloads Manager, and sanitized Steam shortcut LaunchOptions.</p>
+      </description>
+    </release>
     <release version="0.4.31" date="2026-12-18">
       <description>
         <p>Fixed headless --launch mode imports and post-game cloud-save wait for Steam shortcuts, preserved saved runner settings in cli_bridge launch, guarded empty install directories in steam_shortcuts, and added a permanent test verifying all relative and lazy core imports across the codebase.</p>

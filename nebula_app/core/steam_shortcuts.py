@@ -131,28 +131,36 @@ def discover_steam_userdata_configs() -> list[Path]:
     return configs
 
 
+def _sanitize_vdf_arg(value: str) -> str:
+    """Strips control chars and quotes so values interpolated into LaunchOptions cannot inject flags."""
+    cleaned = value.replace("\x00", "").replace("\r", " ").replace("\n", " ")
+    return cleaned.replace("\\", "\\\\").replace('"', "'")
+
+
 def _build_launch_spec(game_key: str, title: str, install_dir: Path, product_id: int = 0) -> tuple[str, str, str]:
     """Returns (Exe, StartDir, LaunchOptions) for Steam shortcuts.vdf."""
     os_name = current_os()
+    safe_key = _sanitize_vdf_arg(game_key)
+    safe_dir = _sanitize_vdf_arg(str(install_dir))
     if os_name == "linux":
         if Path("/.flatpak-info").is_file():
             exe = '"/usr/bin/flatpak"'
-            launch_opts = f'run {APP_ID} --launch "{game_key}"'
-            start_dir = f'"{install_dir}"'
+            launch_opts = f'run {APP_ID} --launch "{safe_key}"'
+            start_dir = f'"{safe_dir}"'
             return exe, start_dir, launch_opts
         nebula_bin = shutil.which("nebula")
         if nebula_bin:
-            return f'"{nebula_bin}"', f'"{install_dir}"', f'--launch "{game_key}"'
-        return f'"{sys.executable}"', f'"{install_dir}"', f'-m nebula_app --launch "{game_key}"'
+            return f'"{nebula_bin}"', f'"{safe_dir}"', f'--launch "{safe_key}"'
+        return f'"{sys.executable}"', f'"{safe_dir}"', f'-m nebula_app --launch "{safe_key}"'
 
     # macOS & Windows: launch via Nebula's shared cli_bridge with --wait so playtime & cloud sync run.
     py = sys.executable or ("python.exe" if os_name == "windows" else "python3")
-    safe_title = title.replace('"', "'")
+    safe_title = _sanitize_vdf_arg(title)
     launch_opts = (
-        f'-m nebula_app.core.cli_bridge launch "{game_key}" "{install_dir}" '
+        f'-m nebula_app.core.cli_bridge launch "{safe_key}" "{safe_dir}" '
         f'--product-id {int(product_id or 0)} --game-title "{safe_title}" --wait'
     )
-    return f'"{py}"', f'"{install_dir}"', launch_opts
+    return f'"{py}"', f'"{safe_dir}"', launch_opts
 
 
 def _find_cached_cover(game_key: str, product_id: int = 0, install_dir: Path | None = None) -> Path | None:

@@ -174,6 +174,8 @@ def _github_latest_asset(api_url: str, asset_matcher: Callable[[str], bool]) -> 
 
 
 def _download_file(url: str, dest: Path, on_progress: Callable[[float, str], None] | None = None, label: str = "") -> None:
+    if not str(url).lower().startswith("https://"):
+        raise RuntimeError(f"Refusing non-HTTPS download URL: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=60) as resp:
         total = int(resp.headers.get("Content-Length") or 0)
@@ -283,10 +285,12 @@ def install_macos_wine_engine(on_progress: Callable[[float, str], None] | None =
         raise RuntimeError("No compatible macOS Wine engine found in Kegworks-App/Engines.")
 
     chosen = candidates[0]
-    asset_name = str(chosen["name"])
+    asset_name = Path(str(chosen["name"])).name
     url = str(chosen["browser_download_url"])
-    engine_name = re.sub(r"\.tar\.(xz|gz)$", "", asset_name)
-    target_dir = macos_wine_dir() / engine_name
+    engine_name = re.sub(r"[^A-Za-z0-9._-]+", "_", re.sub(r"\.tar\.(xz|gz)$", "", asset_name)).strip("._") or "wine_engine"
+    target_dir = (macos_wine_dir() / engine_name).resolve()
+    if not target_dir.is_relative_to(macos_wine_dir().resolve()):
+        raise RuntimeError(f"Unsafe Wine engine target directory: {engine_name!r}")
 
     with tempfile.TemporaryDirectory(prefix="nebula-wine-") as tmp:
         arc = Path(tmp) / asset_name
@@ -297,7 +301,22 @@ def install_macos_wine_engine(on_progress: Callable[[float, str], None] | None =
             shutil.rmtree(target_dir, ignore_errors=True)
         target_dir.mkdir(parents=True, exist_ok=True)
         with tarfile.open(arc, "r:*") as tf:
-            tf.extractall(target_dir)
+            safe_members: list[tarfile.TarInfo] = []
+            for member in tf.getmembers():
+                if member.name.startswith("/") or ".." in Path(member.name).parts:
+                    raise RuntimeError(f"Blocked TAR path traversal: {member.name!r}")
+                m_target = (target_dir / member.name).resolve()
+                if not m_target.is_relative_to(target_dir):
+                    raise RuntimeError(f"Blocked TAR path escape: {member.name!r}")
+                if member.issym() or member.islnk():
+                    link_target = (m_target.parent / member.linkname).resolve()
+                    if not link_target.is_relative_to(target_dir):
+                        raise RuntimeError(f"Blocked TAR link escape: {member.name!r}")
+                safe_members.append(member)
+            try:
+                tf.extractall(path=target_dir, members=safe_members, filter="tar")
+            except TypeError:
+                tf.extractall(path=target_dir, members=safe_members)
         _strip_quarantine(target_dir)
 
     if on_progress:

@@ -253,7 +253,13 @@ class DownloadManager:
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         headers = {"User-Agent": USER_AGENT}
-        if task.use_gog_auth:
+        parsed_host = (urllib.parse.urlparse(task.url).hostname or "").lower()
+        is_gog_host = (
+            parsed_host == "gog.com"
+            or parsed_host.endswith(".gog.com")
+            or parsed_host.endswith(".gog-statics.com")
+        )
+        if task.use_gog_auth and is_gog_host:
             tok = ensure_valid_tokens()
             if tok:
                 if tok.is_expired:

@@ -62,6 +62,58 @@ class TestSecurity(unittest.TestCase):
         self.assertIn("O''Brien", script)
         self.assertIn("-LiteralPath", script)
 
+    def test_dosbox_extractors_block_zip_slip_and_tar_symlink_escape(self) -> None:
+        from nebula_app.core.dosbox import _safe_extract_tar as dosbox_tar
+        from nebula_app.core.dosbox import _safe_extract_zip as dosbox_zip
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            zpath = tmp_path / "dosbox_evil.zip"
+            with zipfile.ZipFile(zpath, "w") as zf:
+                zf.writestr("../escape.txt", "nope")
+            with zipfile.ZipFile(zpath, "r") as zf:
+                with self.assertRaises(RuntimeError):
+                    dosbox_zip(zf, tmp_path / "out")
+
+            tpath = tmp_path / "dosbox_sym.tar"
+            with tarfile.open(tpath, "w") as tf:
+                sym = tarfile.TarInfo("evil_link")
+                sym.type = tarfile.SYMTYPE
+                sym.linkname = "/etc/passwd"
+                tf.addfile(sym)
+            with tarfile.open(tpath, "r") as tf:
+                with self.assertRaises(RuntimeError):
+                    dosbox_tar(tf, tmp_path / "out")
+
+    def test_metal_compat_download_rejects_non_https(self) -> None:
+        from nebula_app.core.metal_compat import _download_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError):
+                _download_file("http://example.invalid/dxvk.tar.gz", Path(tmp) / "a.tar.gz")
+            with self.assertRaises(RuntimeError):
+                _download_file("file:///etc/passwd", Path(tmp) / "b")
+
+    def test_cloud_saves_safe_subpath_blocks_traversal(self) -> None:
+        from nebula_app.core.cloud_saves import _safe_subpath
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "saves"
+            root.mkdir()
+            self.assertIsNotNone(_safe_subpath(root, "slot1/save.dat"))
+            self.assertIsNone(_safe_subpath(root, "../../.bashrc"))
+            self.assertIsNone(_safe_subpath(root, "/etc/passwd"))
+            self.assertIsNone(_safe_subpath(root, "a\\..\\b"))
+            self.assertIsNone(_safe_subpath(root, "save\x00.dat"))
+
+    def test_steam_shortcut_vdf_arg_sanitization(self) -> None:
+        from nebula_app.core.steam_shortcuts import _sanitize_vdf_arg
+
+        cleaned = _sanitize_vdf_arg('Game "Name"\n--evil\x00')
+        self.assertNotIn('"', cleaned)
+        self.assertNotIn("\n", cleaned)
+        self.assertNotIn("\x00", cleaned)
+
 
 if __name__ == "__main__":
     unittest.main()

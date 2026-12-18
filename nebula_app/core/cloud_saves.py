@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 import urllib.error
@@ -300,6 +301,19 @@ def _file_md5(path: Path) -> str:
     return h.hexdigest()
 
 
+def _safe_subpath(root: Path, rel: str) -> Path | None:
+    """Resolves rel inside root, returning None if it escapes root (path traversal)."""
+    if not rel or "\x00" in rel or rel.startswith("/") or "\\" in rel:
+        return None
+    if ".." in Path(rel).parts:
+        return None
+    root_res = root.resolve()
+    target = (root_res / rel).resolve()
+    if not target.is_relative_to(root_res):
+        return None
+    return target
+
+
 def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
     """Compares local save files against GOG Cloud Storage."""
     url = f"https://cloudstorage.gog.com/v1/{session.user_id}/{session.client_id}"
@@ -329,7 +343,12 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
         if loc_name not in loc_map or not rel or rel.endswith("/"):
             continue
         loc = loc_map[loc_name]
-        local_p = (loc.local_dir / rel) if loc.local_dir else None
+        if loc.local_dir:
+            local_p = _safe_subpath(loc.local_dir, rel)
+            if local_p is None:
+                continue
+        else:
+            local_p = None
         by_key[(loc_name, rel)] = CloudFileStatus(
             location=loc_name,
             rel_path=rel,
@@ -380,8 +399,11 @@ def _backup_local_file(game_key: str, rel_path: str, local_path: Path) -> None:
     if not local_path.is_file():
         return
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    backup_root = data_dir() / "cloud_backups" / game_key / stamp
-    dest = backup_root / rel_path
+    safe_key = re.sub(r"[^A-Za-z0-9._-]+", "_", game_key).strip("._") or "game"
+    backup_root = data_dir() / "cloud_backups" / safe_key / stamp
+    dest = _safe_subpath(backup_root, rel_path)
+    if dest is None:
+        return
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(local_path, dest)
 

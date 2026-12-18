@@ -117,6 +117,38 @@ def dosbox_staging_status() -> dict[str, Any]:
     }
 
 
+def _safe_extract_zip(zf: zipfile.ZipFile, dest_root: Path) -> None:
+    root_resolved = dest_root.resolve()
+    for info in zf.infolist():
+        name = info.filename
+        if not name or name.startswith("/") or "\\" in name:
+            raise RuntimeError(f"Blocked unsafe ZIP member path: {name!r}")
+        target = (root_resolved / name).resolve()
+        if not target.is_relative_to(root_resolved):
+            raise RuntimeError(f"Blocked ZIP path traversal: {name!r}")
+    zf.extractall(root_resolved)
+
+
+def _safe_extract_tar(tf: tarfile.TarFile, dest_root: Path) -> None:
+    root_resolved = dest_root.resolve()
+    safe_members: list[tarfile.TarInfo] = []
+    for member in tf.getmembers():
+        if member.name.startswith("/") or ".." in Path(member.name).parts:
+            raise RuntimeError(f"Blocked TAR path traversal: {member.name!r}")
+        target = (root_resolved / member.name).resolve()
+        if not target.is_relative_to(root_resolved):
+            raise RuntimeError(f"Blocked TAR path escape: {member.name!r}")
+        if member.issym() or member.islnk():
+            link_target = (target.parent / member.linkname).resolve()
+            if not link_target.is_relative_to(root_resolved):
+                raise RuntimeError(f"Blocked TAR link escape: {member.name!r} -> {member.linkname!r}")
+        safe_members.append(member)
+    try:
+        tf.extractall(path=root_resolved, members=safe_members, filter="tar")
+    except TypeError:
+        tf.extractall(path=root_resolved, members=safe_members)
+
+
 def install_dosbox_staging() -> dict[str, Any]:
     """Downloads and installs the latest DOSBox Staging release for the current OS."""
     req = urllib.request.Request(
@@ -146,6 +178,12 @@ def install_dosbox_staging() -> dict[str, Any]:
 
     if not url:
         raise RuntimeError("No compatible DOSBox Staging release asset found for this OS.")
+    if not url.lower().startswith("https://"):
+        raise RuntimeError(f"Refusing non-HTTPS DOSBox Staging download URL: {url}")
+
+    safe_aname = Path(aname).name
+    if not safe_aname or safe_aname in (".", ".."):
+        raise RuntimeError(f"Unsafe DOSBox Staging asset filename: {aname!r}")
 
     dest_root = dosbox_staging_dir()
     if dest_root.exists():
@@ -153,7 +191,7 @@ def install_dosbox_staging() -> dict[str, Any]:
     dest_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="nebula-dosbox-") as tmp:
-        arc = Path(tmp) / aname
+        arc = Path(tmp) / safe_aname
         dl_req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(dl_req, timeout=120) as resp, arc.open("wb") as fh:
             shutil.copyfileobj(resp, fh)
@@ -177,10 +215,10 @@ def install_dosbox_staging() -> dict[str, Any]:
                 subprocess.run(["hdiutil", "detach", str(mnt), "-quiet"], check=False)
         elif sys.platform == "win32":
             with zipfile.ZipFile(arc) as zf:
-                zf.extractall(dest_root)
+                _safe_extract_zip(zf, dest_root)
         else:
             with tarfile.open(arc, "r:xz") as tf:
-                tf.extractall(dest_root)
+                _safe_extract_tar(tf, dest_root)
             for p in dest_root.rglob("dosbox"):
                 if p.is_file():
                     p.chmod(p.stat().st_mode | 0o755)
