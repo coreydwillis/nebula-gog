@@ -858,6 +858,40 @@ public partial class MainWindow : Window
         await RefreshAsync(sync: false);
     }
 
+    private readonly List<(string Title, string Status)> _downloads = new();
+
+    private void DownloadsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Downloads",
+            Width = 460,
+            Height = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+        };
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        var list = new ListBox
+        {
+            Height = 300,
+            ItemsSource = _downloads.Count == 0
+                ? new List<string> { "No downloads yet." }
+                : _downloads.Select(d => $"{d.Title} — {d.Status}").ToList(),
+        };
+        var clearBtn = new Button { Content = "Clear Finished", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        clearBtn.Click += (_, _) =>
+        {
+            _downloads.RemoveAll(d => !d.Status.StartsWith("Downloading"));
+            list.ItemsSource = _downloads.Count == 0
+                ? new List<string> { "No downloads yet." }
+                : _downloads.Select(d => $"{d.Title} — {d.Status}").ToList();
+        };
+        sp.Children.Add(list);
+        sp.Children.Add(clearBtn);
+        dlg.Content = sp;
+        dlg.ShowDialog();
+    }
+
     private async void FriendsButton_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Window

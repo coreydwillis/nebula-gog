@@ -15,6 +15,7 @@ from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.comet import ensure_comet_ready_async  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
+from ..core.downloads import DownloadTask, get_download_manager  # noqa: E402
 from ..core.galaxy_social import (  # noqa: E402
     ChatMessage,
     FriendInfo,
@@ -468,6 +469,14 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         self.sync_btn.connect("clicked", lambda *_: self.sync_gog_library(silent=False))
         content_header.pack_end(self.sync_btn)
+
+        self.downloads_btn = Gtk.Button(
+            icon_name="folder-download-symbolic",
+            tooltip_text="Downloads Manager",
+        )
+        self.downloads_btn.connect("clicked", lambda *_: self.open_downloads_dialog())
+        content_header.pack_end(self.downloads_btn)
+        get_download_manager().add_listener(lambda _t: GLib.idle_add(self._update_downloads_badge))
         lib_toolbar.add_top_bar(content_header)
 
         self.search_entry = Gtk.SearchEntry(placeholder_text="Search games…")
@@ -2064,6 +2073,137 @@ class LauncherWindow(Adw.ApplicationWindow):
         if not self._chat_poll_id:
             self._chat_poll_id = GLib.timeout_add_seconds(10, self._poll_docked_chat)
         self._chat_entry.grab_focus()
+
+    def _update_downloads_badge(self) -> bool:
+        n = get_download_manager().active_count()
+        if hasattr(self, "downloads_btn"):
+            if n > 0:
+                self.downloads_btn.set_label(f" {n}")
+                self.downloads_btn.add_css_class("suggested-action")
+                self.downloads_btn.set_tooltip_text(f"Downloads ({n} active)")
+            else:
+                self.downloads_btn.set_label("")
+                self.downloads_btn.set_icon_name("folder-download-symbolic")
+                self.downloads_btn.remove_css_class("suggested-action")
+                self.downloads_btn.set_tooltip_text("Downloads Manager")
+        return False
+
+    def open_downloads_dialog(self) -> None:
+        dlg = Adw.Dialog(title="Downloads", content_width=520, content_height=460)
+        toolbar = Adw.ToolbarView()
+        hdr = Adw.HeaderBar()
+        dm = get_download_manager()
+
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        body = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=14,
+            margin_bottom=18,
+            margin_start=16,
+            margin_end=16,
+        )
+
+        def render_downloads(_task: DownloadTask | None = None) -> bool:
+            self._clear_container(body)
+            tasks = dm.list_tasks()
+            if not tasks:
+                body.append(
+                    Adw.StatusPage(
+                        icon_name="folder-download-symbolic",
+                        title="No Downloads",
+                        description="Active, paused, and completed game downloads will appear here.",
+                    )
+                )
+                return False
+
+            active_rows = []
+            finished_rows = []
+            for t in tasks:
+                if t.is_active:
+                    card = Gtk.Box(
+                        orientation=Gtk.Orientation.VERTICAL,
+                        spacing=6,
+                        margin_top=10,
+                        margin_bottom=10,
+                        margin_start=14,
+                        margin_end=14,
+                    )
+                    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                    top.append(
+                        Gtk.Label(
+                            label=t.title,
+                            xalign=0,
+                            hexpand=True,
+                            ellipsize=Pango.EllipsizeMode.END,
+                            css_classes=["heading"],
+                        )
+                    )
+                    pause_btn = button(
+                        "Resume" if t.status == "paused" else "Pause",
+                        lambda tid=t.id, p=(t.status == "paused"): dm.resume(tid) if p else dm.pause(tid),
+                        icon="media-playback-start-symbolic" if t.status == "paused" else "media-playback-pause-symbolic",
+                        styles=("flat",),
+                    )
+                    cancel_btn = button(
+                        "Cancel",
+                        lambda tid=t.id: dm.cancel(tid),
+                        icon="process-stop-symbolic",
+                        styles=("flat", "destructive-action"),
+                    )
+                    top.append(pause_btn)
+                    top.append(cancel_btn)
+                    bar = Gtk.ProgressBar(
+                        fraction=t.progress,
+                        show_text=True,
+                        text=t.status_summary(),
+                        ellipsize=Pango.EllipsizeMode.END,
+                    )
+                    card.append(top)
+                    card.append(bar)
+                    active_rows.append(Adw.PreferencesRow(activatable=False, child=card))
+                else:
+                    btns = []
+                    if t.status == "completed" and t.dest_path and Path(t.dest_path).is_file():
+                        if t.kind in ("installer", "dlc"):
+                            btns.append(
+                                button(
+                                    "Install",
+                                    lambda p=Path(t.dest_path), pid=t.product_id: (dlg.close(), self.open_install_wizard(p, pid)),
+                                    styles=("suggested-action",),
+                                )
+                            )
+                        else:
+                            btns.append(
+                                button(
+                                    "Open Folder",
+                                    lambda p=Path(t.dest_path).parent: open_uri(self, p.as_uri()),
+                                    styles=("flat",),
+                                )
+                            )
+                    elif t.status == "failed":
+                        btns.append(button("Retry", lambda tid=t.id: dm.resume(tid), styles=("flat",)))
+                    finished_rows.append(action_row(t.title, t.status_summary(), *btns))
+
+            if active_rows:
+                body.append(group("Active Downloads", "", *active_rows))
+            if finished_rows:
+                body.append(group("Finished", "", *finished_rows))
+            return False
+
+        clear_btn = button("Clear Finished", lambda: (dm.clear_finished(), render_downloads()), styles=("flat",))
+        hdr.pack_end(clear_btn)
+        toolbar.add_top_bar(hdr)
+
+        listener = lambda t: GLib.idle_add(render_downloads, t)
+        dm.add_listener(listener)
+        dlg.connect("closed", lambda *_: dm.remove_listener(listener))
+
+        scroll.set_child(body)
+        toolbar.set_content(scroll)
+        dlg.set_child(toolbar)
+        render_downloads()
+        dlg.present(self)
 
     def open_preferences(self) -> None:
         dlg = PreferencesDialog(

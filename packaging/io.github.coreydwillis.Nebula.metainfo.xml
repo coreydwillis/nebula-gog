@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.9" date="2026-12-17">
+      <description>
+        <p>Adds a built-in Downloads Manager with live progress, Pause, HTTP Range Resume, Cancel, and Clear Finished controls across Linux, macOS, and Windows, and moves the game Install progress bar directly into the Hero section at the top of the game page.</p>
+      </description>
+    </release>
     <release version="0.2.8" date="2026-12-17">
       <description>
         <p>UI and performance polish pass: moves achievement and build progress bars cleanly inside libadwaita cards, places Compare with Friend in the section header, hides empty async sections to eliminate blank vertical gaps, adds 5-minute in-memory caching with a bounded thread pool for instant game switching, and styles docked chat bubbles.</p>

@@ -46,6 +46,7 @@ from ..core.dlc_manager import (  # noqa: E402
     record_dlc_installed,
     set_game_language,
 )
+from ..core.downloads import DownloadTask, get_download_manager  # noqa: E402
 from ..core.galaxy_builds import (  # noqa: E402
     GalaxyBuild,
     check_build_update,
@@ -238,6 +239,16 @@ class GameDetailView(Gtk.ScrolledWindow):
         info_box.append(actions)
         hero.append(info_box)
         self.body.append(hero)
+
+        # ---- Top-of-page Hero Download Progress (right below Install button) ----
+        self.hero_dl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
+        self.body.append(self.hero_dl_box)
+        if not hasattr(self, "_dl_listener_registered"):
+            self._dl_listener_registered = True
+            get_download_manager().add_listener(self._on_download_manager_event)
+        existing_dl = get_download_manager().active_task_for_product(entry.product_id)
+        if existing_dl:
+            self._render_hero_download(existing_dl)
 
         # ---- Store Metadata placeholder (auto-loaded in background) ----
         self.store_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -580,21 +591,21 @@ class GameDetailView(Gtk.ScrolledWindow):
 
                 def _install_dlc(dlc=d) -> None:
                     self.on_toast(f"Downloading DLC: {dlc['title']}…")
+                    dest = nebula_downloads_dir() / "DLC"
 
-                    def dw() -> None:
-                        try:
-                            tok = ensure_valid_tokens()
-                            if not tok:
-                                GLib.idle_add(self.on_toast, "Sign in to GOG to download DLCs.")
-                                return
-                            dest = nebula_downloads_dir() / "DLC"
-                            path = download_installer(tok, dlc["downlink"], dest)
-                            record_dlc_installed(entry.product_id, dlc["title"], installed=True)
-                            GLib.idle_add(self.on_install_file, path, entry.product_id)
-                        except Exception as exc:
-                            GLib.idle_add(self.on_toast, f"DLC download failed: {exc}")
+                    def _done(path: Path, title=dlc["title"], pid=entry.product_id) -> None:
+                        record_dlc_installed(pid, title, installed=True)
+                        GLib.idle_add(self.on_install_file, path, pid)
 
-                    threading.Thread(target=dw, daemon=True).start()
+                    task = get_download_manager().enqueue(
+                        title=f"DLC: {dlc['title']}",
+                        url=dlc["downlink"],
+                        dest_dir=dest,
+                        product_id=entry.product_id,
+                        kind="dlc",
+                        on_complete=_done,
+                    )
+                    self._render_hero_download(task)
 
                 btn = button(
                     "Reinstall" if is_inst else "Install DLC",
@@ -1799,7 +1810,6 @@ class GameDetailView(Gtk.ScrolledWindow):
         btn = getattr(self, "_quick_install_btn", None)
         if btn is not None:
             btn.set_sensitive(True)
-        self._show_remote_account_details(details, gen)
         chosen = pick_preferred_installer(details.installers)
         if not chosen:
             self.on_toast("No downloadable installer found for this game.")
@@ -1941,101 +1951,115 @@ class GameDetailView(Gtk.ScrolledWindow):
             self.remote_box.append(group("Release Notes", "", exp))
         return False
 
+    def _on_download_manager_event(self, task: DownloadTask) -> None:
+        if self.entry and task.product_id and task.product_id == self.entry.product_id:
+            GLib.idle_add(self._render_hero_download, task)
+
+    def _render_hero_download(self, task: DownloadTask) -> bool:
+        if not self.entry or task.product_id != self.entry.product_id:
+            return False
+        if not task.is_active:
+            self._clear_box(self.hero_dl_box)
+            self.hero_dl_box.set_visible(False)
+            return False
+
+        self._clear_box(self.hero_dl_box)
+        dm = get_download_manager()
+        card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=14,
+            margin_end=14,
+        )
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_lbl = Gtk.Label(
+            label=task.title,
+            xalign=0,
+            hexpand=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            css_classes=["heading"],
+        )
+        pause_btn = button(
+            "Resume" if task.status == "paused" else "Pause",
+            lambda tid=task.id, paused=(task.status == "paused"): (
+                dm.resume(tid) if paused else dm.pause(tid)
+            ),
+            icon="media-playback-start-symbolic" if task.status == "paused" else "media-playback-pause-symbolic",
+            styles=("flat",),
+        )
+        cancel_btn = button(
+            "Cancel",
+            lambda tid=task.id: dm.cancel(tid),
+            icon="process-stop-symbolic",
+            styles=("flat", "destructive-action"),
+        )
+        top_row.append(title_lbl)
+        top_row.append(pause_btn)
+        top_row.append(cancel_btn)
+
+        bar = Gtk.ProgressBar(
+            fraction=task.progress,
+            show_text=True,
+            text=task.status_summary(),
+            ellipsize=Pango.EllipsizeMode.END,
+        )
+        card.append(top_row)
+        card.append(bar)
+        row = Adw.PreferencesRow(activatable=False, child=card)
+        self.hero_dl_box.append(group("", "", row))
+        self.hero_dl_box.set_visible(True)
+        return False
+
     def _download_and_install(self, inst: RemoteInstaller) -> None:
         if not self.entry:
             return
         pid = self.entry.product_id
         cfg = load_config()
         dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
-        self._cancel_dl.clear()
         self.on_toast(f"Downloading {inst.name}…")
 
-        prog_bar = Gtk.ProgressBar(
-            show_text=True,
-            text="Connecting to GOG…",
-            ellipsize=Pango.EllipsizeMode.END,
+        def _done(path: Path) -> None:
+            GLib.idle_add(self._on_dl_done_path, path, pid)
+
+        task = get_download_manager().enqueue(
+            title=inst.name or self.entry.title,
+            url=inst.downlink,
+            dest_dir=dest_dir,
+            product_id=pid,
+            kind="installer",
+            on_complete=_done,
         )
-        self.remote_box.prepend(prog_bar)
-
-        def on_prog(done: int, total: int, fname: str) -> None:
-            frac = (done / total) if total > 0 else 0.0
-            label = f"Downloading {fname}… ({done / 1048576:.0f} / {total / 1048576:.0f} MiB)" if total > 0 else f"Downloading {fname}…"
-            GLib.idle_add(self._set_dl_prog, prog_bar, frac, label)
-
-        def worker() -> None:
-            try:
-                tokens = ensure_valid_tokens()
-                if not tokens:
-                    raise RuntimeError("Not signed in to GOG.")
-                downloaded = download_installer(
-                    tokens,
-                    inst.downlink,
-                    dest_dir,
-                    on_progress=on_prog,
-                    cancel_event=self._cancel_dl,
-                )
-                GLib.idle_add(self._on_dl_done, prog_bar, downloaded, pid)
-            except Exception as exc:
-                GLib.idle_add(self._on_dl_err, prog_bar, str(exc))
-
-        threading.Thread(target=worker, daemon=True).start()
+        self._render_hero_download(task)
 
     def _download_extra(self, extra: RemoteExtra) -> None:
         if not self.entry:
             return
+        pid = self.entry.product_id
         safe_title = re.sub(r'[<>:"/\\|?*]+', "", self.entry.title).strip(" .") or "Game"
         dest_dir = nebula_downloads_dir() / "Extras" / safe_title
-        self._cancel_dl.clear()
         self.on_toast(f"Downloading {extra.name}…")
 
-        prog_bar = Gtk.ProgressBar(
-            show_text=True,
-            text=f"Downloading {extra.name}…",
-            ellipsize=Pango.EllipsizeMode.END,
+        def _done(path: Path) -> None:
+            GLib.idle_add(self._on_extra_done_path, path)
+
+        task = get_download_manager().enqueue(
+            title=extra.name,
+            url=extra.downlink,
+            dest_dir=dest_dir,
+            product_id=pid,
+            kind="extra",
+            on_complete=_done,
         )
-        self.remote_box.prepend(prog_bar)
+        self._render_hero_download(task)
 
-        def on_prog(done: int, total: int, fname: str) -> None:
-            frac = (done / total) if total > 0 else 0.0
-            label = f"Downloading {fname}… ({done / 1048576:.1f} / {total / 1048576:.1f} MiB)" if total > 0 else f"Downloading {fname}…"
-            GLib.idle_add(self._set_dl_prog, prog_bar, frac, label)
-
-        def worker() -> None:
-            try:
-                tokens = ensure_valid_tokens()
-                if not tokens:
-                    raise RuntimeError("Not signed in to GOG.")
-                downloaded = download_installer(
-                    tokens,
-                    extra.downlink,
-                    dest_dir,
-                    on_progress=on_prog,
-                    cancel_event=self._cancel_dl,
-                )
-                GLib.idle_add(self._on_extra_done, prog_bar, downloaded)
-            except Exception as exc:
-                GLib.idle_add(self._on_dl_err, prog_bar, str(exc))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _set_dl_prog(self, bar: Gtk.ProgressBar, frac: float, text: str) -> bool:
-        bar.set_fraction(max(0.0, min(1.0, frac)))
-        bar.set_text(text)
-        return False
-
-    def _on_dl_done(self, bar: Gtk.ProgressBar, path: Path, pid: int) -> bool:
-        self.remote_box.remove(bar)
+    def _on_dl_done_path(self, path: Path, pid: int) -> bool:
         self.on_toast(f"Downloaded {path.name}")
         self.on_install_file(path, pid)
         return False
 
-    def _on_extra_done(self, bar: Gtk.ProgressBar, path: Path) -> bool:
-        self.remote_box.remove(bar)
+    def _on_extra_done_path(self, path: Path) -> bool:
         self.on_toast(f"Saved bonus content to {path.parent}")
         open_folder(self.window, path.parent)
-        return False
-
-    def _on_dl_err(self, bar: Gtk.ProgressBar, msg: str) -> bool:
-        self.remote_box.remove(bar)
-        self.on_toast(f"Download failed: {msg}")
         return False

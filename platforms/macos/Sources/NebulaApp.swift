@@ -36,6 +36,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var showLoginSheet = false
     @Published var showPrefsSheet = false
     @Published var showFriendsSheet = false
+    @Published var showDownloadsSheet = false
+    @Published var downloads: [(id: String, title: String, status: String)] = []
     @Published var friends: [FriendItem] = []
     @Published var friendsExpanded: Bool = true
     @Published var friendInvitations: [FriendInvitationItem] = []
@@ -501,16 +503,26 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func downloadAndInstall(_ productId: Int, label: String) {
+        let dlId = UUID().uuidString
+        downloads.insert((id: dlId, title: label, status: "Downloading…"), at: 0)
         detailStatus = "Downloading installer for \(label)…"
         Task.detached {
             do {
                 let res = try NebulaBridge.shared.run(["download-installer", "\(productId)"], as: DownloadResult.self)
                 await MainActor.run {
+                    if let idx = self.downloads.firstIndex(where: { $0.id == dlId }) {
+                        self.downloads[idx].status = "Completed (\(res.installer_name))"
+                    }
                     self.detailStatus = "Downloaded \(res.installer_name)"
                     NSWorkspace.shared.open(URL(fileURLWithPath: res.path))
                 }
             } catch {
-                await MainActor.run { self.detailStatus = error.localizedDescription }
+                await MainActor.run {
+                    if let idx = self.downloads.firstIndex(where: { $0.id == dlId }) {
+                        self.downloads[idx].status = "Failed: \(error.localizedDescription)"
+                    }
+                    self.detailStatus = error.localizedDescription
+                }
             }
         }
     }
@@ -1352,6 +1364,33 @@ struct ContentView: View {
             .frame(width: 500, height: 600)
             .onAppear { vm.loadFriends() }
         }
+        .sheet(isPresented: $vm.showDownloadsSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Downloads").font(.title2.bold())
+                    Spacer()
+                    Button("Clear Finished") {
+                        vm.downloads.removeAll { !$0.status.hasPrefix("Downloading") }
+                    }
+                    Button("Done") { vm.showDownloadsSheet = false }.buttonStyle(.borderedProminent)
+                }
+                if vm.downloads.isEmpty {
+                    ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
+                } else {
+                    List(vm.downloads, id: \.id) { d in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(d.title).font(.headline)
+                            Text(d.status).font(.caption).foregroundStyle(.secondary)
+                            if d.status.hasPrefix("Downloading") {
+                                ProgressView().progressViewStyle(.linear)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .frame(width: 460, height: 420)
+        }
         .sheet(isPresented: $vm.showSaveViewSheet) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Save Current View").font(.headline)
@@ -1552,6 +1591,11 @@ struct ContentView: View {
                     Button { vm.showFriendsSheet = true } label: {
                         Label("Friends", systemImage: "person.2")
                     }
+                }
+
+                Button { vm.showDownloadsSheet = true } label: {
+                    let active = vm.downloads.filter { $0.status.hasPrefix("Downloading") }.count
+                    Label(active > 0 ? "Downloads (\(active))" : "Downloads", systemImage: "arrow.down.circle")
                 }
 
                 Button { vm.showPrefsSheet = true } label: {
