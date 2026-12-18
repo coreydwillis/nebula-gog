@@ -159,6 +159,16 @@ class GameDetailView(Gtk.ScrolledWindow):
             return
         gen = self._load_gen
 
+        # ---- Hero key-art banner (hidden until StoreMetadata.background_url loads) ----
+        self._hero_banner = Gtk.Overlay(css_classes=["gog-hero-banner"], visible=False)
+        self._hero_banner.set_size_request(-1, 180)
+        self._hero_bg_pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+        self._hero_bg_pic.set_size_request(-1, 180)
+        self._hero_banner.set_child(self._hero_bg_pic)
+        fade_box = Gtk.Box(css_classes=["gog-hero-fade"], vexpand=True, hexpand=True)
+        self._hero_banner.add_overlay(fade_box)
+        self.body.append(self._hero_banner)
+
         # ---- Hero header ----
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
         cover_pic = Gtk.Picture(
@@ -380,6 +390,18 @@ class GameDetailView(Gtk.ScrolledWindow):
         if gen != self._load_gen:
             return False
         self._clear_box(self.store_box)
+
+        if meta.background_url and hasattr(self, "_hero_banner"):
+            def _load_bg() -> None:
+                p = fetch_cached_screenshot(meta.background_url)
+                if p and p.is_file():
+                    def _apply_bg() -> bool:
+                        if gen == self._load_gen:
+                            self._hero_bg_pic.set_filename(str(p))
+                            self._hero_banner.set_visible(True)
+                        return False
+                    GLib.idle_add(_apply_bg)
+            threading.Thread(target=_load_bg, daemon=True).start()
 
         rows: list[Gtk.Widget] = []
         if meta.summary:

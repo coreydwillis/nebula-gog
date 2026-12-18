@@ -23,6 +23,8 @@ class StoreMetadata:
     store_url: str = ""
     languages: list[str] = field(default_factory=list)
     background_url: str = ""
+    icon_url: str = ""
+    logo_url: str = ""
     screenshot_urls: list[str] = field(default_factory=list)
 
 
@@ -64,24 +66,39 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
     languages = sorted(str(v) for v in langs_dict.values()) if isinstance(langs_dict, dict) else []
 
     images = data.get("images") or {}
-    bg = str(images.get("background") or "")
-    if bg.startswith("//"):
-        bg = "https:" + bg
+
+    def _norm_img(val: Any) -> str:
+        s = str(val or "")
+        return ("https:" + s) if s.startswith("//") else s
+
+    bg = _norm_img(images.get("background"))
+    icon_url = _norm_img(images.get("icon"))
+    logo_url = _norm_img(images.get("logo2x") or images.get("logo"))
 
     screenshot_urls: list[str] = []
-    for shot in (data.get("screenshots") or [])[:6]:
+    preferred_fmts = ("ggvgl_2x", "ggvgl", "ggvgm_2x", "ggvgm")
+    for shot in (data.get("screenshots") or [])[:8]:
         if not isinstance(shot, dict):
             continue
-        url = ""
+        by_fmt: dict[str, str] = {}
+        fallback_url = ""
         for fm in shot.get("formatted_images") or []:
             if isinstance(fm, dict) and fm.get("image_url"):
-                url = str(fm["image_url"])
-                if "ggvgm" in str(fm.get("formatter_name") or "") or "_600" in url:
-                    break
+                u = _norm_img(fm["image_url"])
+                fname = str(fm.get("formatter_name") or "")
+                if fname:
+                    by_fmt[fname] = u
+                if not fallback_url:
+                    fallback_url = u
+        url = ""
+        for pref in preferred_fmts:
+            if pref in by_fmt:
+                url = by_fmt[pref]
+                break
+        if not url:
+            url = fallback_url
         if not url and shot.get("formatter_template_url"):
-            url = str(shot["formatter_template_url"]).replace("{formatter}", "ggvgm")
-        if url.startswith("//"):
-            url = "https:" + url
+            url = _norm_img(str(shot["formatter_template_url"]).replace("{formatter}", "ggvgl_2x"))
         if url:
             screenshot_urls.append(url)
 
@@ -93,6 +110,8 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
         store_url=store_url,
         languages=languages,
         background_url=bg,
+        icon_url=icon_url,
+        logo_url=logo_url,
         screenshot_urls=screenshot_urls,
     )
 

@@ -1280,59 +1280,76 @@ struct GameDetailPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Hero header
-                HStack(alignment: .top, spacing: 16) {
-                    CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
-                        .frame(width: 196, height: 110)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                // Hero header with optional full-res GOG key-art backdrop
+                ZStack(alignment: .bottomLeading) {
+                    if let bg = vm.detailPayload?.store?.background_url, !bg.isEmpty {
+                        CachedCoverImage(urlString: bg, contentMode: .fill)
+                            .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190)
+                            .clipped()
+                            .overlay(
+                                LinearGradient(
+                                    colors: [.clear, Color(nsColor: .windowBackgroundColor).opacity(0.92)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    HStack(alignment: .top, spacing: 16) {
+                        CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
+                            .frame(width: 196, height: 110)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .shadow(radius: 6)
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(game.title).font(.title.bold())
-                        HStack(spacing: 8) {
-                            if game.works_on_mac {
-                                Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(game.title).font(.title.bold())
+                            HStack(spacing: 8) {
+                                if game.works_on_mac {
+                                    Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                                }
+                                if !game.mac_compat_warning.isEmpty {
+                                    Text(game.mac_arch == "32bit" ? "32-bit ⚠" : "Intel (macOS 28 ⚠)")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background((game.mac_arch == "32bit" ? Color.red : Color.orange).opacity(0.2), in: Capsule())
+                                        .foregroundStyle(game.mac_arch == "32bit" ? .red : .orange)
+                                }
+                                if game.works_on_windows {
+                                    Text("Windows").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                                }
+                                if !game.category.isEmpty {
+                                    Text(game.category).font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                                }
+                                Text("Playtime: \(game.playtime_text)").font(.caption).foregroundStyle(.secondary)
                             }
-                            if !game.mac_compat_warning.isEmpty {
-                                Text(game.mac_arch == "32bit" ? "32-bit ⚠" : "Intel (macOS 28 ⚠)")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background((game.mac_arch == "32bit" ? Color.red : Color.orange).opacity(0.2), in: Capsule())
-                                    .foregroundStyle(game.mac_arch == "32bit" ? .red : .orange)
-                            }
-                            if game.works_on_windows {
-                                Text("Windows").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
-                            }
-                            if !game.category.isEmpty {
-                                Text(game.category).font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
-                            }
-                            Text("Playtime: \(game.playtime_text)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 10) {
-                            if game.installed {
-                                Button { vm.launch(game) } label: { Label("Play", systemImage: "play.fill") }
-                                    .buttonStyle(.borderedProminent)
-                                if !game.install_dir.isEmpty {
-                                    Button("Open Folder") {
-                                        let u = URL(fileURLWithPath: game.install_dir)
-                                        if game.install_dir.lowercased().hasSuffix(".app") {
-                                            NSWorkspace.shared.activateFileViewerSelecting([u])
-                                        } else {
-                                            NSWorkspace.shared.open(u)
+                            HStack(spacing: 10) {
+                                if game.installed {
+                                    Button { vm.launch(game) } label: { Label("Play", systemImage: "play.fill") }
+                                        .buttonStyle(.borderedProminent)
+                                    if !game.install_dir.isEmpty {
+                                        Button("Open Folder") {
+                                            let u = URL(fileURLWithPath: game.install_dir)
+                                            if game.install_dir.lowercased().hasSuffix(".app") {
+                                                NSWorkspace.shared.activateFileViewerSelecting([u])
+                                            } else {
+                                                NSWorkspace.shared.open(u)
+                                            }
                                         }
                                     }
+                                } else if game.product_id > 0 {
+                                    Button { vm.downloadAndInstall(game.product_id, label: game.title) } label: {
+                                        Label("Install", systemImage: "arrow.down.circle")
+                                    }
+                                    .buttonStyle(.borderedProminent)
                                 }
-                            } else if game.product_id > 0 {
-                                Button { vm.downloadAndInstall(game.product_id, label: game.title) } label: {
-                                    Label("Install", systemImage: "arrow.down.circle")
+                                Button(game.hidden ? "Unhide" : "Hide") {
+                                    vm.updateMeta(game, hidden: !game.hidden)
                                 }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            Button(game.hidden ? "Unhide" : "Hide") {
-                                vm.updateMeta(game, hidden: !game.hidden)
                             }
                         }
                     }
+                    .padding(vm.detailPayload?.store?.background_url?.isEmpty == false ? 14 : 0)
                 }
 
                 if !vm.detailStatus.isEmpty {

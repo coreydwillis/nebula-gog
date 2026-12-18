@@ -132,6 +132,9 @@ struct StoreMeta: Decodable {
     let developer: String?
     let publisher: String?
     let release_date: String?
+    let background_url: String?
+    let icon_url: String?
+    let logo_url: String?
     let screenshot_urls: [String]?
 }
 

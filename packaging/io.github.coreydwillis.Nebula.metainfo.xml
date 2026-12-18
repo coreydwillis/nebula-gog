@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.22" date="2026-12-18">
+      <description>
+        <p>Upgrades GOG game covers and screenshots to full-resolution CDN assets (ggvgl_2x and master .jpg artwork), extracts icon_url and logo_url, and adds a widescreen hero key-art backdrop banner on game detail pages across Linux, macOS, and Windows.</p>
+      </description>
+    </release>
     <release version="0.4.21" date="2026-12-18">
       <description>
         <p>Fixes GOG offline installer filename parsing in _pretty_title so installers with _vX.Y.Z_(64bit)_(build) suffixes (such as 9 Years of Shadows) match their GOG library entry instead of creating a duplicate card without metadata.</p>

@@ -402,11 +402,14 @@ class RemoteGame:
         title = str(data.get("title") or "").strip()
         if not pid or not title:
             return None
+        raw_cover = str(data.get("cover_url") or "")
+        if raw_cover.endswith(("_product_tile_256_2x.jpg", "_196.jpg")):
+            raw_cover = raw_cover.rsplit("_", 4 if "_product_tile_256_2x" in raw_cover else 1)[0] + ".jpg"
         return cls(
             product_id=pid,
             title=title,
             slug=str(data.get("slug") or ""),
-            cover_url=str(data.get("cover_url") or ""),
+            cover_url=raw_cover,
             works_on_linux=bool(data.get("works_on_linux")),
             works_on_windows=bool(data.get("works_on_windows")),
             works_on_mac=bool(data.get("works_on_mac")),
@@ -445,7 +448,7 @@ def fetch_owned_games(
             if image.startswith("//"):
                 image = "https:" + image
             if image and not image.endswith((".jpg", ".png", ".webp")):
-                image = image + "_product_tile_256_2x.jpg"
+                image = image + ".jpg"
             works = item.get("worksOn") or {}
             games.append(
                 RemoteGame(

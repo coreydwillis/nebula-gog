@@ -190,3 +190,12 @@ button.gog-filter-chip:hover {
 button.gog-filter-chip.suggested-action {
   border-color: transparent;
 }
+
+.gog-hero-banner {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.gog-hero-fade {
+  background: linear-gradient(to bottom, alpha(@window_bg_color, 0.10), alpha(@window_bg_color, 0.85));
+}

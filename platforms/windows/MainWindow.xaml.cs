@@ -720,6 +720,20 @@ public partial class MainWindow : Window
 
                 if (det.Store is not null)
                 {
+                    if (!string.IsNullOrEmpty(det.Store.BackgroundUrl))
+                    {
+                        var heroBorder = new Border
+                        {
+                            Height = 140,
+                            CornerRadius = new CornerRadius(8),
+                            ClipToBounds = true,
+                            Margin = new Thickness(0, 0, 0, 10),
+                        };
+                        var heroImg = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill };
+                        try { heroImg.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(det.Store.BackgroundUrl)); } catch { }
+                        heroBorder.Child = heroImg;
+                        DetailPanel.Children.Insert(0, heroBorder);
+                    }
                     var body = !string.IsNullOrEmpty(det.Store.Summary) ? det.Store.Summary : det.Store.Description;
                     if (!string.IsNullOrEmpty(body) || det.Store.ScreenshotUrls.Count > 0)
                     {

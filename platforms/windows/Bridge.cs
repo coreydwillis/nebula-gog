@@ -106,6 +106,9 @@ public sealed class StoreMetaRecord
     [JsonPropertyName("description")] public string Description { get; set; } = "";
     [JsonPropertyName("developer")] public string Developer { get; set; } = "";
     [JsonPropertyName("publisher")] public string Publisher { get; set; } = "";
+    [JsonPropertyName("background_url")] public string BackgroundUrl { get; set; } = "";
+    [JsonPropertyName("icon_url")] public string IconUrl { get; set; } = "";
+    [JsonPropertyName("logo_url")] public string LogoUrl { get; set; } = "";
     [JsonPropertyName("screenshot_urls")] public List<string> ScreenshotUrls { get; set; } = new();
 }
 
