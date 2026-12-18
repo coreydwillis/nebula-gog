@@ -159,7 +159,7 @@ final class NebulaViewModel: ObservableObject {
             let st = try? NebulaBridge.shared.run(["comet-status"], as: CometStatusPayload.self)
             await MainActor.run {
                 self.cometStatus = st
-                if let st, st.enabled, !st.installed, self.signedIn {
+                if let st, st.enabled, !st.installed {
                     self.installComet()
                 }
             }

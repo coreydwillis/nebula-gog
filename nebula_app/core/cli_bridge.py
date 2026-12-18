@@ -21,7 +21,7 @@ from .achievements import (
 )
 from .backup import default_backup_filename, export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
-from .comet import comet_status, download_comet, ensure_comet_running, stop_comet
+from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
 from .dlc_manager import (
@@ -392,9 +392,10 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     if args.enable_comet is not None:
         enabled = args.enable_comet.lower() in ("1", "true", "yes")
         cfg["enable_comet"] = enabled
+        cfg["comet_user_configured"] = True
         save_config(cfg)
         if enabled:
-            ensure_comet_running()
+            ensure_comet_ready_async()
         else:
             stop_comet()
         return cfg

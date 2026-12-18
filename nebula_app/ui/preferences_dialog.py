@@ -12,7 +12,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
-from ..core.comet import comet_status, download_comet, ensure_comet_running, stop_comet  # noqa: E402
+from ..core.comet import (  # noqa: E402
+    comet_status,
+    download_comet,
+    ensure_comet_ready_async,
+    ensure_comet_running,
+    stop_comet,
+)
 from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     clear_tokens,
@@ -173,6 +179,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         comet_group.add(self.comet_progress)
         comet_group.add(self.comet_error_lbl)
         page.add(comet_group)
+        if cs.get("enabled") and not cs.get("installed"):
+            self.comet_row.set_subtitle("Downloading automatically in background…")
+            ensure_comet_ready_async(on_done=lambda ok, msg: GLib.idle_add(self._refresh_comet_row, ok, msg))
 
         # ---- Appearance ----
         theme_row = Adw.ComboRow(
@@ -426,12 +435,25 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.runners_row.set_subtitle(esc(", ".join(r.name for r in runners[:4])))
         return False
 
+    def _refresh_comet_row(self, ok: bool, msg: str) -> bool:
+        cs = comet_status()
+        if cs.get("installed"):
+            sub = f"Installed ({cs['version']})" if cs.get("version") else "Installed"
+            self.comet_row.set_subtitle(sub)
+            self.comet_btn.set_label("Update Comet")
+        elif not ok and msg:
+            self.comet_row.set_subtitle(f"Not installed ({msg})")
+        return False
+
     def _on_comet_toggled(self, row: Adw.SwitchRow, _param) -> None:
         enabled = row.get_active()
         self.cfg["enable_comet"] = enabled
+        self.cfg["comet_user_configured"] = True
         save_config(self.cfg)
         if enabled:
-            ensure_comet_running()
+            if not comet_status().get("installed"):
+                self.comet_row.set_subtitle("Downloading automatically in background…")
+            ensure_comet_ready_async(on_done=lambda ok, msg: GLib.idle_add(self._refresh_comet_row, ok, msg))
         else:
             stop_comet()
 

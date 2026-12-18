@@ -121,6 +121,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "create_desktop_shortcut": True,
     "auto_fetch_bonus_content": False,
     "enable_comet": True,
+    "comet_user_configured": False,
     "enable_notifications": True,
     "user_status": "online",
     "check_updates_on_start": True,
@@ -147,6 +148,15 @@ def load_config() -> dict[str, Any]:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 cfg.update(loaded)
+                # One-time migration: earlier builds saved enable_comet=False by default.
+                # Enable Comet by default unless the user explicitly toggled it.
+                if not loaded.get("comet_user_configured") and loaded.get("enable_comet") is False:
+                    cfg["enable_comet"] = True
+                    cfg["comet_user_configured"] = True
+                    try:
+                        save_config(cfg)
+                    except OSError:
+                        pass
         except (OSError, ValueError):
             pass
     return cfg

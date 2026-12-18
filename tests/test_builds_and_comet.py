@@ -110,6 +110,32 @@ class TestBuildsAndComet(unittest.TestCase):
         self.assertIn("--user-id", cmd)
         self.assertIn("42", cmd)
 
+    def test_comet_default_migration_from_legacy_config(self) -> None:
+        import json
+        from nebula_app.core.config import config_path, load_config, save_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                # Legacy config saved enable_comet=False without comet_user_configured
+                p = config_path()
+                p.write_text(json.dumps({"enable_comet": False}), encoding="utf-8")
+                cfg = load_config()
+                self.assertTrue(cfg["enable_comet"])
+                self.assertTrue(cfg["comet_user_configured"])
+
+                # Explicit user disable stays False
+                cfg["enable_comet"] = False
+                cfg["comet_user_configured"] = True
+                save_config(cfg)
+                self.assertFalse(load_config()["enable_comet"])
+            finally:
+                if old_cfg is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old_cfg
+
 
 if __name__ == "__main__":
     unittest.main()
