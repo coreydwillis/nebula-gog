@@ -121,6 +121,7 @@ public sealed class AccountDetailsRecord
 
 public sealed class AchievementRecord
 {
+    [JsonPropertyName("key")] public string Key { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("description")] public string Description { get; set; } = "";
     [JsonPropertyName("unlocked")] public bool Unlocked { get; set; }
@@ -141,6 +142,7 @@ public sealed class LeaderboardEntryRecord
 
 public sealed class LeaderboardRecord
 {
+    [JsonPropertyName("leaderboard_id")] public string LeaderboardId { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("entries")] public List<LeaderboardEntryRecord> Entries { get; set; } = new();
 }
@@ -213,6 +215,23 @@ public sealed class CloudSyncResponse
 {
     [JsonPropertyName("uploaded")] public int Uploaded { get; set; }
     [JsonPropertyName("downloaded")] public int Downloaded { get; set; }
+}
+
+public sealed class CloudConflictRecord
+{
+    [JsonPropertyName("location")] public string Location { get; set; } = "";
+    [JsonPropertyName("rel_path")] public string RelPath { get; set; } = "";
+    [JsonPropertyName("recommended")] public string Recommended { get; set; } = "";
+}
+
+public sealed class CloudConflictsResponse
+{
+    [JsonPropertyName("conflicts")] public List<CloudConflictRecord> Conflicts { get; set; } = new();
+}
+
+public sealed class LeaderboardEntriesResponse
+{
+    [JsonPropertyName("entries")] public List<LeaderboardEntryRecord> Entries { get; set; } = new();
 }
 
 public sealed class VerifyResponse

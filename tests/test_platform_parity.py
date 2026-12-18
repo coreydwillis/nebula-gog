@@ -88,6 +88,13 @@ class TestPlatformParity(unittest.TestCase):
             "sync-gog-tags",
             "bulk-scan-installers",
             "resolve-download",
+            "clear-achievement",
+            "leaderboard-entries",
+            "cloud-quota",
+            "cloud-conflicts",
+            "block-user",
+            "send-game-invite",
+            "install-dosbox-staging",
         ]
         for cmd in required_cmds:
             self.assertIn(f'"{cmd}"', macos_src, f"macOS missing bridge command: {cmd}")

@@ -1,6 +1,6 @@
 {
   "name": "Nebula",
-  "version": "0.4.26",
+  "version": "0.4.27",
   "appId": "io.github.coreydwillis.Nebula",
   "summary": "Clean GOG companion and game library for Linux, macOS, and Windows",
   "developer": "Corey Willis",

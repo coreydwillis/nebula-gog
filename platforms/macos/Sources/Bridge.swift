@@ -170,12 +170,14 @@ struct AccountDetails: Decodable {
 }
 
 struct AchievementItem: Identifiable, Decodable {
-    var id: String { achievement_id + name }
-    let achievement_id: String
+    var id: String { (key ?? achievement_id ?? "") + name }
+    let key: String?
+    let achievement_id: String?
     let name: String
     let description: String
     let unlocked: Bool
     let rarity: Double?
+    var achKey: String { key ?? achievement_id ?? "" }
 }
 
 struct GameStatItem: Identifiable, Decodable {

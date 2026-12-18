@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.27" date="2026-12-18">
+      <description>
+        <p>Completes cross-platform UI parity across Linux, macOS, and Windows: adds Achievement Reset on macOS and Windows, Cloud Save conflict prompts, cloud quota usage, and Leaderboard scope switching on Windows, and expands automated cross-platform parity tests to enforce all new bridge commands.</p>
+      </description>
+    </release>
     <release version="0.4.26" date="2026-12-18">
       <description>
         <p>Brings full cross-platform UI parity for GOG Galaxy APIs: adds Leaderboard scope switching (Global / Around Me / Friends) and Cloud Save conflict dialogs on macOS, Friend Game Invite, Block User, and DOSBox Staging preferences on Windows, Achievement Reset on Linux, and updated documentation.</p>

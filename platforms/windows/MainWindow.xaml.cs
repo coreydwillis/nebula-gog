@@ -716,9 +716,39 @@ public partial class MainWindow : Window
                 {
                     try
                     {
-                        StatusText.Text = $"Syncing cloud saves ({mode})…";
-                        var res = await NebulaBridge.RunAsync<CloudSyncResponse>("cloud-sync", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir, "--mode", mode);
-                        StatusText.Text = $"Cloud sync: ↑{res.Uploaded} uploaded, ↓{res.Downloaded} downloaded.";
+                        var effectiveMode = mode;
+                        if (effectiveMode == "sync")
+                        {
+                            var cRes = await NebulaBridge.RunAsync<CloudConflictsResponse>("cloud-conflicts", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir);
+                            if (cRes.Conflicts.Count > 0)
+                            {
+                                var names = string.Join(", ", cRes.Conflicts.Take(4).Select(c => c.RelPath));
+                                var ans = MessageBox.Show(
+                                    $"Local and GOG Cloud copies both changed recently for: {names}.\n\nYes = Keep Local (Upload)\nNo = Keep Cloud (Download)\nCancel = Abort",
+                                    "Cloud Save Conflict",
+                                    MessageBoxButton.YesNoCancel,
+                                    MessageBoxImage.Warning
+                                );
+                                if (ans == MessageBoxResult.Cancel) return;
+                                effectiveMode = ans == MessageBoxResult.Yes ? "upload" : "download";
+                            }
+                        }
+                        StatusText.Text = $"Syncing cloud saves ({effectiveMode})…";
+                        var res = await NebulaBridge.RunAsync<CloudSyncResponse>("cloud-sync", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir, "--mode", effectiveMode);
+                        var qSuffix = "";
+                        try
+                        {
+                            var q = await NebulaBridge.RunAsync<Dictionary<string, long>>("cloud-quota", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir);
+                            var used = q.TryGetValue("used_bytes", out var ub) ? ub : 0;
+                            var files = q.TryGetValue("file_count", out var fc) ? fc : 0;
+                            if (used > 0 || files > 0)
+                            {
+                                var usedStr = used >= 1048576 ? $"{used / 1048576.0:0.00} MB" : $"{Math.Max(1, used / 1024)} KB";
+                                qSuffix = $" • {usedStr} used ({files} files)";
+                            }
+                        }
+                        catch { }
+                        StatusText.Text = $"Cloud sync: ↑{res.Uploaded} uploaded, ↓{res.Downloaded} downloaded{qSuffix}.";
                     }
                     catch (Exception ex) { MessageBox.Show(ex.Message, "Cloud Saves", MessageBoxButton.OK, MessageBoxImage.Warning); }
                 };
@@ -794,8 +824,26 @@ public partial class MainWindow : Window
                 {
                     int unlocked = det.Achievements.Count(a => a.Unlocked);
                     extraHost.Children.Add(new TextBlock { Text = $"Achievements ({unlocked}/{det.Achievements.Count})", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
-                    foreach (var a in det.Achievements.Take(5))
-                        extraHost.Children.Add(new TextBlock { Text = $"{(a.Unlocked ? "🏆" : "○")} {a.Name}", FontSize = 12, Foreground = a.Unlocked ? Brushes.Black : Brushes.Gray });
+                    foreach (var a in det.Achievements.Take(6))
+                    {
+                        var ach = a;
+                        var aRow = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+                        if (ach.Unlocked && !string.IsNullOrEmpty(ach.Key))
+                        {
+                            var rBtn = new Button { Content = "Reset", Padding = new Thickness(6, 1, 6, 1), FontSize = 10, Margin = new Thickness(6, 0, 0, 0) };
+                            DockPanel.SetDock(rBtn, Dock.Right);
+                            rBtn.Click += async (_, _) =>
+                            {
+                                if (MessageBox.Show($"Clear achievement \"{ach.Name}\" on GOG Galaxy?", "Clear Achievement", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                                var cr = await NebulaBridge.RunAsync<ActionResultResponse>("clear-achievement", game.ProductId.ToString(), ach.Key);
+                                StatusText.Text = cr.Message;
+                                if (cr.Ok) await ShowGameDetailAsync(game, includeAccount);
+                            };
+                            aRow.Children.Add(rBtn);
+                        }
+                        aRow.Children.Add(new TextBlock { Text = $"{(ach.Unlocked ? "🏆" : "○")} {ach.Name}", FontSize = 12, Foreground = ach.Unlocked ? Brushes.Black : Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
+                        extraHost.Children.Add(aRow);
+                    }
                 }
                 if (det.Stats.Count > 0)
                 {
@@ -808,9 +856,39 @@ public partial class MainWindow : Window
                     extraHost.Children.Add(new TextBlock { Text = "Leaderboards", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     foreach (var lb in det.Leaderboards.Take(2))
                     {
-                        extraHost.Children.Add(new TextBlock { Text = lb.Name, FontSize = 12, FontWeight = FontWeights.SemiBold });
-                        foreach (var e in lb.Entries.Take(5))
-                            extraHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} — {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
+                        var board = lb;
+                        var lbHeader = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                        var entriesHost = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+                        void RenderEntries(List<LeaderboardEntryRecord> items)
+                        {
+                            entriesHost.Children.Clear();
+                            if (items.Count == 0)
+                                entriesHost.Children.Add(new TextBlock { Text = "No entries found for this scope.", FontSize = 11, Foreground = Brushes.Gray });
+                            else
+                                foreach (var e in items.Take(8))
+                                    entriesHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} — {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
+                        }
+                        if (!string.IsNullOrEmpty(board.LeaderboardId))
+                        {
+                            var scCombo = new ComboBox { ItemsSource = new[] { "Global", "Around Me", "Friends" }, SelectedIndex = 0, Width = 100, FontSize = 11 };
+                            DockPanel.SetDock(scCombo, Dock.Right);
+                            var scKeys = new[] { "global", "around_user", "friends" };
+                            scCombo.SelectionChanged += async (_, _) =>
+                            {
+                                var sc = scKeys[Math.Max(0, scCombo.SelectedIndex)];
+                                try
+                                {
+                                    var lr = await NebulaBridge.RunAsync<LeaderboardEntriesResponse>("leaderboard-entries", game.ProductId.ToString(), board.LeaderboardId, "--scope", sc, "--count", "10");
+                                    RenderEntries(lr.Entries);
+                                }
+                                catch { }
+                            };
+                            lbHeader.Children.Add(scCombo);
+                        }
+                        lbHeader.Children.Add(new TextBlock { Text = board.Name, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                        RenderEntries(board.Entries);
+                        extraHost.Children.Add(lbHeader);
+                        extraHost.Children.Add(entriesHost);
                     }
                 }
                 if (det.Reviews is not null)

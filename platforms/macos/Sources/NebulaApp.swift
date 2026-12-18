@@ -597,6 +597,23 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    func clearAchievement(_ game: GameItem, achievementKey: String) {
+        guard game.product_id > 0, !achievementKey.isEmpty else { return }
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["clear-achievement", "\(game.product_id)", achievementKey],
+                as: ActionResultPayload.self
+            )
+            await MainActor.run {
+                self.detailStatus = res?.message ?? "Updated achievement."
+                if res?.ok == true {
+                    self.detailCache.removeValue(forKey: game.product_id)
+                    self.loadGameDetails(game)
+                }
+            }
+        }
+    }
+
     func installGalaxyBuild(_ game: GameItem, build: GalaxyBuildItem, pin: Bool) {
         guard game.installed, !game.install_dir.isEmpty else {
             detailStatus = "Install the game first to apply Galaxy delta updates or rollbacks."
@@ -1737,6 +1754,13 @@ struct GameDetailPane: View {
                                         if !a.description.isEmpty {
                                             Text(a.description).font(.caption).foregroundStyle(.secondary)
                                         }
+                                    }
+                                    Spacer()
+                                    if a.unlocked && !a.achKey.isEmpty && game.product_id > 0 {
+                                        Button("Reset") { vm.clearAchievement(game, achievementKey: a.achKey) }
+                                            .buttonStyle(.borderless)
+                                            .controlSize(.mini)
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                             }
