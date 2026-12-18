@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.11" date="2026-12-18">
+      <description>
+        <p>Fixes non-working quick tag filter buttons in the Linux sub-toolbar by implementing _toggle_tag_filter and replaces oversized .pill styling with compact .gog-filter-chip pills.</p>
+      </description>
+    </release>
     <release version="0.4.10" date="2026-12-18">
       <description>
         <p>Backfills missing user_id from GOG userData when fetching friends, surfaces chat/friends API errors to the macOS Friends drawer instead of silently showing empty, and removes the concurrent startup token-refresh race on macOS.</p>

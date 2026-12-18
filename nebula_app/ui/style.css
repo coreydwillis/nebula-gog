@@ -168,5 +168,24 @@
 
 .gog-sub-toolbar {
   border-bottom: 1px solid alpha(currentColor, 0.10);
-  padding: 5px 14px;
+  padding: 6px 14px;
+}
+
+button.gog-filter-chip {
+  min-height: 24px;
+  min-width: 0;
+  padding: 2px 11px;
+  border-radius: 999px;
+  font-size: 0.85em;
+  font-weight: 600;
+  background: alpha(currentColor, 0.08);
+  border: 1px solid alpha(currentColor, 0.12);
+}
+
+button.gog-filter-chip:hover {
+  background: alpha(currentColor, 0.14);
+}
+
+button.gog-filter-chip.suggested-action {
+  border-color: transparent;
 }

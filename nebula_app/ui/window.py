@@ -766,11 +766,17 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
 
         # Left: quick tag filter pills (matching macOS & Windows)
-        self._sub_tag_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._sub_tag_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=6,
+            valign=Gtk.Align.CENTER,
+        )
         tag_scroll = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
             vscrollbar_policy=Gtk.PolicyType.NEVER,
             hexpand=True,
+            valign=Gtk.Align.CENTER,
+            propagate_natural_height=True,
             child=self._sub_tag_box,
         )
         bar.append(tag_scroll)
@@ -821,20 +827,25 @@ class LauncherWindow(Adw.ApplicationWindow):
         if not hasattr(self, "_sub_size_box"):
             return
         mode = self.cfg.get("view_mode", "grid")
-        self._sub_size_box.set_visible(mode in ("grid", "mosaic"))
-        self._sub_cols_btn.set_visible(mode == "details")
-        self._rebuild_sub_toolbar_tags()
+        show_size = mode in ("grid", "mosaic")
+        show_cols = mode == "details"
+        self._sub_size_box.set_visible(show_size)
+        self._sub_cols_btn.set_visible(show_cols)
+        has_tags = self._rebuild_sub_toolbar_tags()
+        if hasattr(self, "_sub_toolbar"):
+            self._sub_toolbar.set_visible(has_tags or show_size or show_cols)
 
-    def _rebuild_sub_toolbar_tags(self) -> None:
+    def _rebuild_sub_toolbar_tags(self) -> bool:
         if not hasattr(self, "_sub_tag_box"):
-            return
+            return False
         self._clear_container(self._sub_tag_box)
         tags = all_known_tags()
         if not tags:
-            return
+            return False
         all_btn = Gtk.Button(
             label="All",
-            css_classes=["pill", "suggested-action"] if not self.selected_tags else ["pill"],
+            valign=Gtk.Align.CENTER,
+            css_classes=["gog-filter-chip", "suggested-action"] if not self.selected_tags else ["gog-filter-chip"],
         )
         all_btn.connect("clicked", lambda *_: self._clear_tag_filters())
         self._sub_tag_box.append(all_btn)
@@ -842,10 +853,12 @@ class LauncherWindow(Adw.ApplicationWindow):
             active = t in self.selected_tags
             btn = Gtk.Button(
                 label=t,
-                css_classes=["pill", "suggested-action"] if active else ["pill"],
+                valign=Gtk.Align.CENTER,
+                css_classes=["gog-filter-chip", "suggested-action"] if active else ["gog-filter-chip"],
             )
             btn.connect("clicked", lambda *_, tag=t, is_on=active: self._toggle_tag_filter(tag, not is_on))
             self._sub_tag_box.append(btn)
+        return True
 
     def _refresh_view_options_popover(self) -> None:
         mode = self.cfg.get("view_mode", "grid")
@@ -878,6 +891,17 @@ class LauncherWindow(Adw.ApplicationWindow):
             cb = Gtk.CheckButton(label=tag, active=(tag in self.selected_tags))
             cb.connect("toggled", self._on_tag_filter_toggled, tag)
             self.tag_filter_box.append(cb)
+
+    def _toggle_tag_filter(self, tag: str, active: bool) -> None:
+        if active:
+            self.selected_tags.add(tag)
+        else:
+            self.selected_tags.discard(tag)
+        self.active_saved_view_name = ""
+        self._refresh_tag_filter_box()
+        self._update_content_title()
+        self._refresh_sub_toolbar()
+        self._render_library()
 
     def _on_tag_filter_toggled(self, cb: Gtk.CheckButton, tag: str) -> None:
         if cb.get_active():
