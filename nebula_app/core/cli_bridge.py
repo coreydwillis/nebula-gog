@@ -278,7 +278,7 @@ def _cmd_profile(_args: argparse.Namespace) -> Any:
 def _cmd_friends(_args: argparse.Namespace) -> Any:
     cfg = load_config()
     return {
-        "friends": [asdict(f) for f in fetch_friends_with_presence()],
+        "friends": [asdict(f) for f in fetch_friends_with_presence(raise_on_error=True)],
         "user_status": cfg.get("user_status", "online"),
     }
 

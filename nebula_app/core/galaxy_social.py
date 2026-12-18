@@ -19,7 +19,13 @@ from typing import Any
 
 from .. import VERSION
 from .cloud_saves import _decompress_json, _http_bytes
-from .gog_auth import GALAXY_CLIENT_ID, GogTokens, ensure_valid_tokens
+from .gog_auth import (
+    GALAXY_CLIENT_ID,
+    GogTokens,
+    ensure_valid_tokens,
+    fetch_user_info,
+    save_tokens,
+)
 
 USER_AGENT = f"Nebula/{VERSION}"
 
@@ -209,9 +215,28 @@ def parse_friends_and_presence(
     return result
 
 
-def fetch_friends_with_presence(tokens: GogTokens | None = None) -> list[FriendInfo]:
+def fetch_friends_with_presence(
+    tokens: GogTokens | None = None,
+    *,
+    raise_on_error: bool = False,
+) -> list[FriendInfo]:
     tok = tokens or ensure_valid_tokens()
-    if not tok or not tok.user_id:
+    if not tok:
+        return []
+    if not tok.user_id:
+        try:
+            info = fetch_user_info(tok)
+            uid_val = str(info.get("userId") or "")
+            if uid_val:
+                tok.user_id = uid_val
+                if info.get("username"):
+                    tok.username = str(info["username"])
+                save_tokens(tok)
+        except Exception:
+            if raise_on_error:
+                raise
+            return []
+    if not tok.user_id:
         return []
     uid = urllib.parse.quote(tok.user_id)
     try:
@@ -220,6 +245,8 @@ def fetch_friends_with_presence(tokens: GogTokens | None = None) -> list[FriendI
             token=tok.access_token,
         )
     except Exception:
+        if raise_on_error:
+            raise
         return []
 
     base_friends = parse_friends_and_presence(friends_raw)

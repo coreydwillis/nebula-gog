@@ -1763,7 +1763,7 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 340)
         }
-        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadFriends() }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus() }
         .preferredColorScheme(vm.preferredColorScheme)
     }
 
