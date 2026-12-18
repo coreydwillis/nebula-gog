@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
+from ..core.library_sync import pull_gog_tags_and_hidden, sync_with_folder  # noqa: E402
 from ..core.comet import (  # noqa: E402
     comet_status,
     download_comet,
@@ -224,7 +225,21 @@ class PreferencesDialog(Adw.PreferencesDialog):
             "Backs up tags, saved views, ratings, notes, custom covers, playtime, and settings (excludes GOG login tokens).",
             backup_btns,
         )
-        page.add(group("Backup & Restore", "", self.backup_row))
+
+        # Cross-device Sync Folder & GOG account tag sync
+        sync_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        sync_btns.append(button("Choose…", self._on_pick_sync_folder))
+        sync_btns.append(button("Sync Now", self._on_sync_folder_now, styles=("suggested-action",)))
+        sync_folder_sub = self.cfg.get("sync_folder") or "Not set (use Syncthing, Nextcloud, Dropbox, etc.)"
+        self.sync_folder_row = action_row("Cross-Device Sync Folder", sync_folder_sub, sync_btns)
+
+        gog_sync_btn = button("Sync GOG Tags", self._on_sync_gog_tags)
+        self.gog_tags_row = action_row(
+            "GOG Account Tags & Hidden Games",
+            "Pulls tags and hidden states from your GOG account.",
+            gog_sync_btn,
+        )
+        page.add(group("Backup & Cross-Device Sync", "", self.backup_row, self.sync_folder_row, self.gog_tags_row))
 
     def _load_wishlist_count(self, who: str) -> None:
         def worker() -> None:
@@ -473,6 +488,58 @@ class PreferencesDialog(Adw.PreferencesDialog):
     def _on_auto_cloud_toggled(self, row: Adw.SwitchRow, _param) -> None:
         self.cfg["auto_cloud_sync"] = bool(row.get_active())
         save_config(self.cfg)
+
+    def _on_pick_sync_folder(self) -> None:
+        dlg = Gtk.FileDialog(title="Select Cross-Device Sync Folder")
+
+        def done(d: Gtk.FileDialog, res) -> None:
+            try:
+                folder = d.select_folder_finish(res)
+            except Exception:
+                return
+            if folder and folder.get_path():
+                self.cfg["sync_folder"] = folder.get_path()
+                save_config(self.cfg)
+                self.sync_folder_row.set_subtitle(esc(folder.get_path()))
+                self._on_sync_folder_now()
+
+        dlg.select_folder(self.parent_win, None, done)
+
+    def _on_sync_folder_now(self) -> None:
+        if not self.cfg.get("sync_folder"):
+            self.sync_folder_row.set_subtitle("Choose a sync folder first.")
+            return
+        self.sync_folder_row.set_subtitle("Syncing library metadata…")
+
+        def worker() -> None:
+            res = sync_with_folder(self.cfg.get("sync_folder"))
+            def _done() -> bool:
+                if res.get("ok"):
+                    self.sync_folder_row.set_subtitle(
+                        esc(f"Synced ({res.get('games_with_tags', 0)} tagged games, {res.get('saved_views', 0)} views)")
+                    )
+                    self.on_changed()
+                else:
+                    self.sync_folder_row.set_subtitle(esc(res.get("error", "Sync failed.")))
+                return False
+            GLib.idle_add(_done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_sync_gog_tags(self) -> None:
+        self.gog_tags_row.set_subtitle("Syncing tags & hidden games from GOG…")
+
+        def worker() -> None:
+            res = pull_gog_tags_and_hidden()
+            def _done() -> bool:
+                self.gog_tags_row.set_subtitle(
+                    esc(f"Merged {res.get('tags_merged', 0)} tags & {res.get('hidden_merged', 0)} hidden games.")
+                )
+                self.on_changed()
+                return False
+            GLib.idle_add(_done)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_download_comet(self) -> None:
         self.comet_btn.set_sensitive(False)

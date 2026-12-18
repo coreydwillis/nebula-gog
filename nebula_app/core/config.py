@@ -117,6 +117,7 @@ def _atomic_write_json(path: Path, payload: Any, mode: int | None = None) -> Non
 DEFAULT_CONFIG: dict[str, Any] = {
     "install_root": str(default_install_root()),
     "library_dir": "",
+    "sync_folder": "",
     "default_runner": "newest-proton",
     "create_desktop_shortcut": True,
     "auto_fetch_bonus_content": False,

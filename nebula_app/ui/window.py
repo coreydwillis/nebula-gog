@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
+from ..core.bulk_backup import BackupCandidate, compute_backup_space, scan_account_backup_items  # noqa: E402
 from ..core.comet import ensure_comet_ready_async  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
@@ -207,6 +208,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             "sign-out": lambda *_: self.sign_out(),
             "sync": lambda *_: self.sync_gog_library(silent=False),
             "friends": lambda *_: self.open_friends_dialog(),
+            "bulk-backup": lambda *_: self.open_bulk_backup_dialog(),
             "preferences": lambda *_: self.open_preferences(),
             "check-updates": lambda *_: self.check_app_updates(manual=True),
             "about": lambda *_: self.open_about(),
@@ -239,6 +241,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                     sub.append_item(item)
                 s1.append_submenu("Switch Account", sub)
             s1.append("GOG Friends…", "win.friends")
+            s1.append("Bulk Offline Backup…", "win.bulk-backup")
             s1.append("Sync GOG Library", "win.sync")
         else:
             s1.append("Sign In to GOG…", "win.sign-in")
@@ -2229,6 +2232,198 @@ class LauncherWindow(Adw.ApplicationWindow):
         toolbar.set_content(scroll)
         dlg.set_child(toolbar)
         render_downloads()
+        dlg.present(self)
+
+    def open_bulk_backup_dialog(self) -> None:
+        """Issue #1: Bulk Offline Installer Backup with storage calculator & granular checklist."""
+        dlg = Adw.Dialog(title="Bulk Offline Installer Backup", content_width=640, content_height=620)
+        toolbar = Adw.ToolbarView()
+        hdr = Adw.HeaderBar()
+        toolbar.add_top_bar(hdr)
+
+        dest_dir = [Path(self.cfg.get("library_dir") or default_downloads_dir() / "GOG-Backup")]
+        candidates: list[BackupCandidate] = []
+        checks: dict[str, Gtk.CheckButton] = {}
+        cancel_scan = threading.Event()
+
+        outer = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=10,
+            margin_top=12,
+            margin_bottom=14,
+            margin_start=16,
+            margin_end=16,
+        )
+
+        # Destination folder + OS / DLC / Extras options
+        dest_lbl = Gtk.Label(
+            label=str(dest_dir[0]),
+            xalign=0,
+            hexpand=True,
+            ellipsize=Pango.EllipsizeMode.START,
+            css_classes=["caption", "dim-label"],
+        )
+
+        def _pick_dest() -> None:
+            fd = Gtk.FileDialog(title="Choose Backup Destination Folder")
+            def _picked(d: Gtk.FileDialog, res) -> None:
+                try:
+                    f = d.select_folder_finish(res)
+                except Exception:
+                    return
+                if f and f.get_path():
+                    dest_dir[0] = Path(f.get_path())
+                    dest_lbl.set_label(str(dest_dir[0]))
+                    _recalc_space()
+            fd.select_folder(self, None, _picked)
+
+        dest_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        dest_row.append(Gtk.Label(label="Backup Folder:", css_classes=["heading"]))
+        dest_row.append(dest_lbl)
+        dest_row.append(button("Choose…", _pick_dest))
+        outer.append(dest_row)
+
+        opts_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        os_keys = ["current", "all", "linux", "windows", "mac"]
+        os_dd = Gtk.DropDown.new_from_strings(["Current OS", "All OSes", "Linux", "Windows", "macOS"])
+        dlc_chk = Gtk.CheckButton(label="Include DLCs")
+        extra_chk = Gtk.CheckButton(label="Include Extras")
+        scan_btn = button("Scan Account", lambda: _start_scan(), styles=("suggested-action",))
+        opts_row.append(os_dd)
+        opts_row.append(dlc_chk)
+        opts_row.append(extra_chk)
+        opts_row.append(scan_btn)
+        outer.append(opts_row)
+
+        scan_prog = Gtk.ProgressBar(show_text=True, ellipsize=Pango.EllipsizeMode.END, visible=False)
+        outer.append(scan_prog)
+
+        # Storage space summary + Select All / None
+        space_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        space_lbl = Gtk.Label(
+            label="Click Scan Account to inspect offline installers and calculate total storage.",
+            xalign=0,
+            hexpand=True,
+            wrap=True,
+            css_classes=["caption"],
+        )
+        sel_all_btn = button("Select All", lambda: _set_all(True), styles=("flat",))
+        sel_none_btn = button("Select None", lambda: _set_all(False), styles=("flat",))
+        space_bar.append(space_lbl)
+        space_bar.append(sel_all_btn)
+        space_bar.append(sel_none_btn)
+        outer.append(space_bar)
+
+        # Granular checklist
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        list_box = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
+        scroll.set_child(list_box)
+        outer.append(scroll)
+
+        # Bottom action button
+        dl_btn = button("Download Selected", lambda: _start_downloads(), styles=("suggested-action", "pill"))
+        dl_btn.set_sensitive(False)
+        outer.append(dl_btn)
+
+        def _selected_candidates() -> list[BackupCandidate]:
+            return [c for c in candidates if checks.get(c.id) and checks[c.id].get_active()]
+
+        def _recalc_space() -> None:
+            sel = _selected_candidates()
+            sp = compute_backup_space(sel, dest_dir[0])
+            warn = "" if sp["fits"] else "  ⚠ Exceeds available disk space!"
+            space_lbl.set_label(
+                f"Selected: {sp['count']} files • {sp['total_human']} required  •  {sp['free_human']} free on drive{warn}"
+            )
+            if not sp["fits"]:
+                space_lbl.add_css_class("error")
+            else:
+                space_lbl.remove_css_class("error")
+            dl_btn.set_sensitive(len(sel) > 0)
+
+        def _set_all(val: bool) -> None:
+            for cb in checks.values():
+                cb.set_active(val)
+            _recalc_space()
+
+        def _start_scan() -> None:
+            cancel_scan.clear()
+            scan_btn.set_sensitive(False)
+            dl_btn.set_sensitive(False)
+            scan_prog.set_visible(True)
+            scan_prog.set_fraction(0.0)
+            scan_prog.set_text("Scanning owned GOG games…")
+            os_f = os_keys[os_dd.get_selected()]
+            inc_dlc = dlc_chk.get_active()
+            inc_ex = extra_chk.get_active()
+
+            def _on_prog(done: int, total: int, title: str) -> None:
+                GLib.idle_add(scan_prog.set_fraction, done / max(1, total))
+                GLib.idle_add(scan_prog.set_text, f"Scanning {done}/{total}: {title}")
+
+            def worker() -> None:
+                try:
+                    items = scan_account_backup_items(
+                        os_filter=os_f,
+                        include_dlcs=inc_dlc,
+                        include_extras=inc_ex,
+                        on_progress=_on_prog,
+                        cancel_event=cancel_scan,
+                    )
+                    GLib.idle_add(_populate, items, "")
+                except Exception as exc:
+                    GLib.idle_add(_populate, [], str(exc))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _populate(items: list[BackupCandidate], err: str) -> bool:
+            scan_btn.set_sensitive(True)
+            scan_prog.set_visible(False)
+            candidates.clear()
+            checks.clear()
+            while True:
+                ch = list_box.get_first_child()
+                if ch is None:
+                    break
+                list_box.remove(ch)
+            if err:
+                space_lbl.set_label(f"Scan failed: {err}")
+                return False
+            candidates.extend(items)
+            for c in items:
+                cb = Gtk.CheckButton(active=True)
+                cb.connect("toggled", lambda *_: _recalc_space())
+                checks[c.id] = cb
+                sub = f"{c.item_name} • {c.os_name.title()} • {c.size_text}"
+                row = action_row(c.game_title, sub)
+                row.add_prefix(cb)
+                list_box.append(row)
+            _recalc_space()
+            return False
+
+        def _start_downloads() -> None:
+            sel = _selected_candidates()
+            if not sel:
+                return
+            dm = get_download_manager()
+            target_root = dest_dir[0]
+            target_root.mkdir(parents=True, exist_ok=True)
+            for c in sel:
+                safe_game = "".join(ch for ch in c.game_title if ch not in '<>:"/\\|?*').strip(" .") or f"game_{c.product_id}"
+                dm.enqueue(
+                    title=f"{c.game_title} — {c.item_name}",
+                    url=c.downlink,
+                    dest_dir=target_root / safe_game,
+                    product_id=c.product_id,
+                    kind=c.kind,
+                )
+            self.show_toast(f"Queued {len(sel)} offline backup download(s).")
+            dlg.close()
+            self.open_downloads_dialog()
+
+        dlg.connect("closed", lambda *_: cancel_scan.set())
+        toolbar.set_content(outer)
+        dlg.set_child(toolbar)
         dlg.present(self)
 
     def open_preferences(self) -> None:

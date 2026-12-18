@@ -20,6 +20,7 @@ from .achievements import (
     fetch_game_achievements,
 )
 from .backup import default_backup_filename, export_backup, import_backup
+from .bulk_backup import compute_backup_space, scan_account_backup_items
 from .cloud_saves import auto_sync_cloud_saves, open_cloud_session, sync_cloud_saves
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
@@ -60,6 +61,7 @@ from .gog_auth import (
     list_accounts,
     load_tokens,
     pick_preferred_installer,
+    refresh_tokens,
     remove_account,
     switch_account,
 )
@@ -69,6 +71,12 @@ from .library import (
     clear_cached_remote_games,
     load_cached_remote_games,
     save_cached_remote_games,
+)
+from .library_sync import (
+    pull_gog_tags_and_hidden,
+    push_gog_hidden_state,
+    push_gog_tag,
+    sync_with_folder,
 )
 from .playtime import format_playtime, merge_cloud_playtime, track_process_playtime
 from .runner import launch_installed_game
@@ -351,6 +359,58 @@ def _cmd_notify(args: argparse.Namespace) -> Any:
     return {"sent": sent}
 
 
+def _cmd_sync_folder(args: argparse.Namespace) -> Any:
+    return sync_with_folder(args.folder or None)
+
+
+def _cmd_sync_gog_tags(_args: argparse.Namespace) -> Any:
+    return pull_gog_tags_and_hidden()
+
+
+def _cmd_bulk_scan_installers(args: argparse.Namespace) -> Any:
+    items = scan_account_backup_items(
+        os_filter=args.os or "current",
+        include_dlcs=bool(args.include_dlcs),
+        include_extras=bool(args.include_extras),
+    )
+    cfg = load_config()
+    dest = args.dest_dir or cfg.get("library_dir") or str(nebula_downloads_dir())
+    space = compute_backup_space(items, dest)
+    return {
+        "items": [c.to_dict() for c in items],
+        "space": space,
+        "dest_dir": dest,
+    }
+
+
+def _cmd_resolve_download(args: argparse.Namespace) -> Any:
+    """Resolves a GOG download URL + Bearer auth header for native resumable downloads on macOS/Windows."""
+    tok = ensure_valid_tokens()
+    if not tok:
+        raise RuntimeError("Sign in to GOG first to download files.")
+    if tok.is_expired:
+        tok = refresh_tokens(tok)
+    cfg = load_config()
+    dest_dir = str(Path(args.dest_dir or cfg.get("library_dir") or nebula_downloads_dir()))
+    if args.downlink:
+        url = args.downlink
+        title = args.title or f"GOG Download {args.product_id}"
+    else:
+        details = fetch_game_account_details(tok, int(args.product_id))
+        chosen = pick_preferred_installer(details.installers)
+        if not chosen:
+            raise RuntimeError("No downloadable installer found for this game.")
+        url = chosen.downlink
+        title = chosen.name or f"GOG Installer {args.product_id}"
+    return {
+        "title": title,
+        "url": url,
+        "auth_header": f"Bearer {tok.access_token}",
+        "dest_dir": dest_dir,
+        "product_id": int(args.product_id),
+    }
+
+
 def _cmd_playtime_sync(_args: argparse.Namespace) -> Any:
     cloud = fetch_cloud_playtime()
     updated = merge_cloud_playtime(cloud)
@@ -409,6 +469,8 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         cfg["enable_notifications"] = args.enable_notifications.lower() in ("1", "true", "yes")
     if getattr(args, "auto_cloud_sync", None) is not None:
         cfg["auto_cloud_sync"] = args.auto_cloud_sync.lower() in ("1", "true", "yes")
+    if getattr(args, "sync_folder", None) is not None:
+        cfg["sync_folder"] = args.sync_folder
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
@@ -599,6 +661,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--enable-comet", default=None)
     p_cfg.add_argument("--enable-notifications", default=None)
     p_cfg.add_argument("--auto-cloud-sync", default=None)
+    p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
@@ -740,6 +803,26 @@ def main(argv: list[str] | None = None) -> int:
     p_ntf.add_argument("title")
     p_ntf.add_argument("body")
     p_ntf.set_defaults(fn=_cmd_notify)
+
+    p_sf = sub.add_parser("sync-folder")
+    p_sf.add_argument("--folder", default="")
+    p_sf.set_defaults(fn=_cmd_sync_folder)
+
+    sub.add_parser("sync-gog-tags").set_defaults(fn=_cmd_sync_gog_tags)
+
+    p_bs = sub.add_parser("bulk-scan-installers")
+    p_bs.add_argument("--os", default="current")
+    p_bs.add_argument("--include-dlcs", action="store_true")
+    p_bs.add_argument("--include-extras", action="store_true")
+    p_bs.add_argument("--dest-dir", default="")
+    p_bs.set_defaults(fn=_cmd_bulk_scan_installers)
+
+    p_rd = sub.add_parser("resolve-download")
+    p_rd.add_argument("product_id", type=int)
+    p_rd.add_argument("--downlink", default="")
+    p_rd.add_argument("--title", default="")
+    p_rd.add_argument("--dest-dir", default="")
+    p_rd.set_defaults(fn=_cmd_resolve_download)
 
     args = parser.parse_args(argv)
     try:

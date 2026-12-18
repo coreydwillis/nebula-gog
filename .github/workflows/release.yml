@@ -13,7 +13,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Install packaging dependencies
@@ -25,7 +25,7 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
           APPIMAGE_EXTRACT_AND_RUN=1 PATH="/tmp:$PATH" ./packaging/build-appimage.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-dist
           path: |
@@ -35,12 +35,12 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run shared core tests
         run: python3 -m unittest discover -s tests -v
       - name: Build macOS SwiftUI .app and .dmg
         run: chmod +x platforms/macos/build.sh && ./platforms/macos/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-dist
           path: platforms/macos/out/*.dmg
@@ -48,8 +48,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
       - name: Run shared core tests
@@ -57,7 +57,7 @@ jobs:
       - name: Build Windows WPF release
         shell: pwsh
         run: ./platforms/windows/build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-dist
           path: platforms/windows/out/*.zip
@@ -67,7 +67,7 @@ jobs:
     needs: [linux, macos, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

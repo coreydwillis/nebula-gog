@@ -859,36 +859,210 @@ public partial class MainWindow : Window
         await RefreshAsync(sync: false);
     }
 
-    private readonly List<(string Title, string Status)> _downloads = new();
+    private sealed class ResumableDownloadItem
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N")[..10];
+        public string Title { get; set; } = "";
+        public string Url { get; set; } = "";
+        public string AuthHeader { get; set; } = "";
+        public string DestPath { get; set; } = "";
+        public string Status { get; set; } = "Downloading…";
+        public double Progress { get; set; }
+        public bool IsPaused { get; set; }
+        public bool IsDone { get; set; }
+        public CancellationTokenSource? Cts { get; set; }
+    }
+
+    private readonly List<ResumableDownloadItem> _downloads = new();
+    private static readonly System.Net.Http.HttpClient _http = new();
+
+    private async Task StartResumableDownloadAsync(int productId, string label, string downlink = "", string destDirOverride = "")
+    {
+        try
+        {
+            var args = new List<string> { "resolve-download", productId.ToString() };
+            if (!string.IsNullOrEmpty(downlink)) { args.Add("--downlink"); args.Add(downlink); args.Add("--title"); args.Add(label); }
+            if (!string.IsNullOrEmpty(destDirOverride)) { args.Add("--dest-dir"); args.Add(destDirOverride); }
+            var resolved = await NebulaBridge.RunAsync<ResolveDownloadResponse>(args.ToArray());
+            var dir = resolved.DestDir;
+            Directory.CreateDirectory(dir);
+            var safeName = string.Concat((resolved.Title + ".bin").Split(Path.GetInvalidFileNameChars()));
+            var item = new ResumableDownloadItem
+            {
+                Title = resolved.Title,
+                Url = resolved.Url,
+                AuthHeader = resolved.AuthHeader,
+                DestPath = Path.Combine(dir, safeName),
+            };
+            _downloads.Insert(0, item);
+            _ = RunDownloadLoopAsync(item);
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private async Task RunDownloadLoopAsync(ResumableDownloadItem item)
+    {
+        item.IsPaused = false;
+        item.IsDone = false;
+        item.Status = "Downloading…";
+        item.Cts = new CancellationTokenSource();
+        var partPath = item.DestPath + ".part";
+        try
+        {
+            long existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+            using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, item.Url);
+            req.Headers.TryAddWithoutValidation("Authorization", item.AuthHeader);
+            if (existing > 0)
+                req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+            using var resp = await _http.SendAsync(req, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, item.Cts.Token);
+            resp.EnsureSuccessStatusCode();
+            bool append = resp.StatusCode == System.Net.HttpStatusCode.PartialContent && existing > 0;
+            long total = (resp.Content.Headers.ContentLength ?? 0) + (append ? existing : 0);
+            long done = append ? existing : 0;
+            await using var netStream = await resp.Content.ReadAsStreamAsync(item.Cts.Token);
+            await using var fileStream = new FileStream(partPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
+            var buf = new byte[131072];
+            int read;
+            while ((read = await netStream.ReadAsync(buf, item.Cts.Token)) > 0)
+            {
+                await fileStream.WriteAsync(buf.AsMemory(0, read), item.Cts.Token);
+                done += read;
+                if (total > 0)
+                {
+                    item.Progress = (double)done / total;
+                    item.Status = $"Downloading ({(int)(item.Progress * 100)}%)";
+                }
+            }
+            fileStream.Close();
+            File.Move(partPath, item.DestPath, overwrite: true);
+            item.Progress = 1.0;
+            item.Status = "Completed";
+            item.IsDone = true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (item.IsPaused) item.Status = $"Paused ({(int)(item.Progress * 100)}%)";
+            else { item.Status = "Cancelled"; item.IsDone = true; try { File.Delete(partPath); } catch { } }
+        }
+        catch (Exception ex)
+        {
+            item.Status = $"Failed: {ex.Message}";
+            item.IsDone = true;
+        }
+    }
 
     private void DownloadsButton_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Window
         {
             Title = "Downloads",
-            Width = 460,
-            Height = 400,
+            Width = 520,
+            Height = 440,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(14) };
-        var list = new ListBox
+        var host = new StackPanel();
+        var scroll = new ScrollViewer { Height = 320, Content = host };
+
+        void Rebuild()
         {
-            Height = 300,
-            ItemsSource = _downloads.Count == 0
-                ? new List<string> { "No downloads yet." }
-                : _downloads.Select(d => $"{d.Title} — {d.Status}").ToList(),
-        };
-        var clearBtn = new Button { Content = "Clear Finished", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
-        clearBtn.Click += (_, _) =>
+            host.Children.Clear();
+            if (_downloads.Count == 0)
+            {
+                host.Children.Add(new TextBlock { Text = "No downloads yet.", Foreground = Brushes.Gray });
+                return;
+            }
+            foreach (var d in _downloads)
+            {
+                var item = d;
+                var box = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+                var top = new DockPanel();
+                if (!item.IsDone)
+                {
+                    var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(4, 0, 0, 0) };
+                    DockPanel.SetDock(cancelBtn, Dock.Right);
+                    cancelBtn.Click += (_, _) => { item.IsPaused = false; item.Cts?.Cancel(); Rebuild(); };
+                    top.Children.Add(cancelBtn);
+
+                    var pauseBtn = new Button { Content = item.IsPaused ? "Resume" : "Pause", Padding = new Thickness(6, 2, 6, 2) };
+                    DockPanel.SetDock(pauseBtn, Dock.Right);
+                    pauseBtn.Click += (_, _) =>
+                    {
+                        if (item.IsPaused) _ = RunDownloadLoopAsync(item);
+                        else { item.IsPaused = true; item.Cts?.Cancel(); }
+                        Rebuild();
+                    };
+                    top.Children.Add(pauseBtn);
+                }
+                top.Children.Add(new TextBlock { Text = item.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                box.Children.Add(top);
+                box.Children.Add(new TextBlock { Text = item.Status, FontSize = 11, Foreground = Brushes.Gray });
+                if (!item.IsDone)
+                    box.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = item.Progress, Height = 6, Margin = new Thickness(0, 4, 0, 0) });
+                host.Children.Add(box);
+            }
+        }
+
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var bulkBtn = new Button { Content = "Bulk Offline Backup…", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+        bulkBtn.Click += (_, _) => { dlg.Close(); OpenBulkBackupWindow(); };
+        var clearBtn = new Button { Content = "Clear Finished", Padding = new Thickness(10, 4, 10, 4) };
+        clearBtn.Click += (_, _) => { _downloads.RemoveAll(d => d.IsDone); Rebuild(); };
+        btnRow.Children.Add(bulkBtn);
+        btnRow.Children.Add(clearBtn);
+
+        sp.Children.Add(scroll);
+        sp.Children.Add(btnRow);
+        dlg.Content = sp;
+        Rebuild();
+        dlg.ShowDialog();
+    }
+
+    private void OpenBulkBackupWindow()
+    {
+        var dlg = new Window
         {
-            _downloads.RemoveAll(d => !d.Status.StartsWith("Downloading"));
-            list.ItemsSource = _downloads.Count == 0
-                ? new List<string> { "No downloads yet." }
-                : _downloads.Select(d => $"{d.Title} — {d.Status}").ToList();
+            Title = "Bulk Offline Installer Backup",
+            Width = 560,
+            Height = 520,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
         };
-        sp.Children.Add(list);
-        sp.Children.Add(clearBtn);
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        var summary = new TextBlock { Text = "Scanning owned GOG games…", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 8) };
+        var listHost = new StackPanel();
+        var scroll = new ScrollViewer { Height = 360, Content = listHost };
+        var checks = new List<(CheckBox Box, BulkBackupItemRecord Item)>();
+        var startBtn = new Button { Content = "Download Selected", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), IsEnabled = false };
+
+        dlg.Loaded += async (_, _) =>
+        {
+            try
+            {
+                var res = await NebulaBridge.RunAsync<BulkScanResponse>("bulk-scan-installers", "--os", "current");
+                summary.Text = $"{res.Space.Count} files • {res.Space.TotalHuman} required • {res.Space.FreeHuman} free";
+                foreach (var it in res.Items)
+                {
+                    var cb = new CheckBox { Content = $"{it.GameTitle} — {it.ItemName} ({it.SizeText})", IsChecked = true, Margin = new Thickness(0, 2, 0, 2) };
+                    checks.Add((cb, it));
+                    listHost.Children.Add(cb);
+                }
+                startBtn.IsEnabled = checks.Count > 0;
+            }
+            catch (Exception ex) { summary.Text = ex.Message; }
+        };
+
+        startBtn.Click += async (_, _) =>
+        {
+            foreach (var pair in checks.Where(c => c.Box.IsChecked == true))
+                await StartResumableDownloadAsync(pair.Item.ProductId, $"{pair.Item.GameTitle} — {pair.Item.ItemName}", pair.Item.Downlink);
+            dlg.Close();
+        };
+
+        sp.Children.Add(summary);
+        sp.Children.Add(scroll);
+        sp.Children.Add(startBtn);
         dlg.Content = sp;
         dlg.ShowDialog();
     }
@@ -1099,6 +1273,25 @@ public partial class MainWindow : Window
             await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-cloud-sync", autoCloudCheck.IsChecked == true ? "true" : "false");
         };
         sp.Children.Add(autoCloudCheck);
+
+        var syncRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        var gogTagBtn = new Button { Content = "Sync GOG Tags & Hidden", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+        gogTagBtn.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<Dictionary<string, int>>("sync-gog-tags");
+            StatusText.Text = "Synced GOG account tags and hidden games.";
+            await RefreshAsync(sync: false);
+        };
+        var folderSyncBtn = new Button { Content = "Sync Folder Now", Padding = new Thickness(10, 4, 10, 4) };
+        folderSyncBtn.Click += async (_, _) =>
+        {
+            var r = await NebulaBridge.RunAsync<SyncFolderResponse>("sync-folder");
+            StatusText.Text = r.Ok ? "Synced library metadata." : r.Error;
+            await RefreshAsync(sync: false);
+        };
+        syncRow.Children.Add(gogTagBtn);
+        syncRow.Children.Add(folderSyncBtn);
+        sp.Children.Add(syncRow);
 
         var notifCheck = new CheckBox { Content = "Enable Desktop Notifications", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
         notifCheck.Click += async (_, _) =>

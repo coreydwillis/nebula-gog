@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-17">
+      <description>
+        <p>Resolves all open issues (#1–#5): adds Bulk Offline Installer Backup with storage space calculator and granular checklist, two-way GOG account tag and hidden-game sync plus optional cross-device Sync Folder, native Pause/Resume/Cancel resumable downloads on macOS and Windows, AppImage packaging fixes (.DirIcon PNG, AppStream metadata, desktop category), and Node 24 CI action upgrades.</p>
+      </description>
+    </release>
     <release version="0.2.11" date="2026-12-17">
       <description>
         <p>Locks library grid and list cover thumbnails to a clean 16:9 aspect ratio so the Thumbnail Size slider scales cards proportionally without stretching or awkward cropping across Linux, macOS, and Windows.</p>

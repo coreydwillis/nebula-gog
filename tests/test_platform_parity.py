@@ -55,7 +55,7 @@ class TestPlatformParity(unittest.TestCase):
             "sign-out",
             "library",
             "game-details",
-            "download-installer",
+            "resolve-download",
             "cloud-sync",
             "tag",
             "saved-view",
@@ -84,6 +84,10 @@ class TestPlatformParity(unittest.TestCase):
             "download-dlc",
             "compare-achievements",
             "install-galaxy-build",
+            "sync-folder",
+            "sync-gog-tags",
+            "bulk-scan-installers",
+            "resolve-download",
         ]
         for cmd in required_cmds:
             self.assertIn(f'"{cmd}"', macos_src, f"macOS missing bridge command: {cmd}")

@@ -12,7 +12,8 @@ appdir=out/AppDir
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/nebula" \
     "$appdir/usr/share/applications" "$appdir/usr/share/metainfo" \
-    "$appdir/usr/share/icons/hicolor/scalable/apps"
+    "$appdir/usr/share/icons/hicolor/scalable/apps" \
+    "$appdir/usr/share/icons/hicolor/256x256/apps"
 
 cp -R nebula_app nebula "$appdir/usr/share/nebula/"
 chmod +x "$appdir/usr/share/nebula/nebula"
@@ -20,9 +21,16 @@ ln -s ../share/nebula/nebula "$appdir/usr/bin/nebula"
 
 cp "packaging/$id.desktop" "$appdir/usr/share/applications/"
 cp "packaging/$id.desktop" "$appdir/$id.desktop"
-cp "packaging/$id.metainfo.xml" "$appdir/usr/share/metainfo/"
+cp "packaging/$id.metainfo.xml" "$appdir/usr/share/metainfo/$id.metainfo.xml"
+cp "packaging/$id.metainfo.xml" "$appdir/usr/share/metainfo/$id.appdata.xml"
 cp "packaging/$id.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/"
-cp "packaging/$id.svg" "$appdir/$id.svg"
+if [ -f "platforms/macos/AppIcon.png" ]; then
+    cp "platforms/macos/AppIcon.png" "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
+    cp "platforms/macos/AppIcon.png" "$appdir/$id.png"
+    cp "platforms/macos/AppIcon.png" "$appdir/.DirIcon"
+else
+    cp "packaging/$id.svg" "$appdir/$id.svg"
+fi
 
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh

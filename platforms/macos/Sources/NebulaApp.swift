@@ -37,7 +37,34 @@ final class NebulaViewModel: ObservableObject {
     @Published var showPrefsSheet = false
     @Published var showFriendsSheet = false
     @Published var showDownloadsSheet = false
-    @Published var downloads: [(id: String, title: String, status: String)] = []
+    @Published var showBulkBackupSheet = false
+    @Published var downloads: [ResumableDownloadEntry] = []
+    @Published var bulkItems: [BulkBackupItem] = []
+    @Published var bulkSelectedIds: Set<String> = []
+    @Published var bulkSpaceSummary: String = ""
+    @Published var syncFolderPath: String = ""
+
+    final class ResumableDownloadEntry: Identifiable, ObservableObject {
+        let id = UUID().uuidString
+        let title: String
+        let destDir: String
+        let url: URL
+        let authHeader: String
+        var status: String = "Downloading…"
+        var progress: Double = 0.0
+        var isPaused: Bool = false
+        var isDone: Bool = false
+        var task: URLSessionDownloadTask? = nil
+        var resumeData: Data? = nil
+        var observation: NSKeyValueObservation? = nil
+
+        init(title: String, destDir: String, url: URL, authHeader: String) {
+            self.title = title
+            self.destDir = destDir
+            self.url = url
+            self.authHeader = authHeader
+        }
+    }
     @Published var friends: [FriendItem] = []
     @Published var friendsExpanded: Bool = true
     @Published var friendInvitations: [FriendInvitationItem] = []
@@ -503,27 +530,147 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
-    func downloadAndInstall(_ productId: Int, label: String) {
-        let dlId = UUID().uuidString
-        downloads.insert((id: dlId, title: label, status: "Downloading…"), at: 0)
-        detailStatus = "Downloading installer for \(label)…"
+    func downloadAndInstall(_ productId: Int, label: String, downlink: String = "", destDirOverride: String = "") {
+        detailStatus = "Resolving download for \(label)…"
         Task.detached {
             do {
-                let res = try NebulaBridge.shared.run(["download-installer", "\(productId)"], as: DownloadResult.self)
+                var args = ["resolve-download", "\(productId)"]
+                if !downlink.isEmpty { args += ["--downlink", downlink, "--title", label] }
+                if !destDirOverride.isEmpty { args += ["--dest-dir", destDirOverride] }
+                let resolved = try NebulaBridge.shared.run(args, as: ResolveDownloadPayload.self)
+                guard let url = URL(string: resolved.url) else { return }
                 await MainActor.run {
-                    if let idx = self.downloads.firstIndex(where: { $0.id == dlId }) {
-                        self.downloads[idx].status = "Completed (\(res.installer_name))"
-                    }
-                    self.detailStatus = "Downloaded \(res.installer_name)"
-                    NSWorkspace.shared.open(URL(fileURLWithPath: res.path))
+                    let entry = ResumableDownloadEntry(
+                        title: resolved.title,
+                        destDir: resolved.dest_dir,
+                        url: url,
+                        authHeader: resolved.auth_header
+                    )
+                    self.downloads.insert(entry, at: 0)
+                    self.startResumableDownload(entry, openWhenDone: downlink.isEmpty)
+                    self.detailStatus = "Downloading \(resolved.title)…"
                 }
             } catch {
-                await MainActor.run {
-                    if let idx = self.downloads.firstIndex(where: { $0.id == dlId }) {
-                        self.downloads[idx].status = "Failed: \(error.localizedDescription)"
-                    }
-                    self.detailStatus = error.localizedDescription
+                await MainActor.run { self.detailStatus = error.localizedDescription }
+            }
+        }
+    }
+
+    func startResumableDownload(_ entry: ResumableDownloadEntry, openWhenDone: Bool = false) {
+        var req = URLRequest(url: entry.url)
+        req.setValue(entry.authHeader, forHTTPHeaderField: "Authorization")
+        let task: URLSessionDownloadTask
+        if let rdata = entry.resumeData {
+            task = URLSession.shared.downloadTask(withResumeData: rdata) { [weak self] tmpUrl, resp, err in
+                self?.finishResumableDownload(entry, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
+            }
+            entry.resumeData = nil
+        } else {
+            task = URLSession.shared.downloadTask(with: req) { [weak self] tmpUrl, resp, err in
+                self?.finishResumableDownload(entry, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
+            }
+        }
+        entry.task = task
+        entry.isPaused = false
+        entry.status = "Downloading…"
+        entry.observation = task.progress.observe(\.fractionCompleted) { [weak self] prog, _ in
+            DispatchQueue.main.async {
+                entry.progress = prog.fractionCompleted
+                entry.status = "Downloading (\(Int(prog.fractionCompleted * 100))%)"
+                self?.objectWillChange.send()
+            }
+        }
+        task.resume()
+        objectWillChange.send()
+    }
+
+    private func finishResumableDownload(_ entry: ResumableDownloadEntry, tmpUrl: URL?, resp: URLResponse?, err: Error?, openWhenDone: Bool) {
+        DispatchQueue.main.async {
+            entry.observation?.invalidate()
+            entry.observation = nil
+            entry.task = nil
+            if entry.isPaused { return }
+            if let err {
+                entry.status = "Failed: \(err.localizedDescription)"
+                entry.isDone = true
+                self.objectWillChange.send()
+                return
+            }
+            guard let tmpUrl else { return }
+            let fname = resp?.suggestedFilename ?? "\(entry.id).bin"
+            let dir = URL(fileURLWithPath: entry.destDir)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(fname)
+            try? FileManager.default.removeItem(at: dest)
+            do {
+                try FileManager.default.moveItem(at: tmpUrl, to: dest)
+                entry.progress = 1.0
+                entry.status = "Completed (\(fname))"
+                entry.isDone = true
+                self.detailStatus = "Downloaded \(fname)"
+                if openWhenDone { NSWorkspace.shared.open(dest) }
+            } catch {
+                entry.status = "Save failed: \(error.localizedDescription)"
+                entry.isDone = true
+            }
+            self.objectWillChange.send()
+        }
+    }
+
+    func pauseDownload(_ entry: ResumableDownloadEntry) {
+        entry.isPaused = true
+        entry.status = "Paused (\(Int(entry.progress * 100))%)"
+        entry.task?.cancel { [weak self] data in
+            DispatchQueue.main.async {
+                entry.resumeData = data
+                self?.objectWillChange.send()
+            }
+        }
+        objectWillChange.send()
+    }
+
+    func cancelDownload(_ entry: ResumableDownloadEntry) {
+        entry.isPaused = false
+        entry.isDone = true
+        entry.status = "Cancelled"
+        entry.task?.cancel()
+        entry.task = nil
+        entry.resumeData = nil
+        objectWillChange.send()
+    }
+
+    func scanBulkInstallers(osFilter: String = "current") {
+        bulkSpaceSummary = "Scanning owned GOG games…"
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["bulk-scan-installers", "--os", osFilter], as: BulkScanPayload.self)
+            await MainActor.run {
+                self.bulkItems = res?.items ?? []
+                self.bulkSelectedIds = Set(self.bulkItems.map { $0.id })
+                if let sp = res?.space {
+                    self.bulkSpaceSummary = "\(sp.count) files • \(sp.total_human) required • \(sp.free_human) free"
+                } else {
+                    self.bulkSpaceSummary = "No offline installers found."
                 }
+            }
+        }
+    }
+
+    func syncLibraryFolderNow() {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["sync-folder"], as: SyncFolderPayload.self)
+            await MainActor.run {
+                self.statusMessage = res?.ok == true ? "Synced library metadata." : (res?.error ?? "Sync failed.")
+                self.load(sync: false)
+            }
+        }
+    }
+
+    func syncGogAccountTags() {
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(["sync-gog-tags"], as: [String: Int].self)
+            await MainActor.run {
+                self.statusMessage = "Synced GOG account tags and hidden games."
+                self.load(sync: false)
             }
         }
     }
@@ -1254,10 +1401,19 @@ struct ContentView: View {
                             .controlSize(.small)
                         }
                     }
-                    Section("Backup & Restore") {
+                    Section("Backup & Cross-Device Sync") {
                         HStack {
                             Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
                             Button("Restore Backup…") { vm.importBackupInteractive() }
+                        }
+                        HStack {
+                            Button("Sync GOG Tags & Hidden") { vm.syncGogAccountTags() }
+                            Button("Sync Folder Now") { vm.syncLibraryFolderNow() }
+                            Button("Bulk Offline Backup…") {
+                                vm.showPrefsSheet = false
+                                vm.showBulkBackupSheet = true
+                                vm.scanBulkInstallers()
+                            }
                         }
                     }
                     Section("Updates") {
@@ -1371,26 +1527,76 @@ struct ContentView: View {
                     Text("Downloads").font(.title2.bold())
                     Spacer()
                     Button("Clear Finished") {
-                        vm.downloads.removeAll { !$0.status.hasPrefix("Downloading") }
+                        vm.downloads.removeAll { $0.isDone }
                     }
                     Button("Done") { vm.showDownloadsSheet = false }.buttonStyle(.borderedProminent)
                 }
                 if vm.downloads.isEmpty {
                     ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
                 } else {
-                    List(vm.downloads, id: \.id) { d in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(d.title).font(.headline)
+                    List(vm.downloads) { d in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(d.title).font(.headline).lineLimit(1)
+                                Spacer()
+                                if !d.isDone {
+                                    Button(d.isPaused ? "Resume" : "Pause") {
+                                        if d.isPaused { vm.startResumableDownload(d) } else { vm.pauseDownload(d) }
+                                    }
+                                    .controlSize(.small)
+                                    Button("Cancel") { vm.cancelDownload(d) }.controlSize(.small)
+                                }
+                            }
                             Text(d.status).font(.caption).foregroundStyle(.secondary)
-                            if d.status.hasPrefix("Downloading") {
-                                ProgressView().progressViewStyle(.linear)
+                            if !d.isDone {
+                                ProgressView(value: d.progress).progressViewStyle(.linear)
                             }
                         }
                     }
                 }
             }
             .padding(20)
-            .frame(width: 460, height: 420)
+            .frame(width: 500, height: 440)
+        }
+        .sheet(isPresented: $vm.showBulkBackupSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Bulk Offline Installer Backup").font(.title2.bold())
+                    Spacer()
+                    Button("Rescan") { vm.scanBulkInstallers() }
+                    Button("Done") { vm.showBulkBackupSheet = false }
+                }
+                Text(vm.bulkSpaceSummary).font(.caption).foregroundStyle(.secondary)
+                List(vm.bulkItems) { item in
+                    HStack {
+                        Toggle(isOn: Binding(
+                            get: { vm.bulkSelectedIds.contains(item.id) },
+                            set: { on in if on { vm.bulkSelectedIds.insert(item.id) } else { vm.bulkSelectedIds.remove(item.id) } }
+                        )) {
+                            VStack(alignment: .leading) {
+                                Text(item.game_title).font(.callout.bold())
+                                Text("\(item.item_name) • \(item.size_text)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                HStack {
+                    Button("Select All") { vm.bulkSelectedIds = Set(vm.bulkItems.map { $0.id }) }
+                    Button("Select None") { vm.bulkSelectedIds.removeAll() }
+                    Spacer()
+                    Button("Download Selected (\(vm.bulkSelectedIds.count))") {
+                        for it in vm.bulkItems where vm.bulkSelectedIds.contains(it.id) {
+                            vm.downloadAndInstall(it.product_id, label: "\(it.game_title) — \(it.item_name)", downlink: it.downlink)
+                        }
+                        vm.showBulkBackupSheet = false
+                        vm.showDownloadsSheet = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(vm.bulkSelectedIds.isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 560, height: 500)
         }
         .sheet(isPresented: $vm.showSaveViewSheet) {
             VStack(alignment: .leading, spacing: 12) {
@@ -1597,7 +1803,7 @@ struct ContentView: View {
                 }
 
                 Button { vm.showDownloadsSheet = true } label: {
-                    let active = vm.downloads.filter { $0.status.hasPrefix("Downloading") }.count
+                    let active = vm.downloads.filter { !$0.isDone }.count
                     Label(active > 0 ? "Downloads (\(active))" : "Downloads", systemImage: "arrow.down.circle")
                 }
 

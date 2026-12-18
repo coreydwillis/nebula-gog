@@ -305,6 +305,53 @@ public sealed class GalaxyBuildApplyResponse
     [JsonPropertyName("error")] public string Error { get; set; } = "";
 }
 
+public sealed class ResolveDownloadResponse
+{
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("url")] public string Url { get; set; } = "";
+    [JsonPropertyName("auth_header")] public string AuthHeader { get; set; } = "";
+    [JsonPropertyName("dest_dir")] public string DestDir { get; set; } = "";
+    [JsonPropertyName("product_id")] public int ProductId { get; set; }
+}
+
+public sealed class BulkBackupItemRecord
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("product_id")] public int ProductId { get; set; }
+    [JsonPropertyName("game_title")] public string GameTitle { get; set; } = "";
+    [JsonPropertyName("item_name")] public string ItemName { get; set; } = "";
+    [JsonPropertyName("kind")] public string Kind { get; set; } = "installer";
+    [JsonPropertyName("os_name")] public string OsName { get; set; } = "";
+    [JsonPropertyName("size_text")] public string SizeText { get; set; } = "";
+    [JsonPropertyName("size_bytes")] public long SizeBytes { get; set; }
+    [JsonPropertyName("downlink")] public string Downlink { get; set; } = "";
+}
+
+public sealed class BulkBackupSpaceRecord
+{
+    [JsonPropertyName("count")] public int Count { get; set; }
+    [JsonPropertyName("total_bytes")] public long TotalBytes { get; set; }
+    [JsonPropertyName("free_bytes")] public long FreeBytes { get; set; }
+    [JsonPropertyName("total_human")] public string TotalHuman { get; set; } = "";
+    [JsonPropertyName("free_human")] public string FreeHuman { get; set; } = "";
+    [JsonPropertyName("fits")] public bool Fits { get; set; } = true;
+}
+
+public sealed class BulkScanResponse
+{
+    [JsonPropertyName("items")] public List<BulkBackupItemRecord> Items { get; set; } = new();
+    [JsonPropertyName("space")] public BulkBackupSpaceRecord Space { get; set; } = new();
+    [JsonPropertyName("dest_dir")] public string DestDir { get; set; } = "";
+}
+
+public sealed class SyncFolderResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("games_with_tags")] public int GamesWithTags { get; set; }
+    [JsonPropertyName("saved_views")] public int SavedViews { get; set; }
+    [JsonPropertyName("error")] public string Error { get; set; } = "";
+}
+
 internal sealed class BridgeEnvelope<T>
 {
     [JsonPropertyName("ok")] public bool Ok { get; set; }

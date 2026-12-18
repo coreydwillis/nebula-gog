@@ -261,6 +261,48 @@ struct GalaxyBuildApplyPayload: Decodable {
     let error: String?
 }
 
+struct ResolveDownloadPayload: Decodable {
+    let title: String
+    let url: String
+    let auth_header: String
+    let dest_dir: String
+    let product_id: Int
+}
+
+struct BulkBackupItem: Identifiable, Decodable {
+    let id: String
+    let product_id: Int
+    let game_title: String
+    let item_name: String
+    let kind: String
+    let os_name: String
+    let size_text: String
+    let size_bytes: Int
+    let downlink: String
+}
+
+struct BulkBackupSpace: Decodable {
+    let count: Int
+    let total_bytes: Int
+    let free_bytes: Int
+    let total_human: String
+    let free_human: String
+    let fits: Bool
+}
+
+struct BulkScanPayload: Decodable {
+    let items: [BulkBackupItem]
+    let space: BulkBackupSpace
+    let dest_dir: String
+}
+
+struct SyncFolderPayload: Decodable {
+    let ok: Bool
+    let games_with_tags: Int?
+    let saved_views: Int?
+    let error: String?
+}
+
 struct GalaxyBuildItem: Identifiable, Decodable {
     var id: String { build_id }
     let build_id: String
