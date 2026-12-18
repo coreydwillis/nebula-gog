@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.7" date="2026-12-18">
+      <description>
+        <p>Clicking any left-sidebar library section (including the currently selected one, such as All Games) or Saved View now reliably exits an open game detail page back to the library on Linux and macOS.</p>
+      </description>
+    </release>
     <release version="0.4.6" date="2026-12-18">
       <description>
         <p>Replaces SwiftUI AsyncImage on macOS with a high-concurrency, NSCache- and disk-backed CachedCoverImage loader, parallelizes store/achievements/stats/reviews/builds fetching in cli_bridge game-details, and adds in-memory game detail caching on macOS.</p>

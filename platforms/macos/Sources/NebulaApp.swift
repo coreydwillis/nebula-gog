@@ -1781,6 +1781,16 @@ struct ContentView: View {
             }
             .navigationTitle("Nebula")
             .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
+            .onChange(of: vm.selectedSection) { _, _ in
+                vm.selectedGame = nil
+            }
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    if vm.selectedGame != nil {
+                        vm.selectedGame = nil
+                    }
+                }
+            )
             .safeAreaInset(edge: .bottom) {
                 if vm.signedIn {
                     let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count

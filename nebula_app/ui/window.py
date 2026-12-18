@@ -369,7 +369,10 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
 
         # Sidebar
-        self.nav_list = Gtk.ListBox(css_classes=["navigation-sidebar"])
+        self.nav_list = Gtk.ListBox(
+            css_classes=["navigation-sidebar"],
+            activate_on_single_click=True,
+        )
         self.nav_rows: dict[str, Gtk.ListBoxRow] = {}
         for key, label, icon_name in FILTERS:
             row_box = Gtk.Box(spacing=12, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
@@ -380,6 +383,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.nav_rows[key] = row
             self.nav_list.append(row)
         self.nav_list.connect("row-selected", self._on_nav_selected)
+        self.nav_list.connect("row-activated", self._on_nav_selected)
 
         # Saved custom views section in sidebar
         side_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -891,8 +895,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         save_config(self.cfg)
         if sv.view_mode in self.view_buttons:
             self.view_buttons[sv.view_mode].set_active(True)
-        if self.nav_view.get_visible_page() == self.detail_nav_page:
-            self.nav_view.pop()
+        if self.nav_view.get_visible_page() != self.library_nav_page:
+            self.nav_view.pop_to_page(self.library_nav_page)
         self.split_view.set_show_content(True)
         self._update_content_title()
         self._render_library()
@@ -935,8 +939,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.selected_tags.clear()
         self.active_saved_view_name = ""
         self._update_content_title()
-        if self.nav_view.get_visible_page() == self.detail_nav_page:
-            self.nav_view.pop()
+        if self.nav_view.get_visible_page() != self.library_nav_page:
+            self.nav_view.pop_to_page(self.library_nav_page)
         self.split_view.set_show_content(True)
         self._render_library()
 
