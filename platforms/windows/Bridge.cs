@@ -24,6 +24,8 @@ public sealed class GameRecord
     [JsonPropertyName("version")] public string Version { get; set; } = "";
     [JsonPropertyName("category")] public string Category { get; set; } = "";
     [JsonPropertyName("works_on_windows")] public bool WorksOnWindows { get; set; }
+    [JsonPropertyName("works_on_linux")] public bool WorksOnLinux { get; set; }
+    [JsonPropertyName("works_on_mac")] public bool WorksOnMac { get; set; }
     [JsonPropertyName("installed")] public bool Installed { get; set; }
     [JsonPropertyName("install_dir")] public string InstallDir { get; set; } = "";
     [JsonPropertyName("cover_url")] public string CoverUrl { get; set; } = "";
