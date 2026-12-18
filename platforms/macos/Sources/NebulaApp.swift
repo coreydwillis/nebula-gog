@@ -30,7 +30,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var selectedGame: GameItem?
     @Published var selectedTagFilter: String? = nil
     @Published var viewMode: ViewMode = .grid
-    @Published var thumbSize: Double = 150
+    @Published var thumbSize: Double = 220
     @Published var searchText = ""
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
@@ -1740,10 +1740,10 @@ struct ContentView: View {
                         if vm.viewMode == .grid {
                             HStack(spacing: 6) {
                                 Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $vm.thumbSize, in: 140...360, step: 20) { editing in
+                                Slider(value: $vm.thumbSize, in: 120...360, step: 4) { editing in
                                     if !editing { vm.saveThumbSize(vm.thumbSize) }
                                 }
-                                .frame(width: 120)
+                                .frame(width: 130)
                                 Text("\(Int(vm.thumbSize)) px").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
@@ -1759,7 +1759,7 @@ struct ContentView: View {
                     case .grid:
                         ScrollView {
                             LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: vm.thumbSize, maximum: vm.thumbSize + 60), spacing: 16)],
+                                columns: [GridItem(.adaptive(minimum: vm.thumbSize, maximum: vm.thumbSize + 36), spacing: 16)],
                                 spacing: 16
                             ) {
                                 ForEach(vm.filteredGames) { game in

@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private string _viewMode = "grid";
     private GameRecord? _selectedGame;
     private string _updateReleaseUrl = "";
+    private readonly List<(Border Card, Border ImgBox)> _gridCardRefs = new();
+    private CancellationTokenSource? _thumbSaveCts;
 
     public MainWindow()
     {
@@ -67,7 +69,8 @@ public partial class MainWindow : Window
             if (lib.Config is not null)
             {
                 _autoFetchBonus = lib.Config.AutoFetchBonusContent;
-                ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 140, 360);
+                ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 120, 360);
+                ThumbSizeLabel.Text = $"{(int)Math.Round(ThumbSlider.Value)} px";
             }
             SavedViewsList.ItemsSource = _savedViews;
             RebuildTagFilterBar();
@@ -333,7 +336,8 @@ public partial class MainWindow : Window
     private void RenderGrid(List<GameRecord> games)
     {
         GamesWrapPanel.Children.Clear();
-        double artW = Math.Max(140, ThumbSlider.Value);
+        _gridCardRefs.Clear();
+        double artW = Math.Max(120, ThumbSlider.Value);
         double artH = Math.Round(artW * 9.0 / 16.0);
         double cardW = artW + 14;
         foreach (var game in games)
@@ -371,6 +375,7 @@ public partial class MainWindow : Window
             sp.Children.Add(new TextBlock { Text = g.Installed ? "Installed" : g.Category, FontSize = 11, Foreground = Brushes.Gray, TextTrimming = TextTrimming.CharacterEllipsis });
             card.Child = sp;
             card.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
+            _gridCardRefs.Add((card, imgBox));
             GamesWrapPanel.Children.Add(card);
         }
     }
@@ -802,8 +807,39 @@ public partial class MainWindow : Window
 
     private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (IsLoaded && _viewMode == "grid")
+        int px = (int)Math.Clamp(Math.Round(ThumbSlider.Value / 4.0) * 4.0, 120, 360);
+        if (ThumbSizeLabel is not null)
+            ThumbSizeLabel.Text = $"{px} px";
+        if (!IsLoaded || _viewMode != "grid") return;
+        if (_gridCardRefs.Count > 0)
+        {
+            double artW = px;
+            double artH = Math.Round(artW * 9.0 / 16.0);
+            double cardW = artW + 14;
+            foreach (var (card, imgBox) in _gridCardRefs)
+            {
+                card.Width = cardW;
+                imgBox.Width = artW;
+                imgBox.Height = artH;
+            }
+        }
+        else
+        {
             ApplyFilter();
+        }
+        _thumbSaveCts?.Cancel();
+        _thumbSaveCts = new CancellationTokenSource();
+        var token = _thumbSaveCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, token);
+                if (!token.IsCancellationRequested)
+                    await NebulaBridge.RunAsync<Dictionary<string, object>>("config", "--grid-thumb-size", px.ToString());
+            }
+            catch { }
+        }, token);
     }
 
     private async void GamesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

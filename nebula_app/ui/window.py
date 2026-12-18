@@ -153,7 +153,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.active_saved_view_name = ""
         self.search_text = ""
         self._search_timer_id = 0
-        self._size_timer_id = 0
+        self._size_save_timer_id = 0
+        self._grid_card_refs: list[tuple[Gtk.Box, Gtk.Widget, Gtk.Label]] = []
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
         self._texture_cache: dict[str, Gdk.Texture] = {}
@@ -662,7 +663,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         size_hdr.append(size_val_lbl)
         size_box.append(size_hdr)
 
-        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 140, 360, 20)
+        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 120, 360, 4)
+        size_scale.set_increments(4, 16)
         size_scale.set_draw_value(False)
         size_scale.set_value(cur_px)
         size_scale.connect("value-changed", self._on_thumbnail_slider_changed, size_val_lbl)
@@ -1254,6 +1256,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.empty_install_btn.set_visible(True)
 
     def _render_library(self) -> None:
+        self._grid_card_refs.clear()
         self._clear_container(self.flow_box)
         self._clear_container(self.list_box)
         self.details_store.remove_all()
@@ -1433,34 +1436,44 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def _get_thumbnail_size(self) -> int:
         raw = self.cfg.get("thumbnail_size")
-        if isinstance(raw, (int, float)) and 140 <= int(raw) <= 360:
+        if isinstance(raw, (int, float)) and 120 <= int(raw) <= 360:
             return int(raw)
         return {"compact": 160, "large": 300}.get(self.cfg.get("card_size", "medium"), 220)
 
     def _on_thumbnail_slider_changed(self, scale: Gtk.Scale, label: Gtk.Label) -> None:
-        px = int(round(scale.get_value() / 20.0) * 20)
-        px = max(140, min(360, px))
+        px = int(round(scale.get_value() / 4.0) * 4)
+        px = max(120, min(360, px))
         label.set_label(f"{px} px")
         if self.cfg.get("thumbnail_size") == px:
             return
         self.cfg["thumbnail_size"] = px
-        save_config(self.cfg)
-        if self._size_timer_id:
-            GLib.source_remove(self._size_timer_id)
-        self._size_timer_id = GLib.timeout_add(60, self._flush_thumbnail_resize)
+        self._resize_grid_cards_in_place(px)
+        if self._size_save_timer_id:
+            GLib.source_remove(self._size_save_timer_id)
+        self._size_save_timer_id = GLib.timeout_add(300, self._flush_thumbnail_config)
 
-    def _flush_thumbnail_resize(self) -> bool:
-        self._size_timer_id = 0
-        if self.cfg.get("view_mode", "grid") == "grid":
-            self._render_library()
+    def _resize_grid_cards_in_place(self, art_w: int) -> None:
+        if self.cfg.get("view_mode", "grid") != "grid":
+            return
+        art_h = max(68, int(round(art_w * 9.0 / 16.0)))
+        card_w = art_w + 16
+        max_chars = max(12, int(art_w / 8))
+        for card, art_box, title in self._grid_card_refs:
+            card.set_size_request(card_w, -1)
+            art_box.set_size_request(art_w, art_h)
+            title.set_max_width_chars(max_chars)
+
+    def _flush_thumbnail_config(self) -> bool:
+        self._size_save_timer_id = 0
+        save_config(self.cfg)
         return False
 
     def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
         art_w = self._get_thumbnail_size()
-        art_h = max(78, int(round(art_w * 9.0 / 16.0)))
+        art_h = max(68, int(round(art_w * 9.0 / 16.0)))
         card_w = art_w + 16
-        icon_px = max(28, int(art_h * 0.45))
-        max_chars = max(14, int(art_w / 8))
+        icon_px = max(24, int(art_h * 0.45))
+        max_chars = max(12, int(art_w / 8))
 
         card = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -1469,7 +1482,8 @@ class LauncherWindow(Adw.ApplicationWindow):
             css_classes=["gog-card"],
         )
         card.set_size_request(card_w, -1)
-        card.append(self._make_art_widget(entry, art_w, art_h, icon_px, "gog-cover"))
+        art_widget = self._make_art_widget(entry, art_w, art_h, icon_px, "gog-cover")
+        card.append(art_widget)
 
         title = Gtk.Label(
             label=entry.title,
@@ -1478,6 +1492,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             max_width_chars=max_chars,
             css_classes=["heading"],
         )
+        self._grid_card_refs.append((card, art_widget, title))
         card.append(title)
 
         badges = self._make_badges_box(entry)

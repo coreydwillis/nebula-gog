@@ -54,7 +54,7 @@ public sealed class SavedViewRecord
 public sealed class ConfigRecord
 {
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
-    [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 150;
+    [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 220;
 }
 
 public sealed class LibraryResponse

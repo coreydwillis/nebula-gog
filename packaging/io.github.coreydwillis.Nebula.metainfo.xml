@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.2" date="2026-12-17">
+      <description>
+        <p>Makes the Thumbnail Size slider silky smooth across Linux, macOS, and Windows by resizing existing grid cards in-place without rebuilding widgets or re-decoding cover images, debouncing config writes, and switching to finer 4 px increments (120 px to 360 px).</p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-17">
       <description>
         <p>Major UI polish across Linux, macOS, and Windows: upgrades GOG cover art to Retina 2x resolution, fixes clipped 16:9 thumbnail scaling at all slider sizes, redesigns macOS into a spacious native 2-column NavigationSplitView matching Linux, and adds high-quality clipped card rendering on Windows.</p>

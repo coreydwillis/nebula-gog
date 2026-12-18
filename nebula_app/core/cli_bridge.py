@@ -474,7 +474,7 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
-        cfg["grid_thumb_size"] = max(140, min(360, int(args.grid_thumb_size)))
+        cfg["grid_thumb_size"] = max(120, min(360, int(args.grid_thumb_size)))
     save_config(cfg)
     return cfg
 
