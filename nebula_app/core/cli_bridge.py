@@ -479,6 +479,8 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         valid = {k for k, _ in ALL_DETAILS_COLUMNS}
         raw_cols = [c.strip().lower() for c in str(args.details_columns).split(",") if c.strip()]
         cfg["details_columns"] = [c for c in raw_cols if c in valid]
+    if getattr(args, "theme", None) in ("system", "light", "dark"):
+        cfg["theme"] = args.theme
     save_config(cfg)
     return cfg
 
@@ -669,6 +671,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
     p_cfg.add_argument("--details-columns", default=None)
+    p_cfg.add_argument("--theme", choices=("system", "light", "dark"), default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
 
     p_bld = sub.add_parser("builds")

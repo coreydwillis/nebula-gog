@@ -69,6 +69,7 @@ public sealed class ConfigRecord
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
     [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 220;
     [JsonPropertyName("details_columns")] public List<string>? DetailsColumns { get; set; }
+    [JsonPropertyName("theme")] public string Theme { get; set; } = "system";
 }
 
 public sealed class LibraryResponse

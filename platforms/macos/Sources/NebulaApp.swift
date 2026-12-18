@@ -92,7 +92,16 @@ final class NebulaViewModel: ObservableObject {
     @Published var hasLoaded = false
     @Published var dismissedOnboarding = false
     @Published var autoFetchBonusContent = false
+    @Published var theme: String = "system"
     @Published var cometStatus: CometStatusPayload? = nil
+
+    var preferredColorScheme: ColorScheme? {
+        switch theme {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
+        }
+    }
     @Published var updateInfo: UpdateCheckPayload? = nil
     @Published var isUpdating = false
 
@@ -182,6 +191,7 @@ final class NebulaViewModel: ObservableObject {
                         self.autoFetchBonusContent = cfg.auto_fetch_bonus_content ?? false
                         if let sz = cfg.grid_thumb_size { self.thumbSize = Double(sz) }
                         if let cols = cfg.details_columns { self.detailsColumns = Set(cols) }
+                        if let th = cfg.theme { self.theme = th }
                     }
                     if let sel = self.selectedGame,
                        let updated = lib.games.first(where: { $0.key == sel.key }) {
@@ -769,6 +779,16 @@ final class NebulaViewModel: ObservableObject {
             ["config-set", "--auto-fetch-bonus-content", enabled ? "true" : "false"],
             as: ConfigPayload.self
         )
+    }
+
+    func setTheme(_ newTheme: String) {
+        theme = newTheme
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(
+                ["config-set", "--theme", newTheme],
+                as: ConfigPayload.self
+            )
+        }
     }
 
     func saveThumbSize(_ size: Double) {
@@ -1419,6 +1439,17 @@ struct ContentView: View {
                             vm.showLoginSheet = true
                         }
                     }
+                    Section("Appearance") {
+                        Picker("Theme", selection: Binding(
+                            get: { vm.theme },
+                            set: { vm.setTheme($0) }
+                        )) {
+                            Text("Follow System").tag("system")
+                            Text("Light").tag("light")
+                            Text("Dark").tag("dark")
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     Section("Downloads") {
                         Toggle("Always Download Bonus Content", isOn: Binding(
                             get: { vm.autoFetchBonusContent },
@@ -1660,6 +1691,7 @@ struct ContentView: View {
             .frame(width: 340)
         }
         .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadFriends() }
+        .preferredColorScheme(vm.preferredColorScheme)
     }
 
     private var librarySplitView: some View {

@@ -58,6 +58,7 @@ struct ConfigPayload: Decodable {
     let auto_fetch_bonus_content: Bool?
     let grid_thumb_size: Int?
     let details_columns: [String]?
+    let theme: String?
     let install_root: String?
     let default_backup_filename: String?
 }

@@ -4,7 +4,20 @@
         Title="Nebula — GOG Companion"
         Width="1180" Height="740"
         MinWidth="760" MinHeight="500"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBg}"
+        Foreground="{DynamicResource TextPrimary}">
+    <Window.Resources>
+        <SolidColorBrush x:Key="WindowBg" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="SidebarBg" Color="#F3F4F6"/>
+        <SolidColorBrush x:Key="InspectorBg" Color="#FAFAFA"/>
+        <SolidColorBrush x:Key="CardBg" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="CardBorder" Color="#E1E4E8"/>
+        <SolidColorBrush x:Key="DividerBrush" Color="#E0E0E0"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#18181B"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#666666"/>
+        <SolidColorBrush x:Key="ChatHistoryBg" Color="#FAFAFA"/>
+    </Window.Resources>
     <DockPanel>
         <!-- Update Banner -->
         <Border x:Name="UpdateBanner" DockPanel.Dock="Top" Background="#E6F0FF" Padding="12,8" Visibility="Collapsed">
@@ -18,7 +31,7 @@
         </Border>
 
         <!-- First-Launch Welcome Onboarding -->
-        <Grid x:Name="OnboardingOverlay" Visibility="Collapsed" Background="White">
+        <Grid x:Name="OnboardingOverlay" Visibility="Collapsed" Background="{DynamicResource WindowBg}">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
                 <TextBlock Text="Welcome to Nebula" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,10"/>
                 <TextBlock Text="Sign in with your GOG account to browse your library, sync official GOG Galaxy Cloud Saves, track achievements, and install community launchers and official GOG mods."
@@ -42,7 +55,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Sidebar -->
-            <DockPanel Grid.Column="0" Background="#F3F3F3" LastChildFill="True">
+            <DockPanel Grid.Column="0" Background="{DynamicResource SidebarBg}" LastChildFill="True">
                 <TextBlock DockPanel.Dock="Top" Text="Nebula" FontSize="20" FontWeight="SemiBold" Margin="16,16,16,8"/>
                 <StackPanel DockPanel.Dock="Bottom" Margin="12">
                     <Border x:Name="FriendsDrawer" Visibility="Collapsed" Background="White" BorderBrush="#D8D8D8"
@@ -167,7 +180,7 @@
             </DockPanel>
 
             <!-- Right Detail Inspector -->
-            <Border Grid.Column="2" BorderBrush="#E0E0E0" BorderThickness="1,0,0,0" Background="#FAFAFA">
+            <Border Grid.Column="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,0,0,0" Background="{DynamicResource InspectorBg}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
                     <StackPanel x:Name="DetailPanel">
                         <TextBlock Text="Select a game to view details, cloud saves, mods, tags, and achievements."
@@ -180,14 +193,14 @@
             <GridSplitter x:Name="DockedChatSplitter" Grid.Column="3" Width="5" Visibility="Collapsed"
                           HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#DDD"/>
             <Border x:Name="DockedChatPanel" Grid.Column="4" MinWidth="240" MaxWidth="520" Visibility="Collapsed"
-                    BorderBrush="#E0E0E0" BorderThickness="1,0,0,0" Background="White">
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,0,0,0" Background="{DynamicResource WindowBg}">
                 <DockPanel LastChildFill="True">
                     <DockPanel DockPanel.Dock="Top" Margin="12,10">
                         <Button Content="✕" Padding="6,2" DockPanel.Dock="Right" Click="CloseDockedChat_Click"/>
                         <Button Content="↻" Padding="6,2" DockPanel.Dock="Right" Margin="0,0,4,0" Click="RefreshDockedChat_Click"/>
                         <StackPanel>
                             <TextBlock x:Name="DockedChatTitle" Text="Chat" FontWeight="SemiBold" FontSize="14"/>
-                            <TextBlock x:Name="DockedChatSub" Text="" FontSize="11" Foreground="Gray"/>
+                            <TextBlock x:Name="DockedChatSub" Text="" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                         </StackPanel>
                     </DockPanel>
                     <DockPanel DockPanel.Dock="Bottom" Margin="10">
@@ -195,7 +208,8 @@
                         <TextBox x:Name="DockedChatInput" Padding="6,4" KeyDown="DockedChatInput_KeyDown"/>
                     </DockPanel>
                     <TextBox x:Name="DockedChatHistory" Margin="10,0" IsReadOnly="True" TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="#FAFAFA" Padding="8"/>
+                             VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="{DynamicResource ChatHistoryBg}"
+                             Foreground="{DynamicResource TextPrimary}" Padding="8"/>
                 </DockPanel>
             </Border>
         </Grid>

@@ -20,12 +20,13 @@
   background-color: alpha(currentColor, 0.035);
   outline: 1px solid alpha(currentColor, 0.08);
   outline-offset: -1px;
-  transition: background-color 150ms ease, outline-color 150ms ease;
+  transition: background-color 160ms ease, outline-color 160ms ease, box-shadow 160ms ease;
 }
 
 .gog-card-btn:hover .gog-card {
   background-color: alpha(currentColor, 0.075);
   outline-color: alpha(@accent_bg_color, 0.55);
+  box-shadow: 0 4px 12px alpha(black, 0.14);
 }
 
 .gog-tag-pill {
