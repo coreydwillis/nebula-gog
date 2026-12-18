@@ -1076,21 +1076,49 @@ class LauncherWindow(Adw.ApplicationWindow):
             except Exception as exc:
                 self.show_toast(f"Could not launch {companion.name}: {exc}")
                 return
-        try:
-            um = get_user_meta(entry.key)
-            proc = launch_installed_game(
-                Path(entry.install_dir),
-                runner_kind=entry.runner_kind,
-                runner_path=entry.runner_path,
-                extra_args=um.launch_args,
-                extra_env=parse_env_vars(um.env_vars),
-            )
-            track_process_playtime(
-                entry.key, proc, product_id=entry.product_id, game_title=entry.title
-            )
-            self.show_toast(f"Launching {entry.title}…")
-        except Exception as exc:
-            self.show_toast(f"Could not launch: {exc}")
+
+        from ..core.cloud_saves import auto_sync_cloud_saves, is_auto_cloud_sync_enabled
+
+        do_sync = bool(entry.product_id and is_auto_cloud_sync_enabled(entry.key))
+        self.show_toast(
+            f"Syncing cloud saves and launching {entry.title}…"
+            if do_sync
+            else f"Launching {entry.title}…"
+        )
+
+        def worker() -> None:
+            if do_sync:
+                auto_sync_cloud_saves(
+                    entry.product_id, entry.key, entry.install_dir, mode="sync"
+                )
+            try:
+                um = get_user_meta(entry.key)
+                proc = launch_installed_game(
+                    Path(entry.install_dir),
+                    runner_kind=entry.runner_kind,
+                    runner_path=entry.runner_path,
+                    extra_args=um.launch_args,
+                    extra_env=parse_env_vars(um.env_vars),
+                )
+                track_process_playtime(
+                    entry.key,
+                    proc,
+                    product_id=entry.product_id,
+                    game_title=entry.title,
+                    install_dir=entry.install_dir,
+                    on_cloud_synced=lambda up, down: (
+                        GLib.idle_add(
+                            self.show_toast,
+                            f"Cloud saves synced for {entry.title} (↑{up} ↓{down}).",
+                        )
+                        if (up or down)
+                        else None
+                    ),
+                )
+            except Exception as exc:
+                GLib.idle_add(self.show_toast, f"Could not launch: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _get_thumbnail_size(self) -> int:
         raw = self.cfg.get("thumbnail_size")

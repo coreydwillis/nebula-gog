@@ -144,6 +144,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         self.notif_switch.connect("notify::active", self._on_notifications_toggled)
 
+        self.auto_cloud_switch = Adw.SwitchRow(
+            title="Automatic Cloud Save Sync",
+            subtitle="Sync GOG Cloud Saves automatically on install, launch, and when games close.",
+            active=bool(self.cfg.get("auto_cloud_sync", True)),
+        )
+        self.auto_cloud_switch.connect("notify::active", self._on_auto_cloud_toggled)
+
         comet_sub = (
             f"Installed ({cs['version']})" if cs.get("installed") and cs.get("version")
             else ("Installed" if cs.get("installed") else "Not installed")
@@ -174,6 +181,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             "Open-source GOG Galaxy Communication Service daemon.",
             self.comet_switch,
             self.comet_row,
+            self.auto_cloud_switch,
             self.notif_switch,
         )
         comet_group.add(self.comet_progress)
@@ -459,6 +467,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     def _on_notifications_toggled(self, row: Adw.SwitchRow, _param) -> None:
         self.cfg["enable_notifications"] = bool(row.get_active())
+        save_config(self.cfg)
+
+    def _on_auto_cloud_toggled(self, row: Adw.SwitchRow, _param) -> None:
+        self.cfg["auto_cloud_sync"] = bool(row.get_active())
         save_config(self.cfg)
 
     def _on_download_comet(self) -> None:

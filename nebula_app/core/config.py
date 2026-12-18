@@ -120,6 +120,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "default_runner": "newest-proton",
     "create_desktop_shortcut": True,
     "auto_fetch_bonus_content": False,
+    "auto_cloud_sync": True,
     "enable_comet": True,
     "comet_user_configured": False,
     "enable_notifications": True,

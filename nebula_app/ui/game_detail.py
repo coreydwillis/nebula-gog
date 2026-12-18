@@ -19,7 +19,9 @@ from ..core.achievements import (  # noqa: E402
 )
 from ..core.cloud_saves import (  # noqa: E402
     CloudNotSupportedError,
+    auto_sync_cloud_saves,
     get_cloud_folder,
+    is_auto_cloud_sync_enabled,
     open_cloud_session,
     set_cloud_folder,
     sync_cloud_saves,
@@ -1117,6 +1119,24 @@ class GameDetailView(Gtk.ScrolledWindow):
         saved_dir = get_cloud_folder(entry.key)
         folder_text = str(saved_dir) if saved_dir else "Auto-detect (or choose save folder for Linux ports)"
         folder_btn = button("Choose Folder…", lambda e=entry: self._pick_cloud_folder(e))
+        um = get_user_meta(entry.key)
+        auto_sync_switch = Adw.SwitchRow(
+            title="Auto-Sync Cloud Saves",
+            subtitle="Automatically sync GOG cloud saves on launch and when the game closes.",
+            active=bool(um.cloud_sync_enabled),
+        )
+
+        def _on_cloud_toggle(row: Adw.SwitchRow, _pspec, k=entry.key) -> None:
+            m = get_user_meta(k)
+            m.cloud_sync_enabled = bool(row.get_active())
+            save_user_meta(k, m)
+            self.on_toast(
+                "Auto cloud sync enabled for this game."
+                if m.cloud_sync_enabled
+                else "Auto cloud sync disabled for this game."
+            )
+
+        auto_sync_switch.connect("notify::active", _on_cloud_toggle)
         self.cloud_folder_row = action_row("Local Save Folder", folder_text, folder_btn)
 
         card = Gtk.Box(
@@ -1170,6 +1190,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         return group(
             "GOG Cloud Saves",
             "Official GOG Galaxy cloud save synchronization.",
+            auto_sync_switch,
             self.cloud_folder_row,
             actions_row,
         )
@@ -1566,30 +1587,54 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _on_play(self) -> None:
         if not self.entry:
             return
+        entry = self.entry
         companion = should_launch_with_companion(
-            self.entry.title, self.entry.key, self.entry.product_id
+            entry.title, entry.key, entry.product_id
         )
         if companion:
-            self._launch_companion(companion, self.entry)
+            self._launch_companion(companion, entry)
             return
-        try:
-            um = get_user_meta(self.entry.key)
-            proc = launch_installed_game(
-                Path(self.entry.install_dir),
-                runner_kind=self.entry.runner_kind,
-                runner_path=self.entry.runner_path,
-                extra_args=um.launch_args,
-                extra_env=parse_env_vars(um.env_vars),
-            )
-            track_process_playtime(
-                self.entry.key,
-                proc,
-                product_id=self.entry.product_id,
-                game_title=self.entry.title,
-            )
-            self.on_toast(f"Launching {self.entry.title}…")
-        except Exception as exc:
-            self.on_toast(f"Could not launch: {exc}")
+
+        do_sync = bool(entry.product_id and is_auto_cloud_sync_enabled(entry.key))
+        self.on_toast(
+            f"Syncing cloud saves and launching {entry.title}…"
+            if do_sync
+            else f"Launching {entry.title}…"
+        )
+
+        def worker() -> None:
+            if do_sync:
+                auto_sync_cloud_saves(
+                    entry.product_id, entry.key, entry.install_dir, mode="sync"
+                )
+            try:
+                um = get_user_meta(entry.key)
+                proc = launch_installed_game(
+                    Path(entry.install_dir),
+                    runner_kind=entry.runner_kind,
+                    runner_path=entry.runner_path,
+                    extra_args=um.launch_args,
+                    extra_env=parse_env_vars(um.env_vars),
+                )
+                track_process_playtime(
+                    entry.key,
+                    proc,
+                    product_id=entry.product_id,
+                    game_title=entry.title,
+                    install_dir=entry.install_dir,
+                    on_cloud_synced=lambda up, down: (
+                        GLib.idle_add(
+                            self.on_toast,
+                            f"Cloud saves synced for {entry.title} (↑{up} ↓{down}).",
+                        )
+                        if (up or down)
+                        else None
+                    ),
+                )
+            except Exception as exc:
+                GLib.idle_add(self.on_toast, f"Could not launch: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_shortcut_toggled(self, row: Adw.SwitchRow, _param) -> None:
         if not self.entry:

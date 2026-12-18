@@ -83,8 +83,11 @@ def track_process_playtime(
     *,
     product_id: int = 0,
     game_title: str = "",
+    install_dir: str = "",
+    on_cloud_synced: Any = None,
 ) -> None:
-    """Tracks elapsed time of a launched game process and syncs GOG presence/playtime."""
+    """Tracks elapsed time of a launched game process and runs post-exit GOG hooks
+    (presence clear, cloud playtime upload, and automatic cloud save sync)."""
     started = time.monotonic()
     start_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -111,6 +114,25 @@ def track_process_playtime(
                     report_playing_presence(product_id, game_title, playing=False)
                 if elapsed >= 60:
                     push_cloud_playtime_session(product_id, start_iso, end_iso)
+            except Exception:
+                pass
+            try:
+                from .cloud_saves import auto_sync_cloud_saves
+
+                res = auto_sync_cloud_saves(
+                    product_id, game_key, install_dir, mode="sync"
+                )
+                if res is not None:
+                    up, down = res
+                    if callable(on_cloud_synced):
+                        on_cloud_synced(up, down)
+                    if (up or down) and game_title:
+                        from .notifications import send_desktop_notification
+
+                        send_desktop_notification(
+                            f"{game_title} — Cloud Saves Synced",
+                            f"Uploaded {up}, downloaded {down} save file(s) to GOG Cloud.",
+                        )
             except Exception:
                 pass
 

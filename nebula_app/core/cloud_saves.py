@@ -462,3 +462,40 @@ def sync_cloud_saves(
     if on_progress:
         on_progress(1.0, "Cloud saves up to date")
     return uploaded, downloaded
+
+
+def is_auto_cloud_sync_enabled(game_key: str) -> bool:
+    """Returns True when automatic GOG Cloud Save sync is enabled globally and for game_key."""
+    from .config import load_config
+    from .user_data import get_user_meta
+
+    if not load_config().get("auto_cloud_sync", True):
+        return False
+    return bool(get_user_meta(game_key).cloud_sync_enabled)
+
+
+def auto_sync_cloud_saves(
+    product_id: int,
+    game_key: str,
+    install_dir: str = "",
+    *,
+    mode: str = "sync",
+) -> tuple[int, int] | None:
+    """Best-effort automatic cloud save sync (on install, launch, or game exit).
+
+    Returns (uploaded, downloaded) when a sync ran, or None if disabled,
+    unsigned, offline, or the game does not support GOG Cloud Storage.
+    """
+    if not product_id or not game_key:
+        return None
+    if not is_auto_cloud_sync_enabled(game_key):
+        return None
+    try:
+        session = open_cloud_session(
+            product_id=product_id,
+            game_key=game_key,
+            install_dir=install_dir,
+        )
+        return sync_cloud_saves(session, game_key, mode=mode)
+    except Exception:
+        return None

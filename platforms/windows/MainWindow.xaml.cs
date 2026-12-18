@@ -626,8 +626,25 @@ public partial class MainWindow : Window
         if (!g.Installed) return;
         try
         {
-            await NebulaBridge.RunAsync<Dictionary<string, int>>("launch", g.Key, g.InstallDir);
-            StatusText.Text = $"Launching {g.Title}…";
+            StatusText.Text = $"Syncing cloud saves and launching {g.Title}…";
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var res = await NebulaBridge.RunAsync<Dictionary<string, int>>(
+                        "launch", g.Key, g.InstallDir,
+                        "--product-id", g.ProductId.ToString(),
+                        "--game-title", g.Title,
+                        "--wait");
+                    res.TryGetValue("cloud_uploaded", out var up);
+                    res.TryGetValue("cloud_downloaded", out var down);
+                    if (up > 0 || down > 0)
+                    {
+                        Dispatcher.Invoke(() => StatusText.Text = $"Cloud saves synced for {g.Title} (↑{up} ↓{down}).");
+                    }
+                }
+                catch { }
+            });
         }
         catch (Exception ex)
         {
@@ -924,6 +941,13 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(cometCheck);
         sp.Children.Add(cometBtn);
+
+        var autoCloudCheck = new CheckBox { Content = "Automatic Cloud Save Sync (on launch & exit)", IsChecked = true, Margin = new Thickness(0, 0, 0, 6) };
+        autoCloudCheck.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-cloud-sync", autoCloudCheck.IsChecked == true ? "true" : "false");
+        };
+        sp.Children.Add(autoCloudCheck);
 
         var notifCheck = new CheckBox { Content = "Enable Desktop Notifications", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
         notifCheck.Click += async (_, _) =>

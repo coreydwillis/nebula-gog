@@ -28,6 +28,7 @@ class UserGameMeta:
     custom_cover: str = ""   # path to custom cover image
     launch_args: str = ""
     env_vars: str = ""       # space-separated KEY=VALUE pairs
+    cloud_sync_enabled: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +38,7 @@ class UserGameMeta:
             "custom_cover": self.custom_cover,
             "launch_args": self.launch_args,
             "env_vars": self.env_vars,
+            "cloud_sync_enabled": self.cloud_sync_enabled,
         }
 
     @classmethod
@@ -48,6 +50,7 @@ class UserGameMeta:
             custom_cover=str(data.get("custom_cover") or ""),
             launch_args=str(data.get("launch_args") or ""),
             env_vars=str(data.get("env_vars") or ""),
+            cloud_sync_enabled=bool(data.get("cloud_sync_enabled", True)),
         )
 
 

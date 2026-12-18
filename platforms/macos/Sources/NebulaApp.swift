@@ -47,6 +47,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var dlcPayload: GameDlcsPayload? = nil
     @Published var compareAchievements: CompareAchievementsPayload? = nil
     @Published var enableNotifications: Bool = true
+    @Published var autoCloudSync: Bool = true
     @Published var showSaveViewSheet = false
     @Published var newViewName = ""
     @Published var loginRedirectInput = ""
@@ -343,6 +344,14 @@ final class NebulaViewModel: ObservableObject {
         )
     }
 
+    func setAutoCloudSync(_ enabled: Bool) {
+        autoCloudSync = enabled
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--auto-cloud-sync", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+    }
+
     func checkForUpdate(silent: Bool = true) {
         Task.detached {
             let upd = try? NebulaBridge.shared.run(["check-update"], as: UpdateCheckPayload.self)
@@ -473,8 +482,20 @@ final class NebulaViewModel: ObservableObject {
 
     func launch(_ game: GameItem) {
         guard game.installed, !game.install_dir.isEmpty else { return }
-        _ = try? NebulaBridge.shared.run(["launch", game.key, game.install_dir], as: [String: Int].self)
-        detailStatus = "Launching \(game.title)…"
+        detailStatus = "Syncing cloud saves and launching \(game.title)…"
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["launch", game.key, game.install_dir, "--product-id", "\(game.product_id)", "--game-title", game.title, "--wait"],
+                as: [String: Int].self
+            )
+            await MainActor.run {
+                let up = res?["cloud_uploaded"] ?? 0
+                let down = res?["cloud_downloaded"] ?? 0
+                if up > 0 || down > 0 {
+                    self.detailStatus = "Cloud saves synced for \(game.title) (↑\(up) ↓\(down))."
+                }
+            }
+        }
     }
 
     func downloadAndInstall(_ productId: Int, label: String) {
@@ -1199,6 +1220,10 @@ struct ContentView: View {
                         Toggle("Enable Comet Galaxy SDK Bridge", isOn: Binding(
                             get: { vm.cometStatus?.enabled ?? false },
                             set: { vm.setCometEnabled($0) }
+                        ))
+                        Toggle("Automatic Cloud Save Sync", isOn: Binding(
+                            get: { vm.autoCloudSync },
+                            set: { vm.setAutoCloudSync($0) }
                         ))
                         Toggle("Desktop Notifications", isOn: Binding(
                             get: { vm.enableNotifications },

@@ -20,7 +20,7 @@ from .achievements import (
     fetch_game_achievements,
 )
 from .backup import default_backup_filename, export_backup, import_backup
-from .cloud_saves import open_cloud_session, sync_cloud_saves
+from .cloud_saves import auto_sync_cloud_saves, open_cloud_session, sync_cloud_saves
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
@@ -401,6 +401,8 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         return cfg
     if getattr(args, "enable_notifications", None) is not None:
         cfg["enable_notifications"] = args.enable_notifications.lower() in ("1", "true", "yes")
+    if getattr(args, "auto_cloud_sync", None) is not None:
+        cfg["auto_cloud_sync"] = args.auto_cloud_sync.lower() in ("1", "true", "yes")
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
@@ -477,6 +479,8 @@ def _cmd_set_meta(args: argparse.Namespace) -> Any:
         um.launch_args = args.launch_args
     if args.env_vars is not None:
         um.env_vars = args.env_vars
+    if getattr(args, "cloud_sync", None) is not None:
+        um.cloud_sync_enabled = args.cloud_sync.lower() in ("1", "true", "yes")
     save_user_meta(args.game_key, um)
     return um.to_dict()
 
@@ -488,6 +492,10 @@ def _cmd_verify(args: argparse.Namespace) -> Any:
 
 def _cmd_launch(args: argparse.Namespace) -> Any:
     um = get_user_meta(args.game_key)
+    pid_num = int(getattr(args, "product_id", 0) or 0)
+    title = getattr(args, "game_title", "") or ""
+    if pid_num:
+        auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
     proc = launch_installed_game(
         Path(args.install_dir),
         runner_kind=args.runner_kind or "native",
@@ -495,7 +503,42 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
         extra_args=um.launch_args,
         extra_env=parse_env_vars(um.env_vars),
     )
-    track_process_playtime(args.game_key, proc)
+    if getattr(args, "wait", False):
+        # Synchronous lifecycle for macOS/Windows background tasks: wait for exit,
+        # record playtime, push cloud playtime, and sync cloud saves back to GOG.
+        import time
+        from datetime import datetime, timezone
+        from .galaxy_social import push_cloud_playtime_session, report_playing_presence
+        from .playtime import record_session
+
+        started = time.monotonic()
+        start_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if pid_num and title:
+            report_playing_presence(pid_num, title, playing=True)
+        proc.wait()
+        elapsed = time.monotonic() - started
+        record_session(args.game_key, elapsed)
+        synced = None
+        if pid_num:
+            end_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if title:
+                report_playing_presence(pid_num, title, playing=False)
+            if elapsed >= 60:
+                push_cloud_playtime_session(pid_num, start_iso, end_iso)
+            synced = auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
+        return {
+            "pid": proc.pid,
+            "elapsed_seconds": int(elapsed),
+            "cloud_uploaded": synced[0] if synced else 0,
+            "cloud_downloaded": synced[1] if synced else 0,
+        }
+    track_process_playtime(
+        args.game_key,
+        proc,
+        product_id=pid_num,
+        game_title=title,
+        install_dir=args.install_dir,
+    )
     return {"pid": proc.pid}
 
 
@@ -548,6 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--auto-fetch-bonus-content", default=None)
     p_cfg.add_argument("--enable-comet", default=None)
     p_cfg.add_argument("--enable-notifications", default=None)
+    p_cfg.add_argument("--auto-cloud-sync", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
@@ -603,6 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     p_meta.add_argument("--hidden", default=None)
     p_meta.add_argument("--launch-args", default=None)
     p_meta.add_argument("--env-vars", default=None)
+    p_meta.add_argument("--cloud-sync", default=None)
     p_meta.set_defaults(fn=_cmd_set_meta)
 
     p_ver = sub.add_parser("verify")
@@ -614,6 +659,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("install_dir")
     p_run.add_argument("--runner-kind", default="native")
     p_run.add_argument("--runner-path", default="")
+    p_run.add_argument("--product-id", type=int, default=0)
+    p_run.add_argument("--game-title", default="")
+    p_run.add_argument("--wait", action="store_true")
     p_run.set_defaults(fn=_cmd_launch)
 
     p_be = sub.add_parser("backup-export")

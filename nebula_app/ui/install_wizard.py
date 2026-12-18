@@ -586,6 +586,19 @@ class InstallWizard(Adw.Window):
                             "You can install it later from the game's page."
                         )
 
+                if self.product_id:
+                    try:
+                        from ..core.cloud_saves import auto_sync_cloud_saves
+
+                        on_log("Checking GOG Cloud Saves…")
+                        res = auto_sync_cloud_saves(
+                            self.product_id, key, str(self.install_dir), mode="download"
+                        )
+                        if res and res[1] > 0:
+                            on_log(f"Downloaded {res[1]} cloud save file(s) from GOG Cloud.")
+                    except Exception:
+                        pass
+
                 GLib.idle_add(
                     self._on_install_success,
                     key,
