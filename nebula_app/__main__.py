@@ -31,10 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     args, remaining = parser.parse_known_args(argv)
 
     if args.launch:
-        from .core.config import load_config, load_installed_games
-        from .core.playtime import track_process
-        from .core.runner import discover_runners, launch_game, pick_default_runner
-        from .core.user_data import get_user_meta
+        import threading
+        from .core.cloud_saves import auto_sync_cloud_saves
+        from .core.config import load_installed_games
+        from .core.playtime import track_process_playtime
+        from .core.runner import launch_installed_game
+        from .core.user_data import get_user_meta, parse_env_vars
 
         installed = load_installed_games()
         rec = installed.get(args.launch)
@@ -45,25 +47,31 @@ def main(argv: list[str] | None = None) -> int:
         title = rec.get("title") or args.launch
         pid = int(rec.get("product_id") or 0)
         um = get_user_meta(args.launch)
-        cfg = load_config()
-        runners = discover_runners()
-        runner = pick_default_runner(runners, cfg.get("default_runner", "newest-proton"))
-        proc = launch_game(
+        if pid:
+            try:
+                auto_sync_cloud_saves(pid, args.launch, str(install_dir), mode="sync")
+            except Exception:
+                pass
+        proc = launch_installed_game(
             install_dir,
-            runner=runner,
+            runner_kind=rec.get("runner_kind") or "native",
+            runner_path=rec.get("runner_path") or "",
+            exe_relpath=rec.get("exe_relpath") or "",
             extra_args=um.launch_args,
-            env_vars_text=um.env_vars,
-            product_id=pid,
-            game_key=args.launch,
+            extra_env=parse_env_vars(um.env_vars),
         )
-        track_process(
+        done = threading.Event()
+        track_process_playtime(
             args.launch,
             proc,
             product_id=pid,
             game_title=title,
-            install_dir=install_dir,
+            install_dir=str(install_dir),
+            on_finished=done.set,
         )
-        return int(proc.wait() or 0)
+        rc = int(proc.wait() or 0)
+        done.wait(timeout=30.0)
+        return rc
 
     import gi
 

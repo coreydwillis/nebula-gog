@@ -738,12 +738,24 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
     um = get_user_meta(args.game_key)
     pid_num = int(getattr(args, "product_id", 0) or 0)
     title = getattr(args, "game_title", "") or ""
+    runner_kind = args.runner_kind or "native"
+    runner_path = args.runner_path or ""
+    exe_relpath = ""
+    if runner_kind == "native" and not runner_path:
+        from .config import load_installed_games
+        rec = load_installed_games().get(args.game_key) or {}
+        if rec.get("runner_kind"):
+            runner_kind = rec["runner_kind"]
+        if rec.get("runner_path"):
+            runner_path = rec["runner_path"]
+        exe_relpath = rec.get("exe_relpath") or ""
     if pid_num:
         auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
     proc = launch_installed_game(
         Path(args.install_dir),
-        runner_kind=args.runner_kind or "native",
-        runner_path=args.runner_path or "",
+        runner_kind=runner_kind,
+        runner_path=runner_path,
+        exe_relpath=exe_relpath,
         extra_args=um.launch_args,
         extra_env=parse_env_vars(um.env_vars),
     )

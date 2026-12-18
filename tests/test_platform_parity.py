@@ -101,6 +101,26 @@ class TestPlatformParity(unittest.TestCase):
             self.assertIn(f'"{cmd}"', macos_src, f"macOS missing bridge command: {cmd}")
             self.assertIn(f'"{cmd}"', windows_src, f"Windows missing bridge command: {cmd}")
 
+    def test_all_core_relative_and_lazy_imports_resolve(self) -> None:
+        import ast
+        import importlib
+
+        broken: list[str] = []
+        for path in sorted((ROOT / "nebula_app").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            rel_parts = list(path.relative_to(ROOT).with_suffix("").parts[:-1])
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.level > 0:
+                    base = rel_parts[: len(rel_parts) - (node.level - 1)]
+                    mod_name = ".".join(base + ([node.module] if node.module else []))
+                    if ".ui." in mod_name or mod_name.endswith(".ui"):
+                        continue
+                    mod = importlib.import_module(mod_name)
+                    for alias in node.names:
+                        if alias.name != "*" and not hasattr(mod, alias.name):
+                            broken.append(f"{path.name}:{node.lineno} -> {mod_name}.{alias.name}")
+        self.assertEqual(broken, [], f"Broken core imports found: {broken}")
+
 
 if __name__ == "__main__":
     unittest.main()

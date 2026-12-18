@@ -98,6 +98,36 @@ class TestSteamShortcuts(unittest.TestCase):
             self.assertEqual(names_after, ["Other Game"])
             self.assertFalse((cfg_dir / "grid" / f"{appid}p.jpg").exists())
 
+    def test_headless_launch_flag_runs_without_gtk(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from nebula_app.__main__ import main as app_main
+
+        fake_proc = MagicMock()
+        fake_proc.wait.return_value = 0
+        installed = {
+            "gog-99": {
+                "title": "Test Game",
+                "install_dir": "/tmp/test-game",
+                "product_id": 99,
+                "runner_kind": "native",
+            }
+        }
+
+        def _fake_track(_k, _p, *, on_finished=None, **_kw):
+            if on_finished:
+                on_finished()
+
+        with patch("nebula_app.core.config.load_installed_games", return_value=installed), \
+             patch("nebula_app.core.cloud_saves.auto_sync_cloud_saves") as mock_sync, \
+             patch("nebula_app.core.runner.launch_installed_game", return_value=fake_proc) as mock_launch, \
+             patch("nebula_app.core.playtime.track_process_playtime", side_effect=_fake_track) as mock_track:
+            rc = app_main(["--launch", "gog-99"])
+
+        self.assertEqual(rc, 0)
+        mock_sync.assert_called_once()
+        mock_launch.assert_called_once()
+        mock_track.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

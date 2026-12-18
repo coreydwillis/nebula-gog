@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.31" date="2026-12-18">
+      <description>
+        <p>Fixed headless --launch mode imports and post-game cloud-save wait for Steam shortcuts, preserved saved runner settings in cli_bridge launch, guarded empty install directories in steam_shortcuts, and added a permanent test verifying all relative and lazy core imports across the codebase.</p>
+      </description>
+    </release>
     <release version="0.4.30" date="2026-12-18">
       <description>
         <p>Added one-click Steam non-Steam shortcut export (binary shortcuts.vdf + config/grid/ cover and hero artwork) across Linux, macOS, and Windows, plus headless --launch support so SteamOS and Bazzite Gaming Mode shortcuts retain playtime tracking, Comet achievements, and automatic GOG Cloud Save syncing.</p>

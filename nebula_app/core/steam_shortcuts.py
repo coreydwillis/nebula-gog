@@ -236,6 +236,13 @@ def add_steam_shortcut(
     config_dirs: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Adds (or updates) a non-Steam shortcut and grid cover art across Steam userdata dirs."""
+    if not str(install_dir or "").strip():
+        return {
+            "ok": False,
+            "added": False,
+            "count": 0,
+            "message": "Install directory is missing for this game.",
+        }
     dirs = config_dirs if config_dirs is not None else discover_steam_userdata_configs()
     if not dirs:
         return {
