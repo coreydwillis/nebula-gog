@@ -452,7 +452,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["linked"])
         view_specs = (
             ("grid", "view-grid-symbolic", "Cover Art Grid"),
-            ("mosaic", "image-x-generic-symbolic", "Art Mosaic"),
+            ("mosaic", "insert-image-symbolic", "Art Mosaic"),
             ("list", "view-list-symbolic", "Compact List"),
             ("details", "format-justify-left-symbolic", "Details View"),
         )
@@ -783,7 +783,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         # Right (Grid & Mosaic): visible Thumbnail Size slider
         self._sub_size_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
-        self._sub_size_box.append(Gtk.Image.new_from_icon_name("image-x-generic-symbolic"))
+        self._sub_size_box.append(Gtk.Image.new_from_icon_name("insert-image-symbolic"))
         cur_px = self._get_thumbnail_size()
         self._sub_size_lbl = Gtk.Label(
             label=f"{cur_px} px",

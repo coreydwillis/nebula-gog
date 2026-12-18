@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.18" date="2026-12-18">
+      <description>
+        <p>Uses insert-image-symbolic for the Art Mosaic view switcher and thumbnail size icon so it renders in the same monochrome symbolic color as the other icons on KDE Breeze and Adwaita.</p>
+      </description>
+    </release>
     <release version="0.4.17" date="2026-12-18">
       <description>
         <p>Fixes Bulk Offline Installer Backup download queueing so downloads immediately appear in the Downloads list and close the dialog so you can keep browsing, adds filter search and Name/Largest/Smallest sorting across Linux, macOS, and Windows, and sets ~/Games/GOG/Downloads as the default Offline Installers Folder.</p>
