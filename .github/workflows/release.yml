@@ -25,12 +25,10 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
           APPIMAGE_EXTRACT_AND_RUN=1 PATH="/tmp:$PATH" ./packaging/build-appimage.sh
-      - name: Upload Linux release artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          files: |
+          name: linux-dist
+          path: |
             out/*.flatpak
             out/*.AppImage
 
@@ -42,12 +40,10 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Build macOS SwiftUI .app and .dmg
         run: chmod +x platforms/macos/build.sh && ./platforms/macos/build.sh
-      - name: Upload macOS release artifact
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          files: platforms/macos/out/*.dmg
+          name: macos-dist
+          path: platforms/macos/out/*.dmg
 
   windows:
     runs-on: windows-latest
@@ -61,9 +57,22 @@ jobs:
       - name: Build Windows WPF release
         shell: pwsh
         run: ./platforms/windows/build.ps1
-      - name: Upload Windows release artifact
-        if: startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: platforms/windows/out/*.zip
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: platforms/windows/out/*.zip
+          files: dist/*
