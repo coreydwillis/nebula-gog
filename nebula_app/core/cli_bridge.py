@@ -20,6 +20,13 @@ from .backup import default_backup_filename, export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
+from .galaxy_social import (
+    fetch_cloud_playtime,
+    fetch_friends_with_presence,
+    fetch_game_reviews,
+    fetch_game_stats_and_leaderboards,
+    fetch_user_profile,
+)
 from .gog_auth import (
     SUCCESS_PREFIX,
     build_login_url,
@@ -40,7 +47,7 @@ from .library import (
     load_cached_remote_games,
     save_cached_remote_games,
 )
-from .playtime import format_playtime, track_process_playtime
+from .playtime import format_playtime, merge_cloud_playtime, track_process_playtime
 from .runner import launch_installed_game
 from .selfupdate import apply_self_update, can_self_install, check_for_update, get_installed_tag
 from .tags import (
@@ -101,6 +108,10 @@ def _cmd_library(args: argparse.Namespace) -> Any:
         if tok:
             remote = fetch_owned_games(tok)
             save_cached_remote_games(remote)
+            try:
+                merge_cloud_playtime(fetch_cloud_playtime(tok))
+            except Exception:
+                pass
     games = build_library(library_dir=cfg.get("library_dir", ""), remote_games=remote)
     def _serialize_companion(c) -> dict[str, Any]:
         d = asdict(c)
@@ -131,11 +142,31 @@ def _cmd_game_details(args: argparse.Namespace) -> Any:
     include_account = bool(args.include_account) or bool(load_config().get("auto_fetch_bonus_content", False))
     account = fetch_game_account_details(tok, pid) if (tok and pid and include_account) else None
     achs = fetch_game_achievements(pid, tok) if (tok and pid) else []
+    stats, leaderboards = fetch_game_stats_and_leaderboards(pid, tok) if (tok and pid) else ([], [])
+    reviews = fetch_game_reviews(pid) if pid else None
     return {
         "store": asdict(meta) if meta else None,
         "account": asdict(account) if account else None,
         "achievements": [asdict(a) for a in achs],
+        "stats": [asdict(s) for s in stats],
+        "leaderboards": [asdict(lb) for lb in leaderboards],
+        "reviews": asdict(reviews) if reviews else None,
     }
+
+
+def _cmd_profile(_args: argparse.Namespace) -> Any:
+    prof = fetch_user_profile()
+    return asdict(prof) if prof else None
+
+
+def _cmd_friends(_args: argparse.Namespace) -> Any:
+    return {"friends": [asdict(f) for f in fetch_friends_with_presence()]}
+
+
+def _cmd_playtime_sync(_args: argparse.Namespace) -> Any:
+    cloud = fetch_cloud_playtime()
+    updated = merge_cloud_playtime(cloud)
+    return {"synced_games": updated, "total_cloud_games": len(cloud)}
 
 
 def _cmd_download_installer(args: argparse.Namespace) -> Any:
@@ -318,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("check-update").set_defaults(fn=_cmd_check_update)
     sub.add_parser("apply-update").set_defaults(fn=_cmd_apply_update)
+    sub.add_parser("profile").set_defaults(fn=_cmd_profile)
+    sub.add_parser("friends").set_defaults(fn=_cmd_friends)
+    sub.add_parser("playtime-sync").set_defaults(fn=_cmd_playtime_sync)
 
     p_cs = sub.add_parser("cloud-sync")
     p_cs.add_argument("product_id", type=int)

@@ -33,6 +33,13 @@ from ..core.companions import (  # noqa: E402
     should_launch_with_companion,
 )
 from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
+from ..core.galaxy_social import (  # noqa: E402
+    GameReviewsSummary,
+    GameStat,
+    LeaderboardInfo,
+    fetch_game_reviews,
+    fetch_game_stats_and_leaderboards,
+)
 from ..core.gog_auth import (  # noqa: E402
     GameAccountDetails,
     RemoteExtra,
@@ -255,11 +262,16 @@ class GameDetailView(Gtk.ScrolledWindow):
             ]
             self.body.append(group("Installation", "", *rows))
 
-        # ---- Achievements placeholder (loaded in background when signed in) ----
+        # ---- Achievements, Stats, Leaderboards & Community Reviews (async) ----
         self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.achievements_box)
+        self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.stats_box)
+        self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.reviews_box)
         if entry.product_id:
             self._load_achievements_async(entry.product_id, gen)
+            self._load_stats_and_reviews_async(entry.product_id, gen)
 
         # ---- Local installers group ----
         if entry.local_installers:
@@ -430,6 +442,64 @@ class GameDetailView(Gtk.ScrolledWindow):
         grp = group("GOG Achievements", "", exp)
         grp.add(prog)
         self.achievements_box.append(grp)
+        return False
+
+    def _load_stats_and_reviews_async(self, product_id: int, gen: int) -> None:
+        def worker() -> None:
+            try:
+                reviews = fetch_game_reviews(product_id)
+                if reviews:
+                    GLib.idle_add(self._render_reviews, reviews, gen)
+            except Exception:
+                pass
+            try:
+                tokens = ensure_valid_tokens()
+                if tokens:
+                    stats, lbs = fetch_game_stats_and_leaderboards(product_id, tokens)
+                    if stats or lbs:
+                        GLib.idle_add(self._render_stats_and_leaderboards, stats, lbs, gen)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_stats_and_leaderboards(
+        self, stats: list[GameStat], leaderboards: list[LeaderboardInfo], gen: int
+    ) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.stats_box)
+        rows = []
+        if stats:
+            exp = Adw.ExpanderRow(title="Game Stats", subtitle=f"{len(stats)} tracked stats")
+            for st in stats[:25]:
+                exp.add_row(action_row(st.name, st.value))
+            rows.append(exp)
+        for lb in leaderboards[:3]:
+            exp = Adw.ExpanderRow(title=esc(lb.name), subtitle="GOG Galaxy Leaderboard")
+            for entry in lb.entries[:10]:
+                exp.add_row(action_row(f"#{entry.rank} {entry.username}", str(entry.score)))
+            rows.append(exp)
+        if rows:
+            self.stats_box.append(group("Stats & Leaderboards", "", *rows))
+        return False
+
+    def _render_reviews(self, summary: GameReviewsSummary, gen: int) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.reviews_box)
+        exp = Adw.ExpanderRow(
+            title=f"Community Rating: {summary.average_rating:.1f} / 5.0 ★",
+            subtitle=f"Based on {summary.review_count} GOG reviews",
+        )
+        for rev in summary.reviews[:5]:
+            badge = "Verified Owner • " if rev.verified_owner else ""
+            header = f"{rev.author} ({rev.rating:.1f}★)"
+            if rev.title:
+                header = f"{rev.title} — {header}"
+            body_preview = (rev.body[:240] + "…") if len(rev.body) > 240 else rev.body
+            exp.add_row(action_row(header, f"{badge}{body_preview}"))
+        self.reviews_box.append(group("GOG Community Reviews", "", exp))
         return False
 
     # ---- User Tags ----
@@ -1127,7 +1197,12 @@ class GameDetailView(Gtk.ScrolledWindow):
                 extra_args=um.launch_args,
                 extra_env=parse_env_vars(um.env_vars),
             )
-            track_process_playtime(self.entry.key, proc)
+            track_process_playtime(
+                self.entry.key,
+                proc,
+                product_id=self.entry.product_id,
+                game_title=self.entry.title,
+            )
             self.on_toast(f"Launching {self.entry.title}…")
         except Exception as exc:
             self.on_toast(f"Could not launch: {exc}")

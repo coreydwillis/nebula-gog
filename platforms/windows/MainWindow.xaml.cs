@@ -430,6 +430,33 @@ public partial class MainWindow : Window
                     foreach (var a in det.Achievements.Take(5))
                         extraHost.Children.Add(new TextBlock { Text = $"{(a.Unlocked ? "🏆" : "○")} {a.Name}", FontSize = 12, Foreground = a.Unlocked ? Brushes.Black : Brushes.Gray });
                 }
+                if (det.Stats.Count > 0)
+                {
+                    extraHost.Children.Add(new TextBlock { Text = "Game Stats", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                    foreach (var st in det.Stats.Take(8))
+                        extraHost.Children.Add(new TextBlock { Text = $"{st.Name}: {st.Value}", FontSize = 12, Foreground = Brushes.DimGray });
+                }
+                if (det.Leaderboards.Count > 0)
+                {
+                    extraHost.Children.Add(new TextBlock { Text = "Leaderboards", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                    foreach (var lb in det.Leaderboards.Take(2))
+                    {
+                        extraHost.Children.Add(new TextBlock { Text = lb.Name, FontSize = 12, FontWeight = FontWeights.SemiBold });
+                        foreach (var e in lb.Entries.Take(5))
+                            extraHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} — {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
+                    }
+                }
+                if (det.Reviews is not null)
+                {
+                    extraHost.Children.Add(new TextBlock { Text = $"GOG Community Rating: {det.Reviews.AverageRating:0.0} / 5.0 ★ ({det.Reviews.ReviewCount} reviews)", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4), TextWrapping = TextWrapping.Wrap });
+                    foreach (var r in det.Reviews.Reviews.Take(3))
+                    {
+                        var head = string.IsNullOrEmpty(r.Title) ? r.Author : $"{r.Title} ({r.Author})";
+                        extraHost.Children.Add(new TextBlock { Text = $"{head} • {r.Rating:0.0}★{(r.VerifiedOwner ? " • Verified" : "")}", FontSize = 11, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                        var snippet = r.Body.Length > 180 ? r.Body[..180] + "…" : r.Body;
+                        extraHost.Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+                    }
+                }
                 if (det.Account is not null)
                 {
                     if (!string.IsNullOrEmpty(det.Account.CdKey))
@@ -569,6 +596,37 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(name)) return;
         await NebulaBridge.RunAsync<Dictionary<string, object>>("saved-view", "--name", name, "--filter", _activeFilter, "--tags", _selectedTagFilter ?? "", "--view-mode", _viewMode);
         await RefreshAsync(sync: false);
+    }
+
+    private async void FriendsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "GOG Friends",
+            Width = 420,
+            Height = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+        };
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        var status = new TextBlock { Text = "Loading friends…", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 8) };
+        var list = new ListBox { Height = 380 };
+        sp.Children.Add(status);
+        sp.Children.Add(list);
+        dlg.Content = sp;
+        dlg.Loaded += async (_, _) =>
+        {
+            try
+            {
+                var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
+                status.Text = res.Friends.Count == 0 ? "No friends found." : $"{res.Friends.Count} friends";
+                list.ItemsSource = res.Friends.Select(f =>
+                    string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} — Playing {f.GameTitle}"
+                ).ToList();
+            }
+            catch (Exception ex) { status.Text = ex.Message; }
+        };
+        dlg.ShowDialog();
     }
 
     private void PreferencesButton_Click(object sender, RoutedEventArgs e)

@@ -5,6 +5,7 @@ import json
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -55,15 +56,62 @@ def format_playtime(total_seconds: int) -> str:
     return f"{minutes} min"
 
 
-def track_process_playtime(game_key: str, proc: subprocess.Popen) -> None:
-    """Tracks elapsed time of a launched game process in the background."""
+def merge_cloud_playtime(cloud_seconds_by_pid: dict[int, int]) -> int:
+    """Merges GOG cloud playtime ({product_id: seconds}) into local playtime.json."""
+    if not cloud_seconds_by_pid:
+        return 0
+    all_pt = _load_all()
+    updated = 0
+    for pid, cloud_secs in cloud_seconds_by_pid.items():
+        if pid <= 0 or cloud_secs <= 0:
+            continue
+        key = f"gog-{pid}"
+        rec = dict(all_pt.get(key) or {})
+        local_secs = int(rec.get("seconds") or 0)
+        if cloud_secs > local_secs:
+            rec["seconds"] = int(cloud_secs)
+            all_pt[key] = rec
+            updated += 1
+    if updated:
+        _atomic_write_json(playtime_path(), all_pt)
+    return updated
+
+
+def track_process_playtime(
+    game_key: str,
+    proc: subprocess.Popen,
+    *,
+    product_id: int = 0,
+    game_title: str = "",
+) -> None:
+    """Tracks elapsed time of a launched game process and syncs GOG presence/playtime."""
     started = time.monotonic()
+    start_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def waiter() -> None:
+        if product_id and game_title:
+            try:
+                from .galaxy_social import report_playing_presence
+
+                report_playing_presence(product_id, game_title, playing=True)
+            except Exception:
+                pass
         try:
             proc.wait()
         except Exception:
             return
-        record_session(game_key, time.monotonic() - started)
+        elapsed = time.monotonic() - started
+        record_session(game_key, elapsed)
+        if product_id:
+            end_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            try:
+                from .galaxy_social import push_cloud_playtime_session, report_playing_presence
+
+                if game_title:
+                    report_playing_presence(product_id, game_title, playing=False)
+                if elapsed >= 60:
+                    push_cloud_playtime_session(product_id, start_iso, end_iso)
+            except Exception:
+                pass
 
     threading.Thread(target=waiter, daemon=True).start()

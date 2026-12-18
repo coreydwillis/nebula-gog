@@ -98,11 +98,62 @@ public sealed class AchievementRecord
     [JsonPropertyName("unlocked")] public bool Unlocked { get; set; }
 }
 
+public sealed class GameStatRecord
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("value")] public string Value { get; set; } = "";
+}
+
+public sealed class LeaderboardEntryRecord
+{
+    [JsonPropertyName("rank")] public int Rank { get; set; }
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("score")] public int Score { get; set; }
+}
+
+public sealed class LeaderboardRecord
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("entries")] public List<LeaderboardEntryRecord> Entries { get; set; } = new();
+}
+
+public sealed class GameReviewRecord
+{
+    [JsonPropertyName("author")] public string Author { get; set; } = "";
+    [JsonPropertyName("rating")] public double Rating { get; set; }
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("body")] public string Body { get; set; } = "";
+    [JsonPropertyName("verified_owner")] public bool VerifiedOwner { get; set; }
+}
+
+public sealed class ReviewsSummaryRecord
+{
+    [JsonPropertyName("average_rating")] public double AverageRating { get; set; }
+    [JsonPropertyName("review_count")] public int ReviewCount { get; set; }
+    [JsonPropertyName("reviews")] public List<GameReviewRecord> Reviews { get; set; } = new();
+}
+
+public sealed class FriendRecord
+{
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("status")] public string Status { get; set; } = "offline";
+    [JsonPropertyName("game_title")] public string GameTitle { get; set; } = "";
+}
+
+public sealed class FriendsResponse
+{
+    [JsonPropertyName("friends")] public List<FriendRecord> Friends { get; set; } = new();
+}
+
 public sealed class GameDetailsResponse
 {
     [JsonPropertyName("store")] public StoreMetaRecord? Store { get; set; }
     [JsonPropertyName("account")] public AccountDetailsRecord? Account { get; set; }
     [JsonPropertyName("achievements")] public List<AchievementRecord> Achievements { get; set; } = new();
+    [JsonPropertyName("stats")] public List<GameStatRecord> Stats { get; set; } = new();
+    [JsonPropertyName("leaderboards")] public List<LeaderboardRecord> Leaderboards { get; set; } = new();
+    [JsonPropertyName("reviews")] public ReviewsSummaryRecord? Reviews { get; set; }
 }
 
 public sealed class CloudSyncResponse

@@ -114,10 +114,62 @@ struct AchievementItem: Identifiable, Decodable {
     let unlocked: Bool
 }
 
+struct GameStatItem: Identifiable, Decodable {
+    var id: String { name }
+    let name: String
+    let value: String
+}
+
+struct LeaderboardEntryItem: Identifiable, Decodable {
+    var id: String { "\(rank)-\(username)" }
+    let rank: Int
+    let username: String
+    let score: Int
+}
+
+struct LeaderboardItem: Identifiable, Decodable {
+    var id: String { leaderboard_id + name }
+    let leaderboard_id: String
+    let name: String
+    let entries: [LeaderboardEntryItem]
+}
+
+struct GameReviewItem: Identifiable, Decodable {
+    var id: String { author + date + title }
+    let author: String
+    let rating: Double
+    let title: String
+    let body: String
+    let verified_owner: Bool
+    let date: String
+}
+
+struct ReviewsSummaryPayload: Decodable {
+    let average_rating: Double
+    let review_count: Int
+    let reviews: [GameReviewItem]
+}
+
+struct FriendItem: Identifiable, Decodable {
+    var id: String { user_id }
+    let user_id: String
+    let username: String
+    let avatar_url: String
+    let status: String
+    let game_title: String
+}
+
+struct FriendsPayload: Decodable {
+    let friends: [FriendItem]
+}
+
 struct GameDetailsPayload: Decodable {
     let store: StoreMeta?
     let account: AccountDetails?
     let achievements: [AchievementItem]
+    let stats: [GameStatItem]?
+    let leaderboards: [LeaderboardItem]?
+    let reviews: ReviewsSummaryPayload?
 }
 
 struct CloudSyncResult: Decodable {

@@ -14,6 +14,11 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
+from ..core.galaxy_social import (  # noqa: E402
+    FriendInfo,
+    fetch_cloud_playtime,
+    fetch_friends_with_presence,
+)
 from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
 from ..core.library import (  # noqa: E402
     GameEntry,
@@ -24,7 +29,7 @@ from ..core.library import (  # noqa: E402
     load_cached_remote_games,
     save_cached_remote_games,
 )
-from ..core.playtime import format_playtime, track_process_playtime  # noqa: E402
+from ..core.playtime import format_playtime, merge_cloud_playtime, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.selfupdate import (  # noqa: E402
     ReleaseUpdate,
@@ -177,6 +182,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             "sign-in": lambda *_: self.open_login_dialog(),
             "sign-out": lambda *_: self.sign_out(),
             "sync": lambda *_: self.sync_gog_library(silent=False),
+            "friends": lambda *_: self.open_friends_dialog(),
             "preferences": lambda *_: self.open_preferences(),
             "check-updates": lambda *_: self.check_app_updates(manual=True),
             "about": lambda *_: self.open_about(),
@@ -194,6 +200,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         if tokens:
             label = f"Sign Out ({tokens.username})" if tokens.username else "Sign Out of GOG"
             s1.append(label, "win.sign-out")
+            s1.append("GOG Friends…", "win.friends")
             s1.append("Sync GOG Library", "win.sync")
         else:
             s1.append("Sign In to GOG…", "win.sign-in")
@@ -1043,7 +1050,9 @@ class LauncherWindow(Adw.ApplicationWindow):
                 extra_args=um.launch_args,
                 extra_env=parse_env_vars(um.env_vars),
             )
-            track_process_playtime(entry.key, proc)
+            track_process_playtime(
+                entry.key, proc, product_id=entry.product_id, game_title=entry.title
+            )
             self.show_toast(f"Launching {entry.title}…")
         except Exception as exc:
             self.show_toast(f"Could not launch: {exc}")
@@ -1282,6 +1291,10 @@ class LauncherWindow(Adw.ApplicationWindow):
                     return
                 games = fetch_owned_games(tokens)
                 save_cached_remote_games(games)
+                try:
+                    merge_cloud_playtime(fetch_cloud_playtime(tokens))
+                except Exception:
+                    pass
                 GLib.idle_add(self._on_sync_done, games, "", silent)
             except Exception as exc:
                 GLib.idle_add(self._on_sync_done, None, str(exc), silent)
@@ -1336,6 +1349,68 @@ class LauncherWindow(Adw.ApplicationWindow):
             on_installed=self.reload_library,
         )
         wiz.present()
+        return False
+
+    def open_friends_dialog(self) -> None:
+        dlg = Adw.Dialog(title="GOG Friends", content_width=440, content_height=520)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        body = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=14,
+            margin_bottom=18,
+            margin_start=16,
+            margin_end=16,
+        )
+        loading = Adw.StatusPage(
+            icon_name="system-users-symbolic",
+            title="Loading Friends…",
+            description="Fetching your GOG friends and online status.",
+        )
+        body.append(loading)
+        scroll.set_child(body)
+        toolbar.set_content(scroll)
+        dlg.set_child(toolbar)
+        dlg.present(self)
+
+        def worker() -> None:
+            friends = fetch_friends_with_presence()
+            GLib.idle_add(self._populate_friends_dialog, body, friends)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _populate_friends_dialog(self, body: Gtk.Box, friends: list[FriendInfo]) -> bool:
+        self._clear_container(body)
+        if not friends:
+            body.append(
+                Adw.StatusPage(
+                    icon_name="system-users-symbolic",
+                    title="No Friends Found",
+                    description="Your GOG friends list is empty or unavailable right now.",
+                )
+            )
+            return False
+        rows = []
+        for f in friends:
+            if f.game_title:
+                sub = f"Playing {f.game_title}"
+                icon = "media-playback-start-symbolic"
+            elif f.status == "online":
+                sub = "Online"
+                icon = "user-available-symbolic"
+            elif f.status == "away":
+                sub = "Away"
+                icon = "user-away-symbolic"
+            else:
+                sub = "Offline"
+                icon = "user-offline-symbolic"
+            r = action_row(f.username, sub)
+            r.add_prefix(Gtk.Image.new_from_icon_name(icon))
+            rows.append(r)
+        online_n = sum(1 for f in friends if f.status == "online" or f.game_title)
+        body.append(group("Friends", f"{online_n} online • {len(friends)} total", *rows))
         return False
 
     def open_preferences(self) -> None:

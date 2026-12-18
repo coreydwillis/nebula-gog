@@ -34,6 +34,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
     @Published var showPrefsSheet = false
+    @Published var showFriendsSheet = false
+    @Published var friends: [FriendItem] = []
     @Published var showSaveViewSheet = false
     @Published var newViewName = ""
     @Published var loginRedirectInput = ""
@@ -135,6 +137,15 @@ final class NebulaViewModel: ObservableObject {
                 }
                 if sync { self.statusMessage = "" }
                 self.hasLoaded = true
+            }
+        }
+    }
+
+    func loadFriends() {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["friends"], as: FriendsPayload.self)
+            await MainActor.run {
+                self.friends = res?.friends ?? []
             }
         }
     }
@@ -676,6 +687,56 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // Game Stats & Leaderboards
+                if let stats = vm.detailPayload?.stats, !stats.isEmpty {
+                    GroupBox("Game Stats") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(stats.prefix(10)) { st in
+                                HStack {
+                                    Text(st.name).font(.caption)
+                                    Spacer()
+                                    Text(st.value).font(.caption.bold())
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+                if let lbs = vm.detailPayload?.leaderboards, !lbs.isEmpty {
+                    GroupBox("Leaderboards") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(lbs.prefix(3)) { lb in
+                                Text(lb.name).font(.callout.bold())
+                                ForEach(lb.entries.prefix(5)) { e in
+                                    HStack {
+                                        Text("#\(e.rank) \(e.username)").font(.caption)
+                                        Spacer()
+                                        Text("\(e.score)").font(.caption.monospaced())
+                                    }
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // GOG Community Reviews
+                if let revSum = vm.detailPayload?.reviews {
+                    GroupBox(String(format: "GOG Community Rating: %.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(revSum.reviews.prefix(4)) { r in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(r.title.isEmpty ? r.author : r.title) • \(String(format: "%.1f", r.rating))★\(r.verified_owner ? " • Verified Owner" : "")")
+                                        .font(.caption.bold())
+                                    Text(r.body).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                    }
+                }
+
                 // Other Downloads (CD Key, DLCs, Bonus Extras)
                 if game.product_id > 0 {
                     GroupBox("Other Downloads") {
@@ -818,6 +879,35 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 480, height: 420)
         }
+        .sheet(isPresented: $vm.showFriendsSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("GOG Friends").font(.title2.bold())
+                    Spacer()
+                    Button("Refresh") { vm.loadFriends() }
+                    Button("Done") { vm.showFriendsSheet = false }.buttonStyle(.borderedProminent)
+                }
+                if vm.friends.isEmpty {
+                    ContentUnavailableView("No Friends Found", systemImage: "person.2")
+                } else {
+                    List(vm.friends) { f in
+                        HStack {
+                            Circle()
+                                .fill(!f.game_title.isEmpty ? Color.blue : (f.status == "online" ? Color.green : Color.gray))
+                                .frame(width: 8, height: 8)
+                            VStack(alignment: .leading) {
+                                Text(f.username).font(.headline)
+                                Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : f.status.capitalized)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .frame(width: 420, height: 480)
+            .onAppear { vm.loadFriends() }
+        }
         .sheet(isPresented: $vm.showSaveViewSheet) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Save Current View").font(.headline)
@@ -959,6 +1049,12 @@ struct ContentView: View {
 
                 Button { vm.load(sync: true) } label: {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
+                }
+
+                if vm.signedIn {
+                    Button { vm.showFriendsSheet = true } label: {
+                        Label("Friends", systemImage: "person.2")
+                    }
                 }
 
                 Button { vm.showPrefsSheet = true } label: {

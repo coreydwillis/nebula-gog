@@ -43,7 +43,8 @@
             <DockPanel Grid.Column="0" Background="#F3F3F3" LastChildFill="True">
                 <TextBlock DockPanel.Dock="Top" Text="Nebula" FontSize="20" FontWeight="SemiBold" Margin="16,16,16,8"/>
                 <StackPanel DockPanel.Dock="Bottom" Margin="12">
-                    <Button Content="Preferences…" Padding="10,6" Click="PreferencesButton_Click"/>
+                    <Button Content="GOG Friends…" Padding="10,6" Click="FriendsButton_Click"/>
+                    <Button Content="Preferences…" Padding="10,6" Margin="0,6,0,0" Click="PreferencesButton_Click"/>
                     <Button Content="Sync GOG Library" Padding="10,6" Margin="0,6,0,0" Click="SyncButton_Click"/>
                     <Button x:Name="AuthButton" Content="Sign In to GOG…" Padding="10,6" Margin="0,6,0,0" Click="AuthButton_Click"/>
                 </StackPanel>
