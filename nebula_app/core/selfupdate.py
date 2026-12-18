@@ -140,14 +140,43 @@ def can_self_install(update: ReleaseUpdate) -> bool:
     return False
 
 
+def _safe_extract_zip(zf, dest: Path) -> None:
+    """Extracts a ZipFile into dest while blocking Zip Slip path traversal."""
+    dest_resolved = dest.resolve()
+    dest_resolved.mkdir(parents=True, exist_ok=True)
+    for info in zf.infolist():
+        target = (dest_resolved / info.filename).resolve()
+        if target != dest_resolved and dest_resolved not in target.parents:
+            raise RuntimeError(f"Blocked unsafe zip entry path: {info.filename}")
+    zf.extractall(dest_resolved)
+
+
+def _ps_single_quote(value: str) -> str:
+    """Safely quotes a string as a PowerShell single-quoted literal."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _build_windows_updater_script(extract_root: Path, app_dir: Path) -> str:
+    src = _ps_single_quote(str(extract_root))
+    dst = _ps_single_quote(str(app_dir))
+    exe = _ps_single_quote(str(app_dir / "Nebula.exe"))
+    return (
+        f"Start-Sleep -Seconds 2; "
+        f"Get-ChildItem -LiteralPath {src} -Force | Copy-Item -Destination {dst} -Recurse -Force; "
+        f"Start-Process -FilePath {exe}"
+    )
+
+
 def apply_self_update(
     update: ReleaseUpdate,
     on_progress: Callable[[float, str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> str:
-    """Downloads and installs a Nebula update (Flatpak or AppImage)."""
+    """Downloads and installs a Nebula update (Flatpak, AppImage, macOS DMG, or Windows ZIP)."""
     if not update.asset_url:
         raise RuntimeError("No downloadable package was attached to this release.")
+    if not update.asset_url.startswith("https://"):
+        raise RuntimeError("Refusing to download update over non-HTTPS URL.")
 
     stage_parent = nebula_downloads_dir()
     stage_parent.mkdir(parents=True, exist_ok=True)
@@ -265,14 +294,10 @@ def apply_self_update(
 
                 shutil.rmtree(extract_root, ignore_errors=True)
             with zipfile.ZipFile(dest, "r") as zf:
-                zf.extractall(extract_root)
+                _safe_extract_zip(zf, extract_root)
             app_dir = os.environ.get("NEBULA_APP_DIR", "").strip()
             if app_dir and Path(app_dir).is_dir():
-                ps_script = (
-                    f"Start-Sleep -Seconds 2; "
-                    f"Copy-Item -Recurse -Force '{extract_root}\\*' '{app_dir}\\'; "
-                    f"Start-Process '{Path(app_dir) / 'Nebula.exe'}'"
-                )
+                ps_script = _build_windows_updater_script(extract_root, Path(app_dir))
                 subprocess.Popen(
                     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

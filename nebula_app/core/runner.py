@@ -170,16 +170,29 @@ def _chmod_rmtree(path: Path) -> None:
 
 
 def _extract_tar_writable(archive: Path, dest: Path) -> Path:
-    """Extracts a .tar.gz archive ensuring dirs/files are user-writable (fixes 0555 Errno 13)."""
+    """Safely extracts a .tar.gz archive ensuring dirs/files are user-writable and blocking Tar Slip."""
     dest.mkdir(parents=True, exist_ok=True)
+    dest_resolved = dest.resolve()
     with tarfile.open(archive, "r:gz") as tf:
         members = tf.getmembers()
+        safe_members: list[tarfile.TarInfo] = []
         for m in members:
+            target = (dest_resolved / m.name).resolve()
+            if target != dest_resolved and dest_resolved not in target.parents:
+                raise RuntimeError(f"Blocked unsafe tar member path: {m.name}")
+            if m.issym() or m.islnk():
+                link_target = (target.parent / m.linkname).resolve() if not os.path.isabs(m.linkname) else Path(m.linkname).resolve()
+                if link_target != dest_resolved and dest_resolved not in link_target.parents:
+                    raise RuntimeError(f"Blocked unsafe tar link target: {m.name} -> {m.linkname}")
             if m.isdir():
                 m.mode = (m.mode or 0o755) | 0o700
             elif m.isreg():
                 m.mode = (m.mode or 0o644) | 0o600
-        tf.extractall(path=dest, members=members)
+            safe_members.append(m)
+        try:
+            tf.extractall(path=dest, members=safe_members, filter="tar")
+        except TypeError:
+            tf.extractall(path=dest, members=safe_members)
     extracted_roots = [p for p in dest.iterdir() if p.is_dir()]
     return extracted_roots[0] if extracted_roots else dest
 

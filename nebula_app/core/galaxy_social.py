@@ -406,7 +406,7 @@ def parse_leaderboards(data: Any) -> list[LeaderboardInfo]:
     return out
 
 
-def _mint_game_client_token(product_id: int, tok: GogTokens) -> tuple[str, str, str] | None:
+def mint_game_client_token(product_id: int, tok: GogTokens) -> tuple[str, str, str] | None:
     """Resolves (client_id, game_token, user_id) for product_id using without_new_session=1."""
     builds_url = f"https://content-system.gog.com/products/{product_id}/os/windows/builds?generation=2"
     code, _, raw = _http_bytes(builds_url)
@@ -453,7 +453,7 @@ def fetch_game_stats_and_leaderboards(
     if not tok:
         return [], []
     try:
-        minted = _mint_game_client_token(product_id, tok)
+        minted = mint_game_client_token(product_id, tok)
         if not minted:
             return [], []
         client_id, game_tok, user_id = minted

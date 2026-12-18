@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .cloud_saves import _decompress_json, _http_bytes
-from .config import cache_dir
+from .galaxy_social import mint_game_client_token
 from .gog_auth import GogTokens, ensure_valid_tokens
 
 
@@ -65,44 +65,12 @@ def fetch_game_achievements(
     if not tok:
         return []
 
-    # 1. Resolve game's Galaxy client_id from newest build manifest
-    builds_url = f"https://content-system.gog.com/products/{product_id}/os/windows/builds?generation=2"
-    code, _, raw = _http_bytes(builds_url)
-    if code != 200:
+    minted = mint_game_client_token(product_id, tok)
+    if not minted:
         return []
-    builds = _decompress_json(raw)
-    items = builds.get("items") if isinstance(builds, dict) else None
-    if not items or not items[0].get("link"):
-        return []
-    mcode, _, mraw = _http_bytes(str(items[0]["link"]))
-    if mcode != 200:
-        return []
-    manifest = _decompress_json(mraw)
-    client_id = str(manifest.get("clientId") or "")
-    client_secret = str(manifest.get("clientSecret") or "")
-    if not client_id or not client_secret:
-        return []
+    client_id, game_token, user_id = minted
 
-    # 2. Mint game-scoped token without invalidating main session
-    params = urllib.parse.urlencode(
-        {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "grant_type": "refresh_token",
-            "refresh_token": tok.refresh_token,
-            "without_new_session": "1",
-        }
-    )
-    tcode, _, traw = _http_bytes(f"https://auth.gog.com/token?{params}")
-    if tcode != 200:
-        return []
-    tdata = _decompress_json(traw)
-    game_token = str(tdata.get("access_token") or "")
-    user_id = str(tdata.get("user_id") or tok.user_id or "")
-    if not game_token or not user_id:
-        return []
-
-    # 3. Fetch achievements from gameplay.gog.com
+    # Fetch achievements from gameplay.gog.com
     ach_url = (
         f"https://gameplay.gog.com/clients/{client_id}/users/{user_id}/achievements"
         "?limit=500"

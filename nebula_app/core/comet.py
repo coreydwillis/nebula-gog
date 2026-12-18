@@ -123,6 +123,8 @@ def download_comet(
     if on_progress:
         on_progress(0.05, "Checking latest Comet release…")
     tag, url = fetch_latest_comet_release()
+    if not url.startswith("https://"):
+        raise RuntimeError("Refusing to download Comet over non-HTTPS URL.")
     dest = comet_binary_path()
     tmp = dest.with_suffix(dest.suffix + ".tmp")
 
