@@ -2373,14 +2373,32 @@ class LauncherWindow(Adw.ApplicationWindow):
             f = getattr(self, "_chat_friend", None)
             if not f:
                 return
-            def _w() -> None:
-                from ..core.galaxy_social import block_user
-                ok, msg = block_user(f.user_id)
-                GLib.idle_add(self.show_toast, msg)
-                if ok:
-                    GLib.idle_add(self._close_docked_chat)
-                    GLib.idle_add(self._refresh_sidebar_friends)
-            threading.Thread(target=_w, daemon=True).start()
+            dlg = Adw.AlertDialog.new(
+                f"Block {f.username}?",
+                "They will be removed from your friends list and won't be able to message you on GOG Galaxy.",
+            )
+            dlg.add_response("cancel", "Cancel")
+            dlg.add_response("block", "Block User")
+            dlg.set_response_appearance("block", Adw.ResponseAppearance.DESTRUCTIVE)
+            dlg.set_default_response("cancel")
+            dlg.set_close_response("cancel")
+
+            def _on_resp(_d, resp: str) -> None:
+                if resp != "block":
+                    return
+
+                def _w() -> None:
+                    from ..core.galaxy_social import block_user
+                    ok, msg = block_user(f.user_id)
+                    GLib.idle_add(self.show_toast, msg)
+                    if ok:
+                        GLib.idle_add(self._close_docked_chat)
+                        GLib.idle_add(self._refresh_sidebar_friends)
+
+                threading.Thread(target=_w, daemon=True).start()
+
+            dlg.connect("response", _on_resp)
+            dlg.present(self)
 
         chat_more_box.append(button("Invite to Current Game", _on_invite_game, styles=("flat",)))
         chat_more_box.append(button("Block User", _on_block_friend, styles=("flat", "destructive-action")))

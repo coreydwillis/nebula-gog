@@ -878,14 +878,21 @@ class GameDetailView(Gtk.ScrolledWindow):
                 scope_keys = ["global", "around_user", "friends"]
                 pid_val = self.entry.product_id
 
-                def _on_scope_change(dd, _pspec, lid=lb.leaderboard_id, pid=pid_val, cb=_set_lb_rows) -> None:
+                def _on_scope_change(dd, _pspec, lid=lb.leaderboard_id, pid=pid_val, cb=_set_lb_rows, expected_gen=gen) -> None:
                     sc = scope_keys[dd.get_selected()]
 
                     def _w() -> None:
                         from ..core.galaxy_social import fetch_leaderboard_entries
 
                         ents = fetch_leaderboard_entries(pid, lid, scope=sc, count=10)
-                        GLib.idle_add(cb, ents)
+
+                        def _apply() -> bool:
+                            if self._load_gen != expected_gen:
+                                return False
+                            cb(ents)
+                            return False
+
+                        GLib.idle_add(_apply)
 
                     _DETAIL_EXECUTOR.submit(_w)
 

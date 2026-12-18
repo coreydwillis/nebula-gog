@@ -561,18 +561,14 @@ def _cmd_config_get(_args: argparse.Namespace) -> Any:
 
 def _cmd_config_set(args: argparse.Namespace) -> Any:
     cfg = load_config()
+    comet_toggled: bool | None = None
     if args.auto_fetch_bonus_content is not None:
         cfg["auto_fetch_bonus_content"] = args.auto_fetch_bonus_content.lower() in ("1", "true", "yes")
     if args.enable_comet is not None:
         enabled = args.enable_comet.lower() in ("1", "true", "yes")
         cfg["enable_comet"] = enabled
         cfg["comet_user_configured"] = True
-        save_config(cfg)
-        if enabled:
-            ensure_comet_ready_async()
-        else:
-            stop_comet()
-        return cfg
+        comet_toggled = enabled
     if getattr(args, "enable_notifications", None) is not None:
         cfg["enable_notifications"] = args.enable_notifications.lower() in ("1", "true", "yes")
     if getattr(args, "auto_cloud_sync", None) is not None:
@@ -596,6 +592,10 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     if getattr(args, "use_modern_dosbox", None) is not None:
         cfg["use_modern_dosbox"] = args.use_modern_dosbox.lower() in ("1", "true", "yes")
     save_config(cfg)
+    if comet_toggled is True:
+        ensure_comet_ready_async()
+    elif comet_toggled is False:
+        stop_comet()
     return cfg
 
 
@@ -630,6 +630,7 @@ def _cmd_cloud_sync(args: argparse.Namespace) -> Any:
         product_id=int(args.product_id),
         game_key=args.game_key,
         install_dir=args.install_dir or "",
+        runner_kind=getattr(args, "runner_kind", "native") or "native",
     )
     up, down = sync_cloud_saves(session, args.game_key, mode=args.mode)
     return {"uploaded": up, "downloaded": down}
@@ -909,6 +910,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cs.add_argument("product_id", type=int)
     p_cs.add_argument("game_key")
     p_cs.add_argument("--install-dir", default="")
+    p_cs.add_argument("--runner-kind", default="native")
     p_cs.add_argument("--mode", choices=("sync", "download", "upload"), default="sync")
     p_cs.set_defaults(fn=_cmd_cloud_sync)
 

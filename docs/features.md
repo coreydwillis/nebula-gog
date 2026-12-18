@@ -26,16 +26,16 @@ The sidebar includes built-in views: **All Games**, **Recently Played**, **Insta
 
 Open **Bulk Offline Backup…** from **Preferences** (or the main menu) to archive your GOG library:
 
-1. Scans all owned games on your GOG account for available offline installers (filtered by target OS).
-2. Calculates the total disk space required and displays per-game installer sizes in a granular checklist.
-3. Lets you select or deselect individual games, pick a destination folder, and download all chosen offline installers via the built-in Downloads Manager.
+1. Scans all owned games on your GOG account for available offline installers (filtered by target OS, with optional DLCs and bonus extras).
+2. Calculates the total disk space required and displays per-game installer sizes in a granular checklist with live search filtering and **Name / Largest / Smallest** sorting.
+3. Lets you select or deselect individual games, pick a destination folder (defaults to `~/Games/GOG/Downloads`), and queue all chosen offline installers into the built-in Downloads Manager so you can keep using Nebula while they download.
 
 ## Store Info, DLCs, Bonus Content, and Achievements
 
 When signed in to GOG, opening a game page loads:
 
 - **About This Game** - Summary, release date, supported languages, GOG store link, and a scrollable **Screenshots** strip.
-- **GOG Achievements** - Progress bar and collapsible list of unlocked and locked achievements with unlock dates and player rarity.
+- **GOG Achievements & Leaderboards** - Progress bar and collapsible list of unlocked and locked achievements with unlock dates, player rarity, friend comparison, and a **Reset** action on unlocked achievements (`IStats::ClearAchievement`), plus game stats and scoped leaderboards (**Global**, **Around Me**, and **Friends**).
 - **Serial Key** - Copyable CD key for games that provide one.
 - **Download from GOG** - Offline installers with update notices when a newer version is available than your installed copy.
 - **Owned DLCs** - One-click download for owned DLC installers.
@@ -47,8 +47,8 @@ When signed in to GOG, opening a game page loads:
 Under **GOG Cloud Saves** on a game page:
 
 1. For Windows games installed with Wine or Proton, Nebula resolves the save folder automatically when possible. For native Linux ports, click **Choose Folder...** once to point Nebula to the game's save directory.
-2. Click **Sync Now**, **Download**, or **Upload**.
-3. Before overwriting any local save file, Nebula writes a timestamped backup to `~/.local/share/nebula/cloud_backups/`.
+2. Click **Sync Now**, **Download**, or **Upload**. If both local and cloud copies changed since your last sync, Nebula prompts you to **Keep Local (Upload)**, **Keep Cloud (Download)**, or **Cancel**.
+3. After syncing, Nebula displays your GOG Cloud Storage usage/quota and writes a timestamped local backup to `~/.local/share/nebula/cloud_backups/` before overwriting any file.
 
 ## Personalization and Game Maintenance
 

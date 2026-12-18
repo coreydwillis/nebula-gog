@@ -437,6 +437,12 @@ struct CloudConflictsPayload: Decodable {
     let conflicts: [CloudConflictItem]
 }
 
+struct CloudQuotaPayload: Decodable {
+    let used_bytes: Int
+    let quota_bytes: Int
+    let file_count: Int
+}
+
 struct GameDetailsPayload: Decodable {
     let store: StoreMeta?
     let account: AccountDetails?

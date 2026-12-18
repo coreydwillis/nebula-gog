@@ -130,6 +130,31 @@ class TestCliBridge(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_config_set_multiple_flags_with_comet(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                with patch("nebula_app.core.cli_bridge.stop_comet") as mock_stop:
+                    res = _call_bridge(
+                        "config-set",
+                        "--enable-comet", "false",
+                        "--use-modern-dosbox", "false",
+                        "--theme", "dark",
+                    )
+                self.assertTrue(res["ok"])
+                self.assertFalse(res["data"]["enable_comet"])
+                self.assertFalse(res["data"]["use_modern_dosbox"])
+                self.assertEqual(res["data"]["theme"], "dark")
+                mock_stop.assert_called_once()
+            finally:
+                if old_cfg is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old_cfg
+
 
 if __name__ == "__main__":
     unittest.main()

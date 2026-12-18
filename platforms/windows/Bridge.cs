@@ -229,6 +229,13 @@ public sealed class CloudConflictsResponse
     [JsonPropertyName("conflicts")] public List<CloudConflictRecord> Conflicts { get; set; } = new();
 }
 
+public sealed class CloudQuotaResponse
+{
+    [JsonPropertyName("used_bytes")] public long UsedBytes { get; set; }
+    [JsonPropertyName("quota_bytes")] public long QuotaBytes { get; set; }
+    [JsonPropertyName("file_count")] public int FileCount { get; set; }
+}
+
 public sealed class LeaderboardEntriesResponse
 {
     [JsonPropertyName("entries")] public List<LeaderboardEntryRecord> Entries { get; set; } = new();

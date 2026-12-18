@@ -738,13 +738,13 @@ public partial class MainWindow : Window
                         var qSuffix = "";
                         try
                         {
-                            var q = await NebulaBridge.RunAsync<Dictionary<string, long>>("cloud-quota", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir);
-                            var used = q.TryGetValue("used_bytes", out var ub) ? ub : 0;
-                            var files = q.TryGetValue("file_count", out var fc) ? fc : 0;
-                            if (used > 0 || files > 0)
+                            var q = await NebulaBridge.RunAsync<CloudQuotaResponse>("cloud-quota", game.ProductId.ToString(), game.Key, "--install-dir", game.InstallDir);
+                            if (q.UsedBytes > 0 || q.FileCount > 0)
                             {
-                                var usedStr = used >= 1048576 ? $"{used / 1048576.0:0.00} MB" : $"{Math.Max(1, used / 1024)} KB";
-                                qSuffix = $" • {usedStr} used ({files} files)";
+                                var usedStr = q.UsedBytes >= 1048576 ? $"{q.UsedBytes / 1048576.0:0.00} MB" : $"{Math.Max(1, q.UsedBytes / 1024)} KB";
+                                qSuffix = q.QuotaBytes > 0
+                                    ? $" • {usedStr} / {q.QuotaBytes / 1048576.0:0} MB ({q.FileCount} files)"
+                                    : $" • {usedStr} used ({q.FileCount} files)";
                             }
                         }
                         catch { }

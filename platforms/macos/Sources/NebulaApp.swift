@@ -701,9 +701,15 @@ final class NebulaViewModel: ObservableObject {
             detailPayload = nil
             dlcPayload = nil
             compareAchievements = nil
+            leaderboardScopes = [:]
+            leaderboardOverrides = [:]
             return
         }
         compareAchievements = nil
+        if loadingDetailPid != game.product_id && !includeAccount {
+            leaderboardScopes = [:]
+            leaderboardOverrides = [:]
+        }
         loadDlcs(for: game)
         let pid = game.product_id
         if !includeAccount, let cached = detailCache[pid] {
@@ -797,6 +803,10 @@ final class NebulaViewModel: ObservableObject {
         _ = try? NebulaBridge.shared.run(["sign-out"], as: [String: Bool].self)
         selectedGame = nil
         detailPayload = nil
+        detailCache.removeAll()
+        dlcCache.removeAll()
+        leaderboardScopes = [:]
+        leaderboardOverrides = [:]
         load(sync: false)
     }
 
@@ -814,6 +824,10 @@ final class NebulaViewModel: ObservableObject {
                 self.friendInvitations = []
                 self.selectedGame = nil
                 self.detailPayload = nil
+                self.detailCache.removeAll()
+                self.dlcCache.removeAll()
+                self.leaderboardScopes = [:]
+                self.leaderboardOverrides = [:]
                 self.activeChatFriend = nil
                 self.chatMessages = []
                 self.selectedTagFilter = nil
@@ -832,6 +846,10 @@ final class NebulaViewModel: ObservableObject {
         _ = try? NebulaBridge.shared.run(["account-switch", userId], as: [String: String].self)
         selectedGame = nil
         detailPayload = nil
+        detailCache.removeAll()
+        dlcCache.removeAll()
+        leaderboardScopes = [:]
+        leaderboardOverrides = [:]
         load(sync: true)
     }
 
@@ -839,6 +857,10 @@ final class NebulaViewModel: ObservableObject {
         _ = try? NebulaBridge.shared.run(["account-remove", userId], as: AuthStatusPayload.self)
         selectedGame = nil
         detailPayload = nil
+        detailCache.removeAll()
+        dlcCache.removeAll()
+        leaderboardScopes = [:]
+        leaderboardOverrides = [:]
         load(sync: false)
     }
 
@@ -1141,14 +1163,20 @@ final class NebulaViewModel: ObservableObject {
                 var qSuffix = ""
                 var qArgs = ["cloud-quota", "\(game.product_id)", game.key]
                 if !game.install_dir.isEmpty { qArgs += ["--install-dir", game.install_dir] }
-                if let q = try? NebulaBridge.shared.run(qArgs, as: [String: Int].self) {
-                    let used = q["used_bytes"] ?? 0
-                    let files = q["file_count"] ?? 0
+                if let q = try? NebulaBridge.shared.run(qArgs, as: CloudQuotaPayload.self) {
+                    let used = q.used_bytes
+                    let totalQ = q.quota_bytes
+                    let files = q.file_count
                     if used > 0 || files > 0 {
                         let usedStr = used >= 1024 * 1024
                             ? String(format: "%.2f MB", Double(used) / 1048576.0)
                             : "\(max(1, used / 1024)) KB"
-                        qSuffix = " • \(usedStr) used (\(files) files)"
+                        if totalQ > 0 {
+                            let totalStr = String(format: "%.0f MB", Double(totalQ) / 1048576.0)
+                            qSuffix = " • \(usedStr) / \(totalStr) (\(files) files)"
+                        } else {
+                            qSuffix = " • \(usedStr) used (\(files) files)"
+                        }
                     }
                 }
                 let finalSuffix = qSuffix
