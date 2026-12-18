@@ -19,6 +19,7 @@ from ..core.config import (  # noqa: E402
     ALL_DETAILS_COLUMNS,
     DEFAULT_DETAILS_COLUMNS,
     default_downloads_dir,
+    default_offline_installers_dir,
     load_config,
     save_config,
 )
@@ -2701,7 +2702,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         hdr = Adw.HeaderBar()
         toolbar.add_top_bar(hdr)
 
-        dest_dir = [Path(self.cfg.get("library_dir") or default_downloads_dir() / "GOG-Backup")]
+        dest_dir = [Path(self.cfg.get("library_dir") or default_offline_installers_dir())]
         candidates: list[BackupCandidate] = []
         checks: dict[str, Gtk.CheckButton] = {}
         cancel_scan = threading.Event()

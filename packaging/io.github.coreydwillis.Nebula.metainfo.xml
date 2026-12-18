@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.29" date="2026-12-18">
+      <description>
+        <p>Changed the default Offline Installers folder to ~/Games/GOG/Offline Installers across Linux, macOS, and Windows (with automatic migration when the previous default folder is empty).</p>
+      </description>
+    </release>
     <release version="0.4.28" date="2026-12-18">
       <description>
         <p>Bug fixes, cross-OS polish, and updated documentation across Linux, macOS, and Windows: fixed multi-flag config-set with Comet, forwarded runner kind in cloud-sync, added Linux block-user confirmation and leaderboard generation guard, cleared per-account detail caches on macOS account switch, added typed cloud quota display on macOS/Windows, and refreshed README and docs.</p>

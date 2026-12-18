@@ -42,7 +42,7 @@ from ..core.companions import (  # noqa: E402
     set_use_companion_on_play,
     should_launch_with_companion,
 )
-from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
+from ..core.config import default_offline_installers_dir, load_config, nebula_downloads_dir  # noqa: E402
 from ..core.dlc_manager import (  # noqa: E402
     fetch_game_dlcs_and_languages,
     record_dlc_installed,
@@ -1748,7 +1748,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                         "Not in your GOG library yet. Click 'Get on GOG' to claim this free mod first."
                     )
                 cfg = load_config()
-                dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
+                dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
                 downloaded = download_installer(
                     tokens,
                     chosen.downlink,
@@ -2169,7 +2169,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             return
         pid = self.entry.product_id
         cfg = load_config()
-        dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
+        dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
         self.on_toast(f"Downloading {inst.name}…")
 
         def _done(path: Path) -> None:

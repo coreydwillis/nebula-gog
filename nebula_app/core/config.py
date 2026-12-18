@@ -78,6 +78,13 @@ def nebula_downloads_dir() -> Path:
     return path
 
 
+def default_offline_installers_dir() -> Path:
+    """Default folder for GOG offline installers inside ~/Games/GOG."""
+    path = default_install_root() / "Offline Installers"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def proton_tools_dir() -> Path:
     """Host-visible Proton tools folder (inside ~/Games/GOG so Flatpak host-spawn works)."""
     path = default_install_root() / "Proton"
@@ -178,8 +185,18 @@ def load_config() -> dict[str, Any]:
                         pass
         except (OSError, ValueError):
             pass
+    old_default = str(default_install_root() / "Downloads")
     if not cfg.get("library_dir"):
-        cfg["library_dir"] = str(nebula_downloads_dir())
+        cfg["library_dir"] = str(default_offline_installers_dir())
+    elif cfg.get("library_dir") == old_default:
+        # Migrate the old automatic default if it has no offline installers yet.
+        old_path = Path(old_default)
+        try:
+            has_files = old_path.is_dir() and any(old_path.iterdir())
+        except OSError:
+            has_files = False
+        if not has_files:
+            cfg["library_dir"] = str(default_offline_installers_dir())
     return cfg
 
 

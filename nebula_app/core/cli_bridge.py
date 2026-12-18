@@ -32,7 +32,14 @@ from .cloud_saves import (
 )
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
-from .config import ALL_DETAILS_COLUMNS, load_config, nebula_downloads_dir, reset_all_data, save_config
+from .config import (
+    ALL_DETAILS_COLUMNS,
+    default_offline_installers_dir,
+    load_config,
+    nebula_downloads_dir,
+    reset_all_data,
+    save_config,
+)
 from .dlc_manager import (
     fetch_game_dlcs_and_languages,
     record_dlc_installed,
@@ -436,7 +443,7 @@ def _cmd_download_dlc(args: argparse.Namespace) -> Any:
     if not tok:
         raise RuntimeError("Sign in to GOG first to download DLCs.")
     cfg = load_config()
-    dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir()) / "DLC"
+    dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir()) / "DLC"
     path = download_installer(tok, args.downlink, dest_dir)
     if args.title:
         record_dlc_installed(int(args.product_id), args.title, installed=True)
@@ -482,7 +489,7 @@ def _cmd_bulk_scan_installers(args: argparse.Namespace) -> Any:
         include_extras=bool(args.include_extras),
     )
     cfg = load_config()
-    dest = args.dest_dir or cfg.get("library_dir") or str(nebula_downloads_dir())
+    dest = args.dest_dir or cfg.get("library_dir") or str(default_offline_installers_dir())
     space = compute_backup_space(items, dest)
     return {
         "items": [c.to_dict() for c in items],
@@ -499,7 +506,7 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
     if tok.is_expired:
         tok = refresh_tokens(tok)
     cfg = load_config()
-    dest_dir = str(Path(args.dest_dir or cfg.get("library_dir") or nebula_downloads_dir()))
+    dest_dir = str(Path(args.dest_dir or cfg.get("library_dir") or default_offline_installers_dir()))
     if args.downlink:
         url = args.downlink
         title = args.title or f"GOG Download {args.product_id}"
@@ -535,7 +542,7 @@ def _cmd_download_installer(args: argparse.Namespace) -> Any:
     if not chosen:
         raise RuntimeError("No downloadable installer found for this game.")
     cfg = load_config()
-    dest_dir = Path(cfg.get("library_dir") or nebula_downloads_dir())
+    dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
     path = download_installer(tok, chosen.downlink, dest_dir)
     extras_downloaded: list[str] = []
     if cfg.get("auto_fetch_bonus_content", False) and details.extras:

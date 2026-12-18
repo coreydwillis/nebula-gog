@@ -28,7 +28,7 @@ Open **Bulk Offline Backup…** from **Preferences** (or the main menu) to archi
 
 1. Scans all owned games on your GOG account for available offline installers (filtered by target OS, with optional DLCs and bonus extras).
 2. Calculates the total disk space required and displays per-game installer sizes in a granular checklist with live search filtering and **Name / Largest / Smallest** sorting.
-3. Lets you select or deselect individual games, pick a destination folder (defaults to `~/Games/GOG/Downloads`), and queue all chosen offline installers into the built-in Downloads Manager so you can keep using Nebula while they download.
+3. Lets you select or deselect individual games, pick a destination folder (defaults to `~/Games/GOG/Offline Installers`), and queue all chosen offline installers into the built-in Downloads Manager so you can keep using Nebula while they download.
 
 ## Store Info, DLCs, Bonus Content, and Achievements
 
