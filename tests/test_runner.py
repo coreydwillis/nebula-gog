@@ -112,13 +112,17 @@ class TestRunner(unittest.TestCase):
             fake_proc.stdout = iter(["Installing...\n"])
             fake_proc.wait.return_value = 0
 
-            with patch("nebula_app.core.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+            with patch("nebula_app.core.runner.subprocess.run"), \
+                 patch("nebula_app.core.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
                 run_windows_installer(runner, setup_exe, dest_dir)
 
             cmd_arg = mock_popen.call_args.args[0]
             self.assertEqual(mock_popen.call_args.kwargs["cwd"], str(dl_dir.resolve()))
             dir_flag = next(a for a in cmd_arg if a.startswith("/DIR="))
-            self.assertTrue(dir_flag.startswith("/DIR=Z:\\"))
+            if os.name == "nt":
+                self.assertTrue(dir_flag.startswith("/DIR="))
+            else:
+                self.assertTrue(dir_flag.startswith("/DIR=Z:\\"))
             self.assertNotIn("/", dir_flag[len("/DIR="):])
 
     def test_cli_bridge_install_windows_game_registers_installed_entry(self) -> None:

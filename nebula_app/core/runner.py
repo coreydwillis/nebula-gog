@@ -434,8 +434,8 @@ def run_windows_installer(
     overrides = runner_env_overrides(runner, install_dir)
     env = dict(os.environ, **overrides)
 
-    # Inno Setup expects Windows backslash paths for /DIR=Z:\...
-    win_dir = "Z:" + str(install_dir).replace("/", "\\")
+    # Inno Setup expects Windows backslash paths for /DIR= (Z:\... under Wine/Proton)
+    win_dir = str(install_dir) if os.name == "nt" else ("Z:" + str(install_dir).replace("/", "\\"))
     if runner.kind == "proton":
         raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR={win_dir}"]
     else:
