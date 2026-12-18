@@ -421,6 +421,20 @@ struct DosboxStatusPayload: Decodable {
     let enabled: Bool
 }
 
+struct LeaderboardEntriesPayload: Decodable {
+    let entries: [LeaderboardEntryItem]
+}
+
+struct CloudConflictItem: Decodable {
+    let location: String
+    let rel_path: String
+    let recommended: String
+}
+
+struct CloudConflictsPayload: Decodable {
+    let conflicts: [CloudConflictItem]
+}
+
 struct GameDetailsPayload: Decodable {
     let store: StoreMeta?
     let account: AccountDetails?

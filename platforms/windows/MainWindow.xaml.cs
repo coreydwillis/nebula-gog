@@ -211,6 +211,39 @@ public partial class MainWindow : Window
         ChatColumn.Width = new GridLength(0);
     }
 
+    private async void InviteDockedChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dockedChatFriend is null) return;
+        if (_selectedGame is null || _selectedGame.ProductId <= 0)
+        {
+            StatusText.Text = "Select a GOG game first to invite your friend.";
+            return;
+        }
+        try
+        {
+            var res = await NebulaBridge.RunAsync<ActionResultResponse>("send-game-invite", _dockedChatFriend.UserId, _selectedGame.ProductId.ToString());
+            StatusText.Text = res.Ok ? $"Invited {_dockedChatFriend.Username} to {_selectedGame.Title}." : res.Message;
+            if (res.Ok) await LoadDockedChatMessagesAsync();
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private async void BlockDockedChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dockedChatFriend is null) return;
+        try
+        {
+            var res = await NebulaBridge.RunAsync<ActionResultResponse>("block-user", _dockedChatFriend.UserId);
+            StatusText.Text = res.Message;
+            if (res.Ok)
+            {
+                CloseDockedChat_Click(sender, e);
+                await LoadSidebarFriendsAsync();
+            }
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
     private async void SendDockedChat_Click(object sender, RoutedEventArgs e)
     {
         if (_dockedChatFriend is null || string.IsNullOrWhiteSpace(DockedChatInput.Text)) return;
@@ -1508,6 +1541,22 @@ public partial class MainWindow : Window
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(18) };
+
+        sp.Children.Add(new TextBlock { Text = "DOSBox Compatibility", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+        var dosboxBtn = new Button { Content = "Install / Update DOSBox Staging (x64)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
+        dosboxBtn.Click += async (_, _) =>
+        {
+            dosboxBtn.IsEnabled = false;
+            dosboxBtn.Content = "Installing DOSBox Staging…";
+            try
+            {
+                await NebulaBridge.RunAsync<Dictionary<string, object>>("install-dosbox-staging");
+                dosboxBtn.Content = "DOSBox Staging Installed ✓";
+            }
+            catch (Exception ex) { StatusText.Text = ex.Message; dosboxBtn.Content = "Install / Update DOSBox Staging (x64)"; }
+            finally { dosboxBtn.IsEnabled = true; }
+        };
+        sp.Children.Add(dosboxBtn);
 
         sp.Children.Add(new TextBlock { Text = "GOG Accounts", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
         foreach (var acc in _accounts)

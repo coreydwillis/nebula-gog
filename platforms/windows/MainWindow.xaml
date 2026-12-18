@@ -197,6 +197,8 @@
                 <DockPanel LastChildFill="True">
                     <DockPanel DockPanel.Dock="Top" Margin="12,10">
                         <Button Content="✕" Padding="6,2" DockPanel.Dock="Right" Click="CloseDockedChat_Click"/>
+                        <Button Content="🚫" ToolTip="Block User" Padding="6,2" DockPanel.Dock="Right" Margin="0,0,4,0" Click="BlockDockedChat_Click"/>
+                        <Button Content="🎮" ToolTip="Invite to Selected Game" Padding="6,2" DockPanel.Dock="Right" Margin="0,0,4,0" Click="InviteDockedChat_Click"/>
                         <Button Content="↻" Padding="6,2" DockPanel.Dock="Right" Margin="0,0,4,0" Click="RefreshDockedChat_Click"/>
                         <StackPanel>
                             <TextBlock x:Name="DockedChatTitle" Text="Chat" FontWeight="SemiBold" FontSize="14"/>

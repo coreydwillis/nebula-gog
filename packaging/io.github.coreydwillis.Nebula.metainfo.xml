@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.26" date="2026-12-18">
+      <description>
+        <p>Brings full cross-platform UI parity for GOG Galaxy APIs: adds Leaderboard scope switching (Global / Around Me / Friends) and Cloud Save conflict dialogs on macOS, Friend Game Invite, Block User, and DOSBox Staging preferences on Windows, Achievement Reset on Linux, and updated documentation.</p>
+      </description>
+    </release>
     <release version="0.4.25" date="2026-12-18">
       <description>
         <p>Wires GOG Galaxy API controls into the UI: Cloud Save storage quota &amp; interactive conflict resolution prompt, Leaderboard scope switcher (Global / Around Me / Friends), Friend Game Invite &amp; Block User actions in the Chat panel, and ClearAchievement API support.</p>

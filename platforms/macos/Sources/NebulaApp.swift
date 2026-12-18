@@ -135,6 +135,10 @@ final class NebulaViewModel: ObservableObject {
     @Published var detailLoading = false
     @Published var detailPayload: GameDetailsPayload? = nil
     @Published var detailStatus = ""
+    @Published var leaderboardScopes: [String: String] = [:]
+    @Published var leaderboardOverrides: [String: [LeaderboardEntryItem]] = [:]
+    @Published var pendingCloudConflictGame: GameItem? = nil
+    @Published var pendingCloudConflictFiles: [String] = []
     private var detailCache: [Int: GameDetailsPayload] = [:]
     private var dlcCache: [Int: GameDlcsPayload] = [:]
     private var loadingDetailPid: Int? = nil
@@ -1083,11 +1087,37 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
-    func cloudSync(_ game: GameItem, mode: String) {
+    func loadLeaderboardEntries(productId: Int, leaderboardId: String, scope: String) {
+        leaderboardScopes[leaderboardId] = scope
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(
+                ["leaderboard-entries", "\(productId)", leaderboardId, "--scope", scope, "--count", "10"],
+                as: LeaderboardEntriesPayload.self
+            )
+            await MainActor.run {
+                self.leaderboardOverrides[leaderboardId] = res?.entries ?? []
+            }
+        }
+    }
+
+    func cloudSync(_ game: GameItem, mode: String, force: Bool = false) {
         guard game.product_id > 0 else { return }
         detailStatus = "Syncing GOG Cloud Saves (\(mode))…"
         Task.detached {
             do {
+                if mode == "sync" && !force {
+                    var cArgs = ["cloud-conflicts", "\(game.product_id)", game.key]
+                    if !game.install_dir.isEmpty { cArgs += ["--install-dir", game.install_dir] }
+                    if let cRes = try? NebulaBridge.shared.run(cArgs, as: CloudConflictsPayload.self), !cRes.conflicts.isEmpty {
+                        let names = cRes.conflicts.prefix(4).map { $0.rel_path }
+                        await MainActor.run {
+                            self.pendingCloudConflictFiles = names
+                            self.pendingCloudConflictGame = game
+                            self.detailStatus = "Cloud save conflict detected. Choose which version to keep."
+                        }
+                        return
+                    }
+                }
                 var args = ["cloud-sync", "\(game.product_id)", game.key, "--mode", mode]
                 if !game.install_dir.isEmpty { args += ["--install-dir", game.install_dir] }
                 let res = try NebulaBridge.shared.run(args, as: CloudSyncResult.self)
@@ -1734,12 +1764,32 @@ struct GameDetailPane: View {
                     GroupBox("Leaderboards") {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(lbs.prefix(3)) { lb in
-                                Text(lb.name).font(.callout.bold())
-                                ForEach(lb.entries.prefix(5)) { e in
-                                    HStack {
-                                        Text("#\(e.rank) \(e.username)").font(.caption)
-                                        Spacer()
-                                        Text("\(e.score)").font(.caption.monospaced())
+                                HStack {
+                                    Text(lb.name).font(.callout.bold())
+                                    Spacer()
+                                    if !lb.leaderboard_id.isEmpty && game.product_id > 0 {
+                                        Picker("", selection: Binding(
+                                            get: { vm.leaderboardScopes[lb.leaderboard_id] ?? "global" },
+                                            set: { vm.loadLeaderboardEntries(productId: game.product_id, leaderboardId: lb.leaderboard_id, scope: $0) }
+                                        )) {
+                                            Text("Global").tag("global")
+                                            Text("Around Me").tag("around_user")
+                                            Text("Friends").tag("friends")
+                                        }
+                                        .pickerStyle(.segmented)
+                                        .frame(width: 210)
+                                    }
+                                }
+                                let rows = vm.leaderboardOverrides[lb.leaderboard_id] ?? lb.entries
+                                if rows.isEmpty {
+                                    Text("No entries found for this scope.").font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(rows.prefix(10)) { e in
+                                        HStack {
+                                            Text("#\(e.rank) \(e.username)").font(.caption)
+                                            Spacer()
+                                            Text("\(e.score)").font(.caption.monospaced())
+                                        }
                                     }
                                 }
                             }
@@ -1838,6 +1888,28 @@ struct GameDetailPane: View {
         }
         .onAppear { syncDrafts(); vm.loadGameDetails(game) }
         .onChange(of: game.key) { _, _ in syncDrafts(); vm.loadGameDetails(game) }
+        .confirmationDialog(
+            "Cloud Save Conflict Detected",
+            isPresented: Binding(
+                get: { vm.pendingCloudConflictGame != nil },
+                set: { if !$0 { vm.pendingCloudConflictGame = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let cg = vm.pendingCloudConflictGame {
+                Button("Keep Local (Upload)") {
+                    vm.pendingCloudConflictGame = nil
+                    vm.cloudSync(cg, mode: "upload", force: true)
+                }
+                Button("Keep Cloud (Download)") {
+                    vm.pendingCloudConflictGame = nil
+                    vm.cloudSync(cg, mode: "download", force: true)
+                }
+                Button("Cancel", role: .cancel) { vm.pendingCloudConflictGame = nil }
+            }
+        } message: {
+            Text("Local and GOG Cloud copies both changed recently for: \(vm.pendingCloudConflictFiles.joined(separator: ", ")).")
+        }
         .sheet(isPresented: Binding(
             get: { lightboxIndex != nil },
             set: { if !$0 { lightboxIndex = nil } }

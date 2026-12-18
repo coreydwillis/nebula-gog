@@ -688,6 +688,41 @@ class GameDetailView(Gtk.ScrolledWindow):
             row = action_row(ach.name, sub)
             icon_name = "emblem-ok-symbolic" if ach.unlocked else "changes-prevent-symbolic"
             row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+            if ach.unlocked and ach.key and self.entry and self.entry.product_id:
+                pid_val = self.entry.product_id
+                ach_key = ach.key
+                ach_title = ach.name
+
+                def _confirm_clear(k=ach_key, t=ach_title, pid=pid_val) -> None:
+                    dlg = Adw.AlertDialog(
+                        heading="Clear Achievement?",
+                        body=f"Reset “{t}” on GOG Galaxy so it can be unlocked again?",
+                    )
+                    dlg.add_response("cancel", "Cancel")
+                    dlg.add_response("clear", "Clear Achievement")
+                    dlg.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+
+                    def _on_resp(_d, resp: str) -> None:
+                        if resp != "clear":
+                            return
+
+                        def _w() -> None:
+                            from ..core.achievements import clear_game_achievement
+
+                            ok, msg = clear_game_achievement(pid, k)
+                            GLib.idle_add(self.on_toast, msg)
+                            if ok:
+                                _DETAIL_CACHE.pop(("achievements", pid), None)
+                                GLib.idle_add(self._load_achievements_async, pid, gen)
+
+                        _DETAIL_EXECUTOR.submit(_w)
+
+                    dlg.connect("response", _on_resp)
+                    dlg.present(self.window)
+
+                clr_btn = button("Reset", _confirm_clear, styles=("flat",))
+                clr_btn.set_valign(Gtk.Align.CENTER)
+                row.add_suffix(clr_btn)
             exp.add_row(row)
 
         prog_box = Gtk.Box(
