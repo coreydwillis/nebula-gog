@@ -244,6 +244,13 @@ public sealed class FriendInvitationsResponse
     [JsonPropertyName("invitations")] public List<FriendInvitationRecord> Invitations { get; set; } = new();
 }
 
+public sealed class UserProfileRecord
+{
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("avatar_url")] public string AvatarUrl { get; set; } = "";
+}
+
 public sealed class UserSearchResponse
 {
     [JsonPropertyName("users")] public List<UserProfileRecord> Users { get; set; } = new();

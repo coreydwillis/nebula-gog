@@ -188,6 +188,13 @@ struct FriendInvitationsPayload: Decodable {
     let invitations: [FriendInvitationItem]
 }
 
+struct UserProfilePayload: Identifiable, Decodable {
+    var id: String { user_id }
+    let user_id: String
+    let username: String
+    let avatar_url: String
+}
+
 struct UserSearchPayload: Decodable {
     let users: [UserProfilePayload]
 }
