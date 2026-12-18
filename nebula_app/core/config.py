@@ -149,6 +149,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "sort_by": "installed",
     "show_cover_art": True,
     "show_badges": True,
+    "macos_metal_compat": True,
+    "macos_metal_hud": False,
 }
 
 

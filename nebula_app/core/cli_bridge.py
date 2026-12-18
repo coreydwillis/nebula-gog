@@ -80,7 +80,14 @@ from .library_sync import (
     sync_with_folder,
 )
 from .playtime import format_playtime, merge_cloud_playtime, track_process_playtime
-from .runner import launch_installed_game
+from .metal_compat import (
+    install_dxmt,
+    install_dxvk,
+    install_macos_wine_engine,
+    install_metal_compat_bundle,
+    metal_compat_status,
+)
+from .runner import launch_installed_game, pick_default_runner, run_windows_installer
 from .selfupdate import apply_self_update, can_self_install, check_for_update, get_installed_tag
 from .tags import (
     SavedView,
@@ -505,6 +512,10 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         cfg["details_columns"] = [c for c in raw_cols if c in valid]
     if getattr(args, "theme", None) in ("system", "light", "dark"):
         cfg["theme"] = args.theme
+    if getattr(args, "macos_metal_compat", None) is not None:
+        cfg["macos_metal_compat"] = args.macos_metal_compat.lower() in ("1", "true", "yes")
+    if getattr(args, "macos_metal_hud", None) is not None:
+        cfg["macos_metal_hud"] = args.macos_metal_hud.lower() in ("1", "true", "yes")
     save_config(cfg)
     return cfg
 
@@ -591,6 +602,36 @@ def _cmd_set_meta(args: argparse.Namespace) -> Any:
 def _cmd_verify(args: argparse.Namespace) -> Any:
     rep = verify_and_repair(Path(args.install_dir))
     return {"ok": rep.ok, "summary": rep.summary, "checked": rep.checked_files, "repaired": rep.repaired_files}
+
+
+def _cmd_metal_compat_status(_args: argparse.Namespace) -> Any:
+    return metal_compat_status()
+
+
+def _cmd_install_metal_compat(args: argparse.Namespace) -> Any:
+    comp = (getattr(args, "component", "all") or "all").lower()
+    if comp == "dxvk":
+        install_dxvk()
+        return metal_compat_status()
+    if comp == "dxmt":
+        install_dxmt()
+        return metal_compat_status()
+    if comp == "wine":
+        install_macos_wine_engine()
+        return metal_compat_status()
+    return install_metal_compat_bundle(include_wine=True)
+
+
+def _cmd_install_windows_game(args: argparse.Namespace) -> Any:
+    runner = pick_default_runner(args.runner_path or "")
+    if not runner:
+        raise RuntimeError(
+            "No Wine or Proton runner found. Install Wine + Metal Compatibility tools in Preferences first."
+        )
+    installer = Path(args.installer_path).expanduser()
+    install_dir = Path(args.install_dir).expanduser()
+    run_windows_installer(runner, installer, install_dir)
+    return {"installed": True, "install_dir": str(install_dir), "runner": runner.name}
 
 
 def _cmd_launch(args: argparse.Namespace) -> Any:
@@ -696,6 +737,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--auto-fetch-bonus-content", default=None)
     p_cfg.add_argument("--enable-comet", default=None)
     p_cfg.add_argument("--enable-notifications", default=None)
+    p_cfg.add_argument("--macos-metal-compat", default=None)
+    p_cfg.add_argument("--macos-metal-hud", default=None)
     p_cfg.add_argument("--auto-cloud-sync", default=None)
     p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
@@ -763,6 +806,18 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("install_dir")
     p_ver.set_defaults(fn=_cmd_verify)
+
+    sub.add_parser("metal-compat-status").set_defaults(fn=_cmd_metal_compat_status)
+
+    p_imc = sub.add_parser("install-metal-compat")
+    p_imc.add_argument("--component", default="all", choices=["all", "dxvk", "dxmt", "wine"])
+    p_imc.set_defaults(fn=_cmd_install_metal_compat)
+
+    p_iwg = sub.add_parser("install-windows-game")
+    p_iwg.add_argument("installer_path")
+    p_iwg.add_argument("install_dir")
+    p_iwg.add_argument("--runner-path", default="")
+    p_iwg.set_defaults(fn=_cmd_install_windows_game)
 
     p_run = sub.add_parser("launch")
     p_run.add_argument("game_key")

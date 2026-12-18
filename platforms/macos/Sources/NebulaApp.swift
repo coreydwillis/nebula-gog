@@ -96,6 +96,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var autoFetchBonusContent = false
     @Published var theme: String = "system"
     @Published var cometStatus: CometStatusPayload? = nil
+    @Published var metalCompat: MetalCompatStatusPayload? = nil
+    @Published var isInstallingMetalCompat = false
 
     var preferredColorScheme: ColorScheme? {
         switch theme {
@@ -259,6 +261,81 @@ final class NebulaViewModel: ObservableObject {
                 }
             } catch {
                 await MainActor.run { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func loadMetalCompatStatus() {
+        Task.detached {
+            let st = try? NebulaBridge.shared.run(["metal-compat-status"], as: MetalCompatStatusPayload.self)
+            await MainActor.run { self.metalCompat = st }
+        }
+    }
+
+    func setMetalCompatEnabled(_ enabled: Bool) {
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--macos-metal-compat", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+        loadMetalCompatStatus()
+    }
+
+    func setMetalHudEnabled(_ enabled: Bool) {
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--macos-metal-hud", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+        loadMetalCompatStatus()
+    }
+
+    func installMetalCompat(component: String = "all") {
+        isInstallingMetalCompat = true
+        statusMessage = component == "all"
+            ? "Installing open-source Metal compatibility tools (DXVK, DXMT, Wine)…"
+            : "Installing \(component.uppercased())…"
+        Task.detached {
+            do {
+                let st = try NebulaBridge.shared.run(
+                    ["install-metal-compat", "--component", component],
+                    as: MetalCompatStatusPayload.self
+                )
+                await MainActor.run {
+                    self.metalCompat = st
+                    self.isInstallingMetalCompat = false
+                    self.statusMessage = "Metal compatibility tools ready."
+                }
+            } catch {
+                await MainActor.run {
+                    self.isInstallingMetalCompat = false
+                    self.statusMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func installWindowsExeInteractive(for game: GameItem) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Run Windows Installer via Wine + Metal"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let destDir = game.install_dir.isEmpty
+            ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Games/\(game.title)").path
+            : game.install_dir
+        detailStatus = "Running \(url.lastPathComponent) via Wine + Metal compatibility…"
+        Task.detached {
+            do {
+                _ = try NebulaBridge.shared.run(
+                    ["install-windows-game", url.path, destDir],
+                    as: [String: String].self
+                )
+                await MainActor.run {
+                    self.detailStatus = "Installed \(game.title) into \(destDir)."
+                    self.load(sync: false)
+                }
+            } catch {
+                await MainActor.run { self.detailStatus = error.localizedDescription }
             }
         }
     }
@@ -1088,6 +1165,42 @@ struct GameDetailPane: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
 
+                if game.works_on_windows && !game.works_on_mac {
+                    let mc = vm.metalCompat
+                    let ready = (mc?.wine_installed == true) && (mc?.dxvk_installed == true || mc?.dxmt_installed == true)
+                    GroupBox("Windows Compatibility (Metal)") {
+                        HStack(spacing: 10) {
+                            Image(systemName: ready ? "checkmark.seal.fill" : "wrench.and.screwdriver")
+                                .foregroundStyle(ready ? .green : .orange)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ready
+                                     ? "Wine + DXVK/DXMT Metal translation ready"
+                                     : "Set up Wine + DXVK (DX9→Metal) & DXMT (DX11→Metal) to run this Windows game")
+                                    .font(.caption.weight(.medium))
+                                if let runner = mc?.wine_runners.first {
+                                    Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "—") • DXMT \(mc?.dxmt_version ?? "—")")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if !ready {
+                                Button(vm.isInstallingMetalCompat ? "Installing…" : "Set Up Metal Tools") {
+                                    vm.installMetalCompat(component: "all")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .disabled(vm.isInstallingMetalCompat)
+                            } else if !game.installed {
+                                Button("Run .exe Installer…") {
+                                    vm.installWindowsExeInteractive(for: game)
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+
                 // Store metadata + clickable screenshots lightbox
                 if let store = vm.detailPayload?.store {
                     let bodyText = (store.summary?.isEmpty == false ? store.summary : store.description) ?? ""
@@ -1581,6 +1694,59 @@ struct ContentView: View {
                             .controlSize(.small)
                         }
                     }
+                    Section("Windows Compatibility (Metal)") {
+                        Toggle("Enable Metal Translation (DXVK & DXMT)", isOn: Binding(
+                            get: { vm.metalCompat?.metal_compat_enabled ?? true },
+                            set: { vm.setMetalCompatEnabled($0) }
+                        ))
+                        Toggle("Show Metal Performance HUD", isOn: Binding(
+                            get: { vm.metalCompat?.metal_hud_enabled ?? false },
+                            set: { vm.setMetalHudEnabled($0) }
+                        ))
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Wine Engine: \(vm.metalCompat?.wine_runners.first?.name ?? "Not installed")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(vm.metalCompat?.wine_installed == true ? "Reinstall Wine" : "Install Wine") {
+                                    vm.installMetalCompat(component: "wine")
+                                }
+                                .controlSize(.small)
+                                .disabled(vm.isInstallingMetalCompat)
+                            }
+                            HStack {
+                                Text("DXVK (DX8/9 → Metal): \(vm.metalCompat?.dxvk_installed == true ? vm.metalCompat?.dxvk_version ?? "Installed" : "Not installed")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(vm.metalCompat?.dxvk_installed == true ? "Update DXVK" : "Install DXVK") {
+                                    vm.installMetalCompat(component: "dxvk")
+                                }
+                                .controlSize(.small)
+                                .disabled(vm.isInstallingMetalCompat)
+                            }
+                            HStack {
+                                Text("DXMT (DX10/11 → Metal): \(vm.metalCompat?.dxmt_installed == true ? vm.metalCompat?.dxmt_version ?? "Installed" : "Not installed")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(vm.metalCompat?.dxmt_installed == true ? "Update DXMT" : "Install DXMT") {
+                                    vm.installMetalCompat(component: "dxmt")
+                                }
+                                .controlSize(.small)
+                                .disabled(vm.isInstallingMetalCompat)
+                            }
+                            HStack {
+                                Text("MoltenVK: \(vm.metalCompat?.moltenvk_installed == true ? "Detected" : "Not detected")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button(vm.isInstallingMetalCompat ? "Installing…" : "Install All Open-Source Tools") {
+                                    vm.installMetalCompat(component: "all")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .disabled(vm.isInstallingMetalCompat)
+                            }
+                        }
+                    }
                     Section("Backup & Cross-Device Sync") {
                         HStack {
                             Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
@@ -1803,7 +1969,7 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 340)
         }
-        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus() }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadMetalCompatStatus() }
         .preferredColorScheme(vm.preferredColorScheme)
     }
 

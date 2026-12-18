@@ -383,6 +383,27 @@ struct CometStatusPayload: Decodable {
     let running: Bool
 }
 
+struct MacWineRunnerItem: Decodable, Identifiable {
+    let kind: String
+    let name: String
+    let bin_path: String
+    var id: String { bin_path }
+}
+
+struct MetalCompatStatusPayload: Decodable {
+    let supported: Bool
+    let wine_installed: Bool
+    let wine_runners: [MacWineRunnerItem]
+    let dxvk_installed: Bool
+    let dxvk_version: String
+    let dxmt_installed: Bool
+    let dxmt_version: String
+    let moltenvk_installed: Bool
+    let moltenvk_icd: String
+    let metal_compat_enabled: Bool
+    let metal_hud_enabled: Bool
+}
+
 struct GameDetailsPayload: Decodable {
     let store: StoreMeta?
     let account: AccountDetails?

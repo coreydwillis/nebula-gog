@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.14" date="2026-12-18">
+      <description>
+        <p>Adds macOS Metal compatibility for running Windows games using open-source tools: Wine engine discovery and Kegworks Wine installer, DXVK (DirectX 8/9 to Vulkan/MoltenVK/Metal), DXMT (DirectX 10/11 to Metal), automatic prefix DLL injection, and a Metal Performance HUD toggle in macOS Preferences.</p>
+      </description>
+    </release>
     <release version="0.4.13" date="2026-12-18">
       <description>
         <p>Locks the library sub-toolbar minimum height across Linux, macOS, and Windows so toggling between Grid/Mosaic size sliders, Details Columns, and List view never shifts tag filter chips vertically.</p>

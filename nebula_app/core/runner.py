@@ -98,6 +98,15 @@ def discover_runners() -> list[RunnerInfo]:
     if wine_bin:
         runners.append(RunnerInfo(kind="wine", name="System Wine", bin_path=wine_bin))
 
+    if platform.system() == "Darwin":
+        from .metal_compat import discover_macos_wine_paths
+
+        seen_bins = {r.bin_path for r in runners}
+        for item in discover_macos_wine_paths():
+            if item["bin_path"] not in seen_bins:
+                seen_bins.add(item["bin_path"])
+                runners.append(RunnerInfo(kind="wine", name=item["name"], bin_path=item["bin_path"]))
+
     return runners
 
 
@@ -285,7 +294,23 @@ def runner_env_overrides(runner: RunnerInfo, install_dir: Path) -> dict[str, str
             "STEAM_COMPAT_DATA_PATH": str(prefix),
             "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(Path.home() / ".local/share/Steam"),
         }
-    return {"WINEPREFIX": str(prefix)}
+    env = {"WINEPREFIX": str(prefix)}
+    if platform.system() == "Darwin":
+        try:
+            from .config import load_config
+            from .metal_compat import prepare_metal_compat_prefix
+
+            cfg = load_config()
+            env.update(
+                prepare_metal_compat_prefix(
+                    prefix,
+                    enabled=bool(cfg.get("macos_metal_compat", True)),
+                    metal_hud=bool(cfg.get("macos_metal_hud", False)),
+                )
+            )
+        except Exception:
+            pass
+    return env
 
 
 def build_runner_env(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
@@ -383,6 +408,12 @@ def launch_installed_game(
             if parsed_args:
                 cmd.extend(["--args", *parsed_args])
             return subprocess.Popen(cmd, cwd=str(install_dir), env=env)
+        # If no .app bundle and runner_kind is native, fall back to discovered macOS Wine + Metal Compat
+        if (runner_kind == "native" or not runner_kind) and not (install_dir / "start.sh").is_file():
+            wine_runner = pick_default_runner("")
+            if wine_runner:
+                runner_kind = wine_runner.kind
+                runner_path = wine_runner.bin_path
 
     if runner_kind == "native" or not runner_kind:
         start_sh = install_dir / "start.sh"
