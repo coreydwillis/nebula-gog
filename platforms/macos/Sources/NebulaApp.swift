@@ -37,6 +37,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var showPrefsSheet = false
     @Published var showFriendsSheet = false
     @Published var friends: [FriendItem] = []
+    @Published var friendsExpanded: Bool = true
     @Published var friendInvitations: [FriendInvitationItem] = []
     @Published var userStatus: String = "online"
     @Published var friendSearchQuery: String = ""
@@ -1364,7 +1365,7 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 340)
         }
-        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus() }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadFriends() }
     }
 
     private var librarySplitView: some View {
@@ -1391,6 +1392,59 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                }
+                if vm.signedIn {
+                    let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count
+                    DisclosureGroup(isExpanded: $vm.friendsExpanded) {
+                        Picker("Status", selection: Binding(get: { vm.userStatus }, set: { vm.setStatus($0) })) {
+                            Text("Online").tag("online")
+                            Text("Away").tag("away")
+                            Text("Invisible").tag("invisible")
+                        }
+                        .pickerStyle(.menu)
+                        .controlSize(.small)
+
+                        ForEach(vm.friendInvitations.filter { $0.direction == "incoming" }) { inv in
+                            HStack(spacing: 4) {
+                                Text(inv.username).font(.caption).lineLimit(1)
+                                Spacer()
+                                Button("✓") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.mini)
+                                Button("✕") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.mini)
+                            }
+                        }
+
+                        if vm.friends.isEmpty {
+                            Text("No friends online").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(vm.friends.prefix(20)) { f in
+                                Button {
+                                    vm.openChat(with: f)
+                                    vm.showFriendsSheet = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(!f.game_title.isEmpty ? Color.blue : (f.status == "online" ? Color.green : (f.status == "away" ? Color.orange : Color.gray)))
+                                            .frame(width: 7, height: 7)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(f.username).font(.caption.bold()).lineLimit(1)
+                                            Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : (f.presence_text ?? f.status.capitalized))
+                                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        HStack {
+                            Button("Add / Manage…") { vm.showFriendsSheet = true }.font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
+                            Spacer()
+                            Button { vm.loadFriends() } label: { Image(systemName: "arrow.clockwise").font(.caption) }.buttonStyle(.plain)
+                        }
+                    } label: {
+                        Label("Friends (\(onlineCount))", systemImage: "person.2")
+                            .font(.caption.bold())
+                    }
                 }
             }
             .navigationTitle("Nebula")

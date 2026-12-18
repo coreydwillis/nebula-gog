@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.comet import ensure_comet_ready_async  # noqa: E402
@@ -189,6 +189,8 @@ class LauncherWindow(Adw.ApplicationWindow):
         if has_tokens:
             self.sync_gog_library(silent=True)
             ensure_comet_ready_async()
+            self._refresh_sidebar_friends()
+        GLib.timeout_add_seconds(120, self._periodic_friends_refresh)
 
         if initial_installer:
             GLib.idle_add(self.open_install_wizard, initial_installer, 0)
@@ -385,6 +387,10 @@ class LauncherWindow(Adw.ApplicationWindow):
             selection_mode=Gtk.SelectionMode.NONE,
         )
         side_box.append(self.saved_views_list)
+
+        # Collapsible GOG Friends drawer built into the left sidebar
+        self.friends_sidebar_box = self._build_friends_sidebar_section()
+        side_box.append(self.friends_sidebar_box)
 
         side_toolbar = Adw.ToolbarView()
         side_header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title=APP_NAME))
@@ -858,6 +864,258 @@ class LauncherWindow(Adw.ApplicationWindow):
             remote_games=self.remote_games,
         )
         self._render_library()
+        if load_tokens() is not None:
+            self._refresh_sidebar_friends()
+        elif hasattr(self, "friends_sidebar_box"):
+            self.friends_sidebar_box.set_visible(False)
+
+    def _build_friends_sidebar_section(self) -> Gtk.Box:
+        outer = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            margin_top=8,
+            visible=load_tokens() is not None,
+        )
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, margin_start=12, margin_end=12))
+
+        hdr = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=4,
+            margin_start=10,
+            margin_end=8,
+            margin_top=4,
+        )
+        self._friends_chevron = Gtk.Image.new_from_icon_name("pan-down-symbolic")
+        self._friends_title_lbl = Gtk.Label(
+            label="Friends",
+            xalign=0,
+            hexpand=True,
+            css_classes=["caption-heading"],
+        )
+        toggle_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        toggle_inner.append(self._friends_chevron)
+        toggle_inner.append(self._friends_title_lbl)
+        toggle_btn = Gtk.Button(child=toggle_inner, css_classes=["flat"], hexpand=True)
+
+        refresh_btn = Gtk.Button(
+            icon_name="view-refresh-symbolic",
+            tooltip_text="Refresh Friends",
+            css_classes=["flat", "circular"],
+        )
+        refresh_btn.connect("clicked", lambda *_: self._refresh_sidebar_friends())
+
+        add_btn = Gtk.Button(
+            icon_name="contact-new-symbolic",
+            tooltip_text="Add Friend & Manage Requests",
+            css_classes=["flat", "circular"],
+        )
+        add_btn.connect("clicked", lambda *_: self.open_friends_dialog())
+
+        hdr.append(toggle_btn)
+        hdr.append(add_btn)
+        hdr.append(refresh_btn)
+        outer.append(hdr)
+
+        self._friends_revealer = Gtk.Revealer(
+            reveal_child=True,
+            transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+        )
+
+        def _toggle_drawer(*_a) -> None:
+            now = not self._friends_revealer.get_reveal_child()
+            self._friends_revealer.set_reveal_child(now)
+            self._friends_chevron.set_from_icon_name(
+                "pan-down-symbolic" if now else "pan-end-symbolic"
+            )
+
+        toggle_btn.connect("clicked", _toggle_drawer)
+
+        drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_bottom=6)
+
+        # Inline status dropdown (Online / Away / Invisible)
+        statuses = ["online", "away", "invisible"]
+        status_labels = ["Online", "Away", "Invisible"]
+        cur_st = str(self.cfg.get("user_status", "online"))
+        self._sidebar_status_dd = Gtk.DropDown.new_from_strings(status_labels)
+        self._sidebar_status_dd.set_selected(
+            statuses.index(cur_st) if cur_st in statuses else 0
+        )
+        self._sidebar_status_dd.set_margin_start(12)
+        self._sidebar_status_dd.set_margin_end(12)
+
+        def _on_sidebar_status(dd: Gtk.DropDown, _pspec) -> None:
+            idx = dd.get_selected()
+            st = statuses[idx] if 0 <= idx < len(statuses) else "online"
+            if self.cfg.get("user_status") == st:
+                return
+            self.cfg["user_status"] = st
+            save_config(self.cfg)
+            threading.Thread(target=set_user_status, args=(st,), daemon=True).start()
+            self.show_toast(f"GOG status set to {status_labels[idx]}.")
+
+        self._sidebar_status_dd.connect("notify::selected", _on_sidebar_status)
+        drawer.append(self._sidebar_status_dd)
+
+        # Inline incoming friend requests
+        self._sidebar_invites_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_start=12, margin_end=12
+        )
+        drawer.append(self._sidebar_invites_box)
+
+        # Inline friends list (clicking opens direct chat)
+        self._sidebar_friends_list = Gtk.ListBox(
+            css_classes=["navigation-sidebar"],
+            selection_mode=Gtk.SelectionMode.NONE,
+        )
+        drawer.append(self._sidebar_friends_list)
+
+        self._friends_revealer.set_child(drawer)
+        outer.append(self._friends_revealer)
+        return outer
+
+    def _periodic_friends_refresh(self) -> bool:
+        if load_tokens() is not None:
+            self._refresh_sidebar_friends()
+        return True
+
+    def _refresh_sidebar_friends(self) -> None:
+        if not hasattr(self, "friends_sidebar_box"):
+            return
+        if load_tokens() is None:
+            self.friends_sidebar_box.set_visible(False)
+            return
+        self.friends_sidebar_box.set_visible(True)
+
+        def worker() -> None:
+            friends = fetch_friends_with_presence()
+            invites = fetch_friend_invitations()
+            if not hasattr(self, "_presence_notifier"):
+                self._presence_notifier = PresenceNotifier()
+            for n_title, n_body in self._presence_notifier.diff_events(friends, invites):
+                GLib.idle_add(
+                    send_desktop_notification,
+                    n_title,
+                    n_body,
+                    app=self.get_application(),
+                )
+            GLib.idle_add(self._populate_sidebar_friends, friends, invites)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _populate_sidebar_friends(
+        self, friends: list[FriendInfo], invites: list[FriendInvitation]
+    ) -> bool:
+        online_n = sum(1 for f in friends if f.status == "online" or f.game_title)
+        self._friends_title_lbl.set_label(
+            f"Friends ({online_n} online)" if friends else "Friends"
+        )
+
+        # Render incoming invites inline
+        self._clear_container(self._sidebar_invites_box)
+        incoming = [i for i in invites if i.direction == "incoming"]
+        for inv in incoming[:3]:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            lbl = Gtk.Label(
+                label=f"Request: {inv.username}",
+                xalign=0,
+                hexpand=True,
+                ellipsize=Pango.EllipsizeMode.END,
+                css_classes=["caption"],
+            )
+
+            def _resp(uid=inv.user_id, accept=True) -> None:
+                def rw() -> None:
+                    ok, msg = respond_friend_invitation(uid, accept=accept)
+                    GLib.idle_add(self.show_toast, msg)
+                    if ok:
+                        GLib.idle_add(self._refresh_sidebar_friends)
+                threading.Thread(target=rw, daemon=True).start()
+
+            acc = Gtk.Button(
+                icon_name="emblem-ok-symbolic",
+                tooltip_text="Accept",
+                css_classes=["flat", "circular"],
+            )
+            acc.connect("clicked", lambda *_, u=inv.user_id: _resp(u, True))
+            dec = Gtk.Button(
+                icon_name="window-close-symbolic",
+                tooltip_text="Decline",
+                css_classes=["flat", "circular"],
+            )
+            dec.connect("clicked", lambda *_, u=inv.user_id: _resp(u, False))
+            row.append(lbl)
+            row.append(acc)
+            row.append(dec)
+            self._sidebar_invites_box.append(row)
+
+        # Render friends list inline
+        while True:
+            child = self._sidebar_friends_list.get_first_child()
+            if child is None:
+                break
+            self._sidebar_friends_list.remove(child)
+
+        if not friends:
+            empty_lbl = Gtk.Label(
+                label="No friends online",
+                xalign=0,
+                margin_start=12,
+                margin_top=4,
+                margin_bottom=4,
+                css_classes=["caption", "dim-label"],
+            )
+            self._sidebar_friends_list.append(Gtk.ListBoxRow(child=empty_lbl, activatable=False))
+            return False
+
+        for f in friends[:25]:
+            if f.game_title:
+                sub = f"Playing {f.game_title}"
+                icon = "media-playback-start-symbolic"
+            elif f.status == "online":
+                sub = f.presence_text or "Online"
+                icon = "user-available-symbolic"
+            elif f.status == "away":
+                sub = f.presence_text or "Away"
+                icon = "user-away-symbolic"
+            else:
+                sub = "Offline"
+                icon = "user-offline-symbolic"
+
+            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+            name_lbl = Gtk.Label(
+                label=f.username,
+                xalign=0,
+                ellipsize=Pango.EllipsizeMode.END,
+                css_classes=["caption-heading"],
+            )
+            sub_lbl = Gtk.Label(
+                label=sub,
+                xalign=0,
+                ellipsize=Pango.EllipsizeMode.END,
+                css_classes=["caption", "dim-label"],
+            )
+            vbox.append(name_lbl)
+            vbox.append(sub_lbl)
+
+            hbox = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=8,
+                margin_top=4,
+                margin_bottom=4,
+                margin_start=4,
+                margin_end=4,
+            )
+            hbox.append(Gtk.Image.new_from_icon_name(icon))
+            hbox.append(vbox)
+
+            click_btn = Gtk.Button(
+                child=hbox,
+                css_classes=["flat"],
+                tooltip_text=f"Chat with {f.username}",
+            )
+            click_btn.connect("clicked", lambda *_, fr=f: self._open_friend_chat_dialog(fr))
+            self._sidebar_friends_list.append(Gtk.ListBoxRow(child=click_btn, activatable=False))
+        return False
 
     def _filtered_games(self) -> list[GameEntry]:
         out: list[GameEntry] = []

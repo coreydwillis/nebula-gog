@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.4" date="2026-12-17">
+      <description>
+        <p>Builds a collapsible GOG Friends drawer directly into the left sidebar across Linux, macOS, and Windows with auto-loading, inline status switching (Online, Away, Invisible), incoming friend request actions, and one-click friend chat.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-12-17">
       <description>
         <p>Switches to clean numeric version tags for reliable self-updates, enables automatic GOG Cloud Save sync by default on install, launch, and exit, and auto-enables and downloads the Comet Galaxy SDK daemon.</p>

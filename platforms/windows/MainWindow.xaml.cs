@@ -76,6 +76,10 @@ public partial class MainWindow : Window
             MainShell.Visibility = showOnboarding ? Visibility.Collapsed : Visibility.Visible;
 
             ApplyFilter();
+            if (_signedIn)
+                _ = RefreshSidebarFriendsAsync();
+            else
+                FriendsExpander.Visibility = Visibility.Collapsed;
             if (_selectedGame is not null)
             {
                 var refreshed = _allGames.FirstOrDefault(g => g.Key == _selectedGame.Key);
@@ -86,6 +90,58 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = ex.Message;
+        }
+    }
+
+    private async Task RefreshSidebarFriendsAsync()
+    {
+        try
+        {
+            FriendsExpander.Visibility = Visibility.Visible;
+            var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
+            var invs = await NebulaBridge.RunAsync<FriendInvitationsResponse>("friend-invitations");
+            int online = res.Friends.Count(f => f.Status == "online" || !string.IsNullOrEmpty(f.GameTitle));
+            FriendsExpander.Header = res.Friends.Count > 0 ? $"Friends ({online} online)" : "Friends";
+            SidebarFriendsList.ItemsSource = res.Friends.Take(20).Select(f =>
+                string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} • {f.GameTitle}"
+            ).ToList();
+            SidebarInvitesPanel.Children.Clear();
+            foreach (var inv in invs.Invitations.Where(i => i.Direction == "incoming").Take(3))
+            {
+                var iv = inv;
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+                row.Children.Add(new TextBlock { Text = iv.Username, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+                var acc = new Button { Content = "✓", Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(0, 0, 3, 0) };
+                acc.Click += async (_, _) => { await NebulaBridge.RunAsync<ActionResultResponse>("friend-action", "accept", iv.UserId); await RefreshSidebarFriendsAsync(); };
+                var dec = new Button { Content = "✕", Padding = new Thickness(4, 0, 4, 0) };
+                dec.Click += async (_, _) => { await NebulaBridge.RunAsync<ActionResultResponse>("friend-action", "decline", iv.UserId); await RefreshSidebarFriendsAsync(); };
+                row.Children.Add(acc);
+                row.Children.Add(dec);
+                SidebarInvitesPanel.Children.Add(row);
+            }
+        }
+        catch { }
+    }
+
+    private async void RefreshSidebarFriends_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshSidebarFriendsAsync();
+    }
+
+    private async void SidebarStatusCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_signedIn || SidebarStatusCombo?.SelectedItem is not ComboBoxItem item || item.Tag is not string st)
+            return;
+        try { await NebulaBridge.RunAsync<ActionResultResponse>("set-status", st); }
+        catch { }
+    }
+
+    private void SidebarFriendsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SidebarFriendsList.SelectedIndex >= 0)
+        {
+            SidebarFriendsList.SelectedIndex = -1;
+            FriendsButton_Click(sender, e);
         }
     }
 

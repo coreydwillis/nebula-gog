@@ -64,6 +64,22 @@
                         <Button Content="+ Save Current View…" Padding="8,5" Margin="8,6,8,0"
                                 Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
                                 Foreground="#555" Click="SaveViewButton_Click"/>
+                        <Expander x:Name="FriendsExpander" Header="Friends" IsExpanded="True" Margin="6,12,6,4" Visibility="Collapsed">
+                            <StackPanel Margin="2,4,2,2">
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button Content="+" ToolTip="Add Friend &amp; Manage" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="FriendsButton_Click"/>
+                                    <Button Content="↻" ToolTip="Refresh Friends" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RefreshSidebarFriends_Click"/>
+                                    <ComboBox x:Name="SidebarStatusCombo" SelectedIndex="0" SelectionChanged="SidebarStatusCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Online" Tag="online"/>
+                                        <ComboBoxItem Content="Away" Tag="away"/>
+                                        <ComboBoxItem Content="Invisible" Tag="invisible"/>
+                                    </ComboBox>
+                                </DockPanel>
+                                <StackPanel x:Name="SidebarInvitesPanel" Margin="0,0,0,4"/>
+                                <ListBox x:Name="SidebarFriendsList" BorderThickness="0" Background="Transparent"
+                                         MaxHeight="220" SelectionChanged="SidebarFriendsList_SelectionChanged"/>
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
