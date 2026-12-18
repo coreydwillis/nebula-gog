@@ -26,6 +26,7 @@ from .config import data_dir, load_config
 USER_AGENT = f"Nebula/{VERSION}"
 DXVK_RELEASES_URL = "https://api.github.com/repos/doitsujin/dxvk/releases/latest"
 DXMT_RELEASES_URL = "https://api.github.com/repos/3Shain/dxmt/releases/latest"
+MACOS_WINE_RELEASES_URL = "https://api.github.com/repos/Gcenx/macOS_Wine_builds/releases/latest"
 KEGWORKS_ENGINES_URL = "https://api.github.com/repos/Kegworks-App/Engines/releases/latest"
 
 MOLTENVK_ICD_CANDIDATES = (
@@ -82,6 +83,21 @@ def find_moltenvk_icd() -> str:
     return ""
 
 
+def _is_usable_macos_wine_bundle(child: Path, bin_path: str) -> bool:
+    """Rejects wrapper-only Sikarugir engines missing libinotify.0.dylib when not available on host."""
+    if "sikarugir" not in child.name.lower():
+        return True
+    lib_dir = Path(bin_path).resolve().parent.parent / "lib"
+    for cand in (
+        lib_dir / "libinotify.0.dylib",
+        Path("/opt/homebrew/lib/libinotify.0.dylib"),
+        Path("/usr/local/lib/libinotify.0.dylib"),
+    ):
+        if cand.is_file():
+            return True
+    return False
+
+
 def _find_wine_in_bundle_dir(root: Path) -> list[tuple[str, str]]:
     """Finds (display_name, wine_bin_path) inside an engines directory."""
     found: list[tuple[str, str]] = []
@@ -91,6 +107,12 @@ def _find_wine_in_bundle_dir(root: Path) -> list[tuple[str, str]]:
         if not child.is_dir():
             continue
         candidates = [
+            child / "Wine Staging.app/Contents/Resources/wine/bin/wine64",
+            child / "Wine Staging.app/Contents/Resources/wine/bin/wine",
+            child / "Wine Devel.app/Contents/Resources/wine/bin/wine64",
+            child / "Wine Devel.app/Contents/Resources/wine/bin/wine",
+            child / "Contents/Resources/wine/bin/wine64",
+            child / "Contents/Resources/wine/bin/wine",
             child / "wswine.bundle/Contents/SharedSupport/wine/bin/wine64",
             child / "wswine.bundle/Contents/SharedSupport/wine/bin/wine",
             child / "Contents/SharedSupport/wine/bin/wine64",
@@ -109,7 +131,7 @@ def _find_wine_in_bundle_dir(root: Path) -> list[tuple[str, str]]:
                 if hits:
                     matched = str(hits[0])
                     break
-        if matched:
+        if matched and _is_usable_macos_wine_bundle(child, matched):
             found.append((child.name, matched))
     return found
 
@@ -265,32 +287,39 @@ def install_dxmt(on_progress: Callable[[float, str], None] | None = None) -> str
 
 
 def install_macos_wine_engine(on_progress: Callable[[float, str], None] | None = None) -> str:
-    """Downloads an open-source Kegworks macOS Wine engine into Nebula's data dir."""
+    """Downloads a self-contained open-source macOS Wine Staging build into Nebula's data dir."""
     req = urllib.request.Request(
-        KEGWORKS_ENGINES_URL,
+        MACOS_WINE_RELEASES_URL,
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         rel = json.loads(resp.read().decode("utf-8"))
 
     assets = rel.get("assets") or []
+    # Prefer self-contained wine-staging-*.tar.xz, then wine-devel-*.tar.xz from Gcenx/macOS_Wine_builds
     candidates = [
         a for a in assets
         if str(a.get("name") or "").endswith((".tar.xz", ".tar.gz"))
-        and "32bit" not in str(a.get("name") or "").lower()
+        and "macos" in str(a.get("name") or "").lower()
     ]
-    # Prefer newest WS11Wine10.x or WS11WineCX* engine
-    candidates.sort(key=lambda a: str(a.get("name") or ""), reverse=True)
+    candidates.sort(
+        key=lambda a: (0 if "staging" in str(a.get("name") or "").lower() else 1, str(a.get("name") or "")),
+    )
     if not candidates:
-        raise RuntimeError("No compatible macOS Wine engine found in Kegworks-App/Engines.")
+        raise RuntimeError("No compatible self-contained macOS Wine build found in Gcenx/macOS_Wine_builds.")
 
     chosen = candidates[0]
     asset_name = Path(str(chosen["name"])).name
     url = str(chosen["browser_download_url"])
-    engine_name = re.sub(r"[^A-Za-z0-9._-]+", "_", re.sub(r"\.tar\.(xz|gz)$", "", asset_name)).strip("._") or "wine_engine"
+    engine_name = re.sub(r"[^A-Za-z0-9._-]+", "_", re.sub(r"\.tar\.(xz|gz)$", "", asset_name)).strip("._") or "wine_staging"
     target_dir = (macos_wine_dir() / engine_name).resolve()
     if not target_dir.is_relative_to(macos_wine_dir().resolve()):
         raise RuntimeError(f"Unsafe Wine engine target directory: {engine_name!r}")
+
+    # Clean up any previously downloaded broken wrapper-only Sikarugir engine in Nebula's folder
+    for old_child in list(macos_wine_dir().iterdir()):
+        if old_child.is_dir() and "sikarugir" in old_child.name.lower():
+            shutil.rmtree(old_child, ignore_errors=True)
 
     with tempfile.TemporaryDirectory(prefix="nebula-wine-") as tmp:
         arc = Path(tmp) / asset_name

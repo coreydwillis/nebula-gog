@@ -310,13 +310,22 @@ def runner_env_overrides(runner: RunnerInfo, install_dir: Path) -> dict[str, str
     if "WINEDEBUG" not in os.environ:
         env["WINEDEBUG"] = "-all"
     if platform.system() == "Darwin":
-        # Standalone Kegworks / Wineskin engines bundle dylibs in ../lib relative to bin/wine.
-        wine_lib = Path(runner.bin_path).resolve().parent.parent / "lib"
-        if wine_lib.is_dir():
-            existing_dyld = os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", "")
-            env["DYLD_FALLBACK_LIBRARY_PATH"] = (
-                f"{wine_lib}:{existing_dyld}" if existing_dyld else str(wine_lib)
+        # Standalone macOS Wine builds bundle dylibs in ../lib (plus Homebrew fallback if present).
+        wine_root = Path(runner.bin_path).resolve().parent.parent
+        dyld_dirs = [
+            str(d) for d in (
+                wine_root / "lib",
+                wine_root / "lib64",
+                Path("/opt/homebrew/lib"),
+                Path("/usr/local/lib"),
             )
+            if d.is_dir()
+        ]
+        existing_dyld = os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", "")
+        if existing_dyld:
+            dyld_dirs.append(existing_dyld)
+        if dyld_dirs:
+            env["DYLD_FALLBACK_LIBRARY_PATH"] = ":".join(dyld_dirs)
         try:
             from .config import load_config
             from .metal_compat import prepare_metal_compat_prefix

@@ -147,6 +147,23 @@ class MetalCompatTests(unittest.TestCase):
             ok_clr, _ = achievements.clear_game_achievement(1207658691, "ach_first_step", tokens=tok)
             self.assertTrue(ok_clr)
 
+    def test_macos_wine_discovery_skips_broken_sikarugir_and_finds_wine_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Wrapper-only Sikarugir bundle missing libinotify.0.dylib
+            broken = root / "WS12WineSikarugir11.0_1" / "wswine.bundle" / "bin"
+            broken.mkdir(parents=True)
+            (broken / "wine").write_bytes(b"bin")
+            # Self-contained Gcenx Wine Staging.app bundle
+            good = root / "wine-staging-11.23-macos-x64" / "Wine Staging.app" / "Contents" / "Resources" / "wine" / "bin"
+            good.mkdir(parents=True)
+            (good / "wine").write_bytes(b"bin")
+
+            found = metal_compat._find_wine_in_bundle_dir(root)
+            names = [n for n, _ in found]
+            self.assertIn("wine-staging-11.23-macos-x64", names)
+            self.assertNotIn("WS12WineSikarugir11.0_1", names)
+
 
 if __name__ == "__main__":
     unittest.main()

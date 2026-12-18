@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.37" date="2026-12-18">
+      <description>
+        <p>Fixed macOS dyld @rpath/libinotify.0.dylib error when running Windows installers: switched Nebula's macOS Wine downloader from wrapper-only Sikarugir engines to self-contained Gcenx/macOS_Wine_builds Wine Staging builds, skipped broken Sikarugir bundles missing libinotify, and added Homebrew/lib64 fallback paths to DYLD_FALLBACK_LIBRARY_PATH.</p>
+      </description>
+    </release>
     <release version="0.4.36" date="2026-12-18">
       <description>
         <p>Added Blocked Users list and one-click Unblock UI in the Friends dialog across Linux, macOS, and Windows, backed by fetch_blocked_users and the blocked-users CLI bridge command.</p>
