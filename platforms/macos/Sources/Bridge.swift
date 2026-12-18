@@ -353,6 +353,19 @@ struct WindowsInstallResult: Decodable {
     let message: String?
 }
 
+struct CometInstallResult: Decodable {
+    let version: String?
+    let binary_path: String?
+    let installed: Bool
+}
+
+struct AccountSwitchResult: Decodable {
+    let username: String?
+    let user_id: String?
+}
+
+struct EmptyBridgePayload: Decodable {}
+
 struct BulkBackupItem: Identifiable, Decodable {
     let id: String
     let product_id: Int

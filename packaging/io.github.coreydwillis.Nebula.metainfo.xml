@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.35" date="2026-12-18">
+      <description>
+        <p>Fixed three macOS Swift JSONDecoder typeMismatch bugs where comet-install, account-switch, and set-meta decoded heterogeneous JSON payloads as [String: String], replacing them with typed Decodable payloads.</p>
+      </description>
+    </release>
     <release version="0.4.34" date="2026-12-18">
       <description>
         <p>Smoothed out Linux Proton Windows game installation: added automatic multi-part (.exe + .bin) download batching, an Unattended Install (Inno Setup /VERYSILENT) option enabled by default, clean game titles and install folder names, smooth progress bar pulsing during Proton installs, Steam client path auto-detection for Proton prefixes, and automatic goggame-*.info / proton-prefix executable discovery.</p>

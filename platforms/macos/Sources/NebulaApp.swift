@@ -285,9 +285,10 @@ final class NebulaViewModel: ObservableObject {
         statusMessage = "Downloading Comet Galaxy SDK daemon…"
         Task.detached {
             do {
-                _ = try NebulaBridge.shared.run(["comet-install"], as: [String: String].self)
+                let res = try NebulaBridge.shared.run(["comet-install"], as: CometInstallResult.self)
                 await MainActor.run {
-                    self.statusMessage = "Installed Comet."
+                    let ver = res.version ?? ""
+                    self.statusMessage = ver.isEmpty ? "Installed Comet." : "Installed Comet \(ver)."
                     self.loadCometStatus()
                 }
             } catch {
@@ -853,7 +854,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func switchAccount(_ userId: String) {
-        _ = try? NebulaBridge.shared.run(["account-switch", userId], as: [String: String].self)
+        _ = try? NebulaBridge.shared.run(["account-switch", userId], as: AccountSwitchResult.self)
         selectedGame = nil
         detailPayload = nil
         detailCache.removeAll()
@@ -1287,7 +1288,7 @@ final class NebulaViewModel: ObservableObject {
         if let hidden { args += ["--hidden", hidden ? "true" : "false"] }
         if let launchArgs { args += ["--launch-args", launchArgs] }
         if let envVars { args += ["--env-vars", envVars] }
-        _ = try? NebulaBridge.shared.run(args, as: [String: String].self)
+        _ = try? NebulaBridge.shared.run(args, as: EmptyBridgePayload.self)
         load(sync: false)
     }
 
