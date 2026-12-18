@@ -94,6 +94,7 @@
                              TextChanged="SearchBox_TextChanged"/>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                         <Button Content="Grid" Padding="10,4" Margin="4,0,0,0" Click="ViewGrid_Click"/>
+                        <Button Content="Mosaic" Padding="10,4" Margin="4,0,0,0" Click="ViewMosaic_Click"/>
                         <Button Content="List" Padding="10,4" Margin="4,0,0,0" Click="ViewList_Click"/>
                         <Button Content="Details" Padding="10,4" Margin="4,0,0,0" Click="ViewDetails_Click"/>
                     </StackPanel>

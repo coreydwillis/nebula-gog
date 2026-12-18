@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.4" date="2026-12-17">
+      <description>
+        <p>Adds a new Art Mosaic view mode across Linux, macOS, and Windows showcasing a tight, full-bleed wall of game cover artwork with bold titles overlaid on a sleek dark gradient scrim, an Installed corner badge, and smooth in-place Thumbnail Size slider scaling.</p>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-17">
       <description>
         <p>Polishes Details view for lower resolutions and narrower windows across Linux, macOS, and Windows: locks a generous minimum width on the Title column so game names never collapse, trims the default columns to Title, Genre, Platform, and Status, and lets you show or hide any optional column with persistent preferences.</p>

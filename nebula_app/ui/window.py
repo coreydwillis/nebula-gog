@@ -161,6 +161,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._search_timer_id = 0
         self._size_save_timer_id = 0
         self._grid_card_refs: list[tuple[Gtk.Box, Gtk.Widget, Gtk.Label]] = []
+        self._mosaic_tile_refs: list[tuple[Gtk.Box, Gtk.Widget, Gtk.Label]] = []
         self._details_columns: dict[str, Gtk.ColumnViewColumn] = {}
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
@@ -441,11 +442,12 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         content_header.pack_start(self.search_toggle)
 
-        # Compact view-mode switcher (Grid / List / Details)
+        # Compact view-mode switcher (Grid / Mosaic / List / Details)
         self.view_buttons: dict[str, Gtk.ToggleButton] = {}
         view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["linked"])
         view_specs = (
             ("grid", "view-grid-symbolic", "Cover Art Grid"),
+            ("mosaic", "image-x-generic-symbolic", "Art Mosaic"),
             ("list", "view-list-symbolic", "Compact List"),
             ("details", "format-justify-left-symbolic", "Details View"),
         )
@@ -563,6 +565,27 @@ class LauncherWindow(Adw.ApplicationWindow):
             child=self.flow_box,
         )
         self.lib_stack.add_named(grid_scroll, "grid")
+
+        # Full-bleed Art Mosaic view
+        self.mosaic_flow_box = Gtk.FlowBox(
+            valign=Gtk.Align.START,
+            halign=Gtk.Align.FILL,
+            selection_mode=Gtk.SelectionMode.NONE,
+            column_spacing=6,
+            row_spacing=6,
+            homogeneous=False,
+            min_children_per_line=1,
+            max_children_per_line=16,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=10,
+            margin_end=10,
+        )
+        mosaic_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            child=self.mosaic_flow_box,
+        )
+        self.lib_stack.add_named(mosaic_scroll, "mosaic")
 
         # Compact List view
         self.list_box = Gtk.ListBox(
@@ -1278,7 +1301,9 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def _render_library(self) -> None:
         self._grid_card_refs.clear()
+        self._mosaic_tile_refs.clear()
         self._clear_container(self.flow_box)
+        self._clear_container(self.mosaic_flow_box)
         self._clear_container(self.list_box)
         self.details_store.remove_all()
 
@@ -1291,7 +1316,11 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         self.content_title.set_subtitle(f"{len(games)} {'game' if len(games) == 1 else 'games'}")
         mode = self.cfg.get("view_mode", "grid")
-        if mode == "list":
+        if mode == "mosaic":
+            for entry in games:
+                self.mosaic_flow_box.append(self._make_mosaic_tile(entry))
+            self.lib_stack.set_visible_child_name("mosaic")
+        elif mode == "list":
             for entry in games:
                 self.list_box.append(self._make_list_row(entry))
             self.lib_stack.set_visible_child_name("list")
@@ -1474,15 +1503,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._size_save_timer_id = GLib.timeout_add(300, self._flush_thumbnail_config)
 
     def _resize_grid_cards_in_place(self, art_w: int) -> None:
-        if self.cfg.get("view_mode", "grid") != "grid":
-            return
+        mode = self.cfg.get("view_mode", "grid")
         art_h = max(68, int(round(art_w * 9.0 / 16.0)))
-        card_w = art_w + 16
         max_chars = max(12, int(art_w / 8))
-        for card, art_box, title in self._grid_card_refs:
-            card.set_size_request(card_w, -1)
-            art_box.set_size_request(art_w, art_h)
-            title.set_max_width_chars(max_chars)
+        if mode == "grid":
+            card_w = art_w + 16
+            for card, art_box, title in self._grid_card_refs:
+                card.set_size_request(card_w, -1)
+                art_box.set_size_request(art_w, art_h)
+                title.set_max_width_chars(max_chars)
+        elif mode == "mosaic":
+            for tile, art_box, title in self._mosaic_tile_refs:
+                tile.set_size_request(art_w, art_h)
+                art_box.set_size_request(art_w, art_h)
+                title.set_max_width_chars(max_chars)
 
     def _flush_thumbnail_config(self) -> bool:
         self._size_save_timer_id = 0
@@ -1525,6 +1559,66 @@ class LauncherWindow(Adw.ApplicationWindow):
             css_classes=["flat"],
             halign=Gtk.Align.START,
             valign=Gtk.Align.START,
+        )
+        btn.connect("clicked", lambda *_, g=entry: self._open_detail(g))
+        return btn
+
+    def _make_mosaic_tile(self, entry: GameEntry) -> Gtk.Widget:
+        art_w = self._get_thumbnail_size()
+        art_h = max(68, int(round(art_w * 9.0 / 16.0)))
+        icon_px = max(24, int(art_h * 0.45))
+        max_chars = max(12, int(art_w / 8))
+
+        tile = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            overflow=Gtk.Overflow.HIDDEN,
+            hexpand=False,
+            vexpand=False,
+            css_classes=["gog-mosaic-tile"],
+        )
+        tile.set_size_request(art_w, art_h)
+
+        overlay = Gtk.Overlay(hexpand=True, vexpand=True)
+        art_widget = self._make_art_widget(entry, art_w, art_h, icon_px, "gog-mosaic-art")
+        overlay.set_child(art_widget)
+
+        scrim = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            valign=Gtk.Align.END,
+            hexpand=True,
+            css_classes=["gog-mosaic-scrim"],
+        )
+        title = Gtk.Label(
+            label=entry.title,
+            xalign=0,
+            wrap=True,
+            wrap_mode=Pango.WrapMode.WORD_CHAR,
+            lines=2,
+            ellipsize=Pango.EllipsizeMode.END,
+            max_width_chars=max_chars,
+            css_classes=["gog-mosaic-title"],
+        )
+        scrim.append(title)
+        overlay.add_overlay(scrim)
+
+        if entry.installed:
+            dot = Gtk.Label(
+                label="Installed",
+                halign=Gtk.Align.END,
+                valign=Gtk.Align.START,
+                css_classes=["gog-mosaic-installed"],
+            )
+            overlay.add_overlay(dot)
+
+        tile.append(overlay)
+        self._mosaic_tile_refs.append((tile, art_widget, title))
+
+        btn = Gtk.Button(
+            child=tile,
+            css_classes=["flat", "gog-mosaic-btn"],
+            halign=Gtk.Align.START,
+            valign=Gtk.Align.START,
+            tooltip_text=entry.title,
         )
         btn.connect("clicked", lambda *_, g=entry: self._open_detail(g))
         return btn

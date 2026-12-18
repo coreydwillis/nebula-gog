@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private GameRecord? _selectedGame;
     private string _updateReleaseUrl = "";
     private readonly List<(Border Card, Border ImgBox)> _gridCardRefs = new();
+    private readonly List<Border> _mosaicTileRefs = new();
     private CancellationTokenSource? _thumbSaveCts;
     private HashSet<string> _detailsColumns = new(StringComparer.OrdinalIgnoreCase) { "genre", "platform", "status" };
 
@@ -283,7 +284,7 @@ public partial class MainWindow : Window
         }).ToList();
 
         StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
-        ThumbSliderBox.Visibility = _viewMode == "grid" ? Visibility.Visible : Visibility.Collapsed;
+        ThumbSliderBox.Visibility = (_viewMode == "grid" || _viewMode == "mosaic") ? Visibility.Visible : Visibility.Collapsed;
         DetailsColumnsBtn.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
 
         if (filtered.Count == 0)
@@ -297,12 +298,14 @@ public partial class MainWindow : Window
         }
 
         EmptyStatePanel.Visibility = Visibility.Collapsed;
-        GamesGridScroll.Visibility = _viewMode == "grid" ? Visibility.Visible : Visibility.Collapsed;
+        GamesGridScroll.Visibility = (_viewMode == "grid" || _viewMode == "mosaic") ? Visibility.Visible : Visibility.Collapsed;
         GamesListBox.Visibility = _viewMode == "list" ? Visibility.Visible : Visibility.Collapsed;
         GamesDataGrid.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
 
         if (_viewMode == "grid")
             RenderGrid(filtered);
+        else if (_viewMode == "mosaic")
+            RenderMosaic(filtered);
         else if (_viewMode == "list")
             GamesListBox.ItemsSource = filtered;
         else
@@ -382,6 +385,82 @@ public partial class MainWindow : Window
             card.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
             _gridCardRefs.Add((card, imgBox));
             GamesWrapPanel.Children.Add(card);
+        }
+    }
+
+    private void RenderMosaic(List<GameRecord> games)
+    {
+        GamesWrapPanel.Children.Clear();
+        _gridCardRefs.Clear();
+        _mosaicTileRefs.Clear();
+        double artW = Math.Max(120, ThumbSlider.Value);
+        double artH = Math.Round(artW * 9.0 / 16.0);
+        foreach (var game in games)
+        {
+            var g = game;
+            var tile = new Border
+            {
+                Width = artW,
+                Height = artH,
+                Margin = new Thickness(0, 0, 6, 6),
+                CornerRadius = new CornerRadius(10),
+                ClipToBounds = true,
+                Background = new SolidColorBrush(Color.FromRgb(28, 28, 32)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = g.Title,
+            };
+            var grid = new Grid();
+            if (!string.IsNullOrEmpty(g.CoverUrl) && Uri.TryCreate(g.CoverUrl, UriKind.Absolute, out var uri))
+            {
+                var img = new Image { Source = new BitmapImage(uri), Stretch = Stretch.UniformToFill };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                grid.Children.Add(img);
+            }
+            var scrim = new Border
+            {
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Padding = new Thickness(8, 22, 8, 7),
+                Background = new LinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.0),
+                        new GradientStop(Color.FromArgb(145, 0, 0, 0), 0.55),
+                        new GradientStop(Color.FromArgb(230, 0, 0, 0), 1.0),
+                    },
+                    new Point(0, 0),
+                    new Point(0, 1)),
+                Child = new TextBlock
+                {
+                    Text = g.Title,
+                    Foreground = Brushes.White,
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxHeight = 34,
+                },
+            };
+            grid.Children.Add(scrim);
+            if (g.Installed)
+            {
+                var pill = new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(6),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    CornerRadius = new CornerRadius(999),
+                    Background = new SolidColorBrush(Color.FromArgb(235, 24, 180, 92)),
+                    Child = new TextBlock { Text = "Installed", Foreground = Brushes.White, FontSize = 9.5, FontWeight = FontWeights.Bold },
+                };
+                grid.Children.Add(pill);
+            }
+            tile.Child = grid;
+            tile.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
+            _mosaicTileRefs.Add(tile);
+            GamesWrapPanel.Children.Add(tile);
         }
     }
 
@@ -807,6 +886,7 @@ public partial class MainWindow : Window
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
     private void ViewGrid_Click(object sender, RoutedEventArgs e) { _viewMode = "grid"; ApplyFilter(); }
+    private void ViewMosaic_Click(object sender, RoutedEventArgs e) { _viewMode = "mosaic"; ApplyFilter(); }
     private void ViewList_Click(object sender, RoutedEventArgs e) { _viewMode = "list"; ApplyFilter(); }
     private void ViewDetails_Click(object sender, RoutedEventArgs e) { _viewMode = "details"; ApplyFilter(); }
 
@@ -815,17 +895,25 @@ public partial class MainWindow : Window
         int px = (int)Math.Clamp(Math.Round(ThumbSlider.Value / 4.0) * 4.0, 120, 360);
         if (ThumbSizeLabel is not null)
             ThumbSizeLabel.Text = $"{px} px";
-        if (!IsLoaded || _viewMode != "grid") return;
-        if (_gridCardRefs.Count > 0)
+        if (!IsLoaded || (_viewMode != "grid" && _viewMode != "mosaic")) return;
+        double artW = px;
+        double artH = Math.Round(artW * 9.0 / 16.0);
+        if (_viewMode == "grid" && _gridCardRefs.Count > 0)
         {
-            double artW = px;
-            double artH = Math.Round(artW * 9.0 / 16.0);
             double cardW = artW + 14;
             foreach (var (card, imgBox) in _gridCardRefs)
             {
                 card.Width = cardW;
                 imgBox.Width = artW;
                 imgBox.Height = artH;
+            }
+        }
+        else if (_viewMode == "mosaic" && _mosaicTileRefs.Count > 0)
+        {
+            foreach (var tile in _mosaicTileRefs)
+            {
+                tile.Width = artW;
+                tile.Height = artH;
             }
         }
         else

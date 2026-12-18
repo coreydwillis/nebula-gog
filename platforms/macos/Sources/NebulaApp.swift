@@ -14,6 +14,7 @@ enum SidebarSection: Hashable {
 
 enum ViewMode: String, CaseIterable {
     case grid = "Grid"
+    case mosaic = "Mosaic"
     case list = "List"
     case details = "Details"
 }
@@ -1774,7 +1775,7 @@ struct ContentView: View {
                             }
                         }
                         Spacer()
-                        if vm.viewMode == .grid {
+                        if vm.viewMode == .grid || vm.viewMode == .mosaic {
                             HStack(spacing: 6) {
                                 Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
                                 Slider(value: $vm.thumbSize, in: 120...360, step: 4) { editing in
@@ -1817,6 +1818,65 @@ struct ContentView: View {
                     ContentUnavailableView(vm.emptyTitle, systemImage: "gamecontroller", description: Text(vm.emptyDescription))
                 } else {
                     switch vm.viewMode {
+                    case .mosaic:
+                        ScrollView {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: vm.thumbSize, maximum: vm.thumbSize + 36), spacing: 6)],
+                                spacing: 6
+                            ) {
+                                ForEach(vm.filteredGames) { game in
+                                    Button { vm.selectedGame = game } label: {
+                                        Color.clear
+                                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                            .overlay(
+                                                AsyncImage(url: URL(string: game.cover_url)) { img in
+                                                    img.resizable().scaledToFill()
+                                                } placeholder: {
+                                                    Rectangle().fill(.quaternary)
+                                                }
+                                            )
+                                            .overlay(alignment: .bottomLeading) {
+                                                LinearGradient(
+                                                    colors: [.clear, .black.opacity(0.55), .black.opacity(0.88)],
+                                                    startPoint: .top,
+                                                    endPoint: .bottom
+                                                )
+                                                .frame(height: 54)
+                                                .overlay(alignment: .bottomLeading) {
+                                                    Text(game.title)
+                                                        .font(.system(size: 13, weight: .bold))
+                                                        .foregroundStyle(.white)
+                                                        .shadow(color: .black.opacity(0.9), radius: 3, x: 0, y: 1)
+                                                        .lineLimit(2)
+                                                        .multilineTextAlignment(.leading)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.bottom, 7)
+                                                }
+                                            }
+                                            .overlay(alignment: .topTrailing) {
+                                                if game.installed {
+                                                    Text("Installed")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundStyle(.white)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(Capsule().fill(.green.opacity(0.9)))
+                                                        .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
+                                                        .padding(6)
+                                                }
+                                            }
+                                            .clipped()
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10)
+                                                    .strokeBorder(vm.selectedGame?.id == game.id ? Color.accentColor : Color.white.opacity(0.10), lineWidth: vm.selectedGame?.id == game.id ? 2 : 1)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(10)
+                        }
                     case .grid:
                         ScrollView {
                             LazyVGrid(
@@ -1976,7 +2036,7 @@ struct ContentView: View {
                     ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 190)
+                .frame(width: 245)
 
                 Button { vm.load(sync: true) } label: {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
