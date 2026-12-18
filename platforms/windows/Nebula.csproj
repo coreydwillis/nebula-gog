@@ -6,7 +6,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Nebula</AssemblyName>
-    <Version>0.4.22</Version>
+    <ApplicationIcon>Nebula.ico</ApplicationIcon>
+    <Version>0.4.23</Version>
     <Product>Nebula</Product>
     <Authors>Corey Willis</Authors>
   </PropertyGroup>

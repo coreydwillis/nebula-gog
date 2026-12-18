@@ -1,11 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#6e36c9"/>
-      <stop offset="100%" stop-color="#3584e4"/>
+    <!-- Deep space squircle backdrop -->
+    <linearGradient id="spaceBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090518"/>
+      <stop offset="50%" stop-color="#150C32"/>
+      <stop offset="100%" stop-color="#081226"/>
     </linearGradient>
+
+    <!-- Nebula cloud gradients -->
+    <radialGradient id="nebulaCyan" cx="32%" cy="32%" r="55%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.85"/>
+      <stop offset="45%" stop-color="#6366F1" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="nebulaMagenta" cx="68%" cy="62%" r="55%">
+      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.85"/>
+      <stop offset="45%" stop-color="#A855F7" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#3B0764" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="nebulaCore" cx="50%" cy="50%" r="36%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="28%" stop-color="#E0E7FF" stop-opacity="0.9"/>
+      <stop offset="60%" stop-color="#C084FC" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Orbital ring gradient -->
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="50%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#F472B6"/>
+    </linearGradient>
+
+    <!-- Inner star gradient -->
+    <linearGradient id="starGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#DDD6FE"/>
+    </linearGradient>
+
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="464" height="464" rx="108" ry="108"/>
+    </clipPath>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)"/>
-  <circle cx="64" cy="64" r="34" fill="none" stroke="#ffffff" stroke-width="8"/>
-  <polygon points="55,47 85,64 55,81" fill="#ffffff"/>
+
+  <!-- Outer tile -->
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="464" height="464" fill="url(#spaceBg)"/>
+
+    <!-- Cosmic nebula clouds -->
+    <circle cx="176" cy="176" r="240" fill="url(#nebulaCyan)"/>
+    <circle cx="336" cy="316" r="240" fill="url(#nebulaMagenta)"/>
+
+    <!-- Swirling nebula ribbon -->
+    <path d="M 70 330 C 130 210, 220 135, 360 140 C 430 142, 465 190, 445 255 C 425 320, 315 370, 210 380 C 135 387, 85 370, 70 330 Z"
+          fill="url(#nebulaCore)" opacity="0.32"/>
+
+    <!-- Distant starfield -->
+    <circle cx="108" cy="116" r="3.2" fill="#E0F2FE" opacity="0.9"/>
+    <circle cx="395" cy="118" r="2.6" fill="#FDE68A" opacity="0.85"/>
+    <circle cx="412" cy="356" r="3.0" fill="#FBCFE8" opacity="0.85"/>
+    <circle cx="116" cy="392" r="2.4" fill="#BAE6FD" opacity="0.8"/>
+    <circle cx="290" cy="96" r="2.0" fill="#FFFFFF" opacity="0.7"/>
+    <circle cx="152" cy="282" r="1.8" fill="#FFFFFF" opacity="0.65"/>
+    <circle cx="366" cy="236" r="2.0" fill="#E9D5FF" opacity="0.75"/>
+
+    <!-- Luminous central core glow -->
+    <circle cx="256" cy="256" r="142" fill="url(#nebulaCore)"/>
+
+    <!-- Tilted cosmic ring -->
+    <ellipse cx="256" cy="256" rx="164" ry="56"
+             transform="rotate(-26 256 256)"
+             fill="none" stroke="url(#ringGrad)" stroke-width="14" stroke-linecap="round" opacity="0.92"/>
+
+    <!-- Stylized 4-point Nebula star -->
+    <path d="M 256 128
+             C 266 206, 306 246, 384 256
+             C 306 266, 266 306, 256 384
+             C 246 306, 206 266, 128 256
+             C 206 246, 246 206, 256 128 Z"
+          fill="url(#starGrad)"/>
+
+    <!-- Accent sparkle -->
+    <path d="M 366 138
+             C 369 156, 376 163, 394 166
+             C 376 169, 369 176, 366 194
+             C 363 176, 356 169, 338 166
+             C 356 163, 363 156, 366 138 Z"
+          fill="#67E8F9" opacity="0.95"/>
+  </g>
+
+  <!-- Crisp subtle glass border -->
+  <rect x="24" y="24" width="464" height="464" rx="108" ry="108"
+        fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>
 </svg>
