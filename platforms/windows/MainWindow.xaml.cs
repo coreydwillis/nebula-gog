@@ -1278,30 +1278,6 @@ public partial class MainWindow : Window
         dlg.ShowDialog();
     }
 
-    private static bool IsWindowsDarkMode()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var val = key?.GetValue("AppsUseLightTheme");
-            return val is int i && i == 0;
-        }
-        catch { return false; }
-    }
-
-    private void ApplyTheme(string theme)
-    {
-        bool dark = theme == "dark" || (theme == "system" && IsWindowsDarkMode());
-        Resources["WindowBg"] = new SolidColorBrush(dark ? Color.FromRgb(24, 24, 28) : Color.FromRgb(255, 255, 255));
-        Resources["SidebarBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 33, 38) : Color.FromRgb(243, 244, 246));
-        Resources["InspectorBg"] = new SolidColorBrush(dark ? Color.FromRgb(28, 29, 34) : Color.FromRgb(250, 250, 250));
-        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(36, 37, 43) : Color.FromRgb(255, 255, 255));
-        Resources["CardBorder"] = new SolidColorBrush(dark ? Color.FromRgb(54, 56, 64) : Color.FromRgb(225, 228, 232));
-        Resources["DividerBrush"] = new SolidColorBrush(dark ? Color.FromRgb(52, 54, 62) : Color.FromRgb(224, 224, 224));
-        Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(242, 243, 247) : Color.FromRgb(24, 24, 27));
-        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(166, 170, 182) : Color.FromRgb(102, 102, 102));
-        Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(30, 31, 36) : Color.FromRgb(250, 250, 250));
-    }
 
     private void OpenBulkBackupWindow()
     {
@@ -1351,30 +1327,6 @@ public partial class MainWindow : Window
         dlg.ShowDialog();
     }
 
-    private static bool IsWindowsDarkMode()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var val = key?.GetValue("AppsUseLightTheme");
-            return val is int i && i == 0;
-        }
-        catch { return false; }
-    }
-
-    private void ApplyTheme(string theme)
-    {
-        bool dark = theme == "dark" || (theme == "system" && IsWindowsDarkMode());
-        Resources["WindowBg"] = new SolidColorBrush(dark ? Color.FromRgb(24, 24, 28) : Color.FromRgb(255, 255, 255));
-        Resources["SidebarBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 33, 38) : Color.FromRgb(243, 244, 246));
-        Resources["InspectorBg"] = new SolidColorBrush(dark ? Color.FromRgb(28, 29, 34) : Color.FromRgb(250, 250, 250));
-        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(36, 37, 43) : Color.FromRgb(255, 255, 255));
-        Resources["CardBorder"] = new SolidColorBrush(dark ? Color.FromRgb(54, 56, 64) : Color.FromRgb(225, 228, 232));
-        Resources["DividerBrush"] = new SolidColorBrush(dark ? Color.FromRgb(52, 54, 62) : Color.FromRgb(224, 224, 224));
-        Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(242, 243, 247) : Color.FromRgb(24, 24, 27));
-        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(166, 170, 182) : Color.FromRgb(102, 102, 102));
-        Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(30, 31, 36) : Color.FromRgb(250, 250, 250));
-    }
 
     private async void FriendsButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1489,30 +1441,6 @@ public partial class MainWindow : Window
         dlg.ShowDialog();
     }
 
-    private static bool IsWindowsDarkMode()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var val = key?.GetValue("AppsUseLightTheme");
-            return val is int i && i == 0;
-        }
-        catch { return false; }
-    }
-
-    private void ApplyTheme(string theme)
-    {
-        bool dark = theme == "dark" || (theme == "system" && IsWindowsDarkMode());
-        Resources["WindowBg"] = new SolidColorBrush(dark ? Color.FromRgb(24, 24, 28) : Color.FromRgb(255, 255, 255));
-        Resources["SidebarBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 33, 38) : Color.FromRgb(243, 244, 246));
-        Resources["InspectorBg"] = new SolidColorBrush(dark ? Color.FromRgb(28, 29, 34) : Color.FromRgb(250, 250, 250));
-        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(36, 37, 43) : Color.FromRgb(255, 255, 255));
-        Resources["CardBorder"] = new SolidColorBrush(dark ? Color.FromRgb(54, 56, 64) : Color.FromRgb(225, 228, 232));
-        Resources["DividerBrush"] = new SolidColorBrush(dark ? Color.FromRgb(52, 54, 62) : Color.FromRgb(224, 224, 224));
-        Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(242, 243, 247) : Color.FromRgb(24, 24, 27));
-        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(166, 170, 182) : Color.FromRgb(102, 102, 102));
-        Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(30, 31, 36) : Color.FromRgb(250, 250, 250));
-    }
 
     private void PreferencesButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1689,30 +1617,6 @@ public partial class MainWindow : Window
         dlg.ShowDialog();
     }
 
-    private static bool IsWindowsDarkMode()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var val = key?.GetValue("AppsUseLightTheme");
-            return val is int i && i == 0;
-        }
-        catch { return false; }
-    }
-
-    private void ApplyTheme(string theme)
-    {
-        bool dark = theme == "dark" || (theme == "system" && IsWindowsDarkMode());
-        Resources["WindowBg"] = new SolidColorBrush(dark ? Color.FromRgb(24, 24, 28) : Color.FromRgb(255, 255, 255));
-        Resources["SidebarBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 33, 38) : Color.FromRgb(243, 244, 246));
-        Resources["InspectorBg"] = new SolidColorBrush(dark ? Color.FromRgb(28, 29, 34) : Color.FromRgb(250, 250, 250));
-        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(36, 37, 43) : Color.FromRgb(255, 255, 255));
-        Resources["CardBorder"] = new SolidColorBrush(dark ? Color.FromRgb(54, 56, 64) : Color.FromRgb(225, 228, 232));
-        Resources["DividerBrush"] = new SolidColorBrush(dark ? Color.FromRgb(52, 54, 62) : Color.FromRgb(224, 224, 224));
-        Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(242, 243, 247) : Color.FromRgb(24, 24, 27));
-        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(166, 170, 182) : Color.FromRgb(102, 102, 102));
-        Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(30, 31, 36) : Color.FromRgb(250, 250, 250));
-    }
 
     private async void AuthButton_Click(object sender, RoutedEventArgs e)
     {
