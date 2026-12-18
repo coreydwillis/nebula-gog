@@ -586,7 +586,15 @@ class LauncherWindow(Adw.ApplicationWindow):
         detail_toolbar.set_content(self.detail_view)
         self.detail_nav_page = Adw.NavigationPage(child=detail_toolbar, title="Details", tag="detail")
 
-        self.split_view.set_content(Adw.NavigationPage(child=self.nav_view, title="Library"))
+        self.nav_view.set_hexpand(True)
+        self._active_chat_friend: FriendInfo | None = None
+        self._chat_poll_id: int = 0
+        self._chat_revealer = self._build_docked_chat_panel()
+
+        content_hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        content_hbox.append(self.nav_view)
+        content_hbox.append(self._chat_revealer)
+        self.split_view.set_content(Adw.NavigationPage(child=content_hbox, title="Library"))
         self.nav_list.select_row(self.nav_rows["all"])
         return self.split_view
 
@@ -1882,88 +1890,192 @@ class LauncherWindow(Adw.ApplicationWindow):
         body.append(group("Friends", f"{online_n} online • {len(friends)} total", *rows))
         return False
 
-    def _open_friend_chat_dialog(self, friend: FriendInfo) -> None:
-        dlg = Adw.Dialog(title=f"Chat with {friend.username}", content_width=460, content_height=500)
-        toolbar = Adw.ToolbarView()
-        toolbar.add_top_bar(Adw.HeaderBar())
+    def _build_docked_chat_panel(self) -> Gtk.Revealer:
+        rev = Gtk.Revealer(
+            reveal_child=False,
+            transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT,
+        )
+        wrapper = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        wrapper.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
-        msgs_box = Gtk.Box(
+        panel = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=0,
+            width_request=310,
+        )
+
+        # Docked chat header bar
+        hdr = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=6,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=12,
+            margin_end=8,
+        )
+        title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        self._chat_title_lbl = Gtk.Label(
+            label="Chat",
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+            css_classes=["heading"],
+        )
+        self._chat_sub_lbl = Gtk.Label(
+            label="",
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+            css_classes=["caption", "dim-label"],
+        )
+        title_col.append(self._chat_title_lbl)
+        title_col.append(self._chat_sub_lbl)
+
+        refresh_btn = Gtk.Button(
+            icon_name="view-refresh-symbolic",
+            tooltip_text="Refresh Messages",
+            css_classes=["flat", "circular"],
+        )
+        refresh_btn.connect("clicked", lambda *_: self._reload_docked_chat())
+
+        close_btn = Gtk.Button(
+            icon_name="window-close-symbolic",
+            tooltip_text="Close Chat",
+            css_classes=["flat", "circular"],
+        )
+        close_btn.connect("clicked", lambda *_: self._close_docked_chat())
+
+        hdr.append(title_col)
+        hdr.append(refresh_btn)
+        hdr.append(close_btn)
+        panel.append(hdr)
+        panel.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        # Scrollable messages area
+        self._chat_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vexpand=True,
+        )
+        self._chat_msgs_box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
             spacing=8,
             margin_top=12,
             margin_bottom=12,
-            margin_start=14,
-            margin_end=14,
-        )
-        msgs_box.append(Gtk.Label(label="Loading messages…", css_classes=["dim-label"]))
-        scroll.set_child(msgs_box)
-        outer.append(scroll)
-
-        compose = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=8,
             margin_start=12,
             margin_end=12,
-            margin_bottom=12,
         )
-        entry = Gtk.Entry(placeholder_text=f"Message {friend.username}…", hexpand=True)
+        self._chat_scroll.set_child(self._chat_msgs_box)
+        panel.append(self._chat_scroll)
 
-        def load_history() -> None:
-            def worker() -> None:
-                msgs = fetch_chat_messages(friend.user_id, friend_name=friend.username)
-                GLib.idle_add(render_messages, msgs)
-            threading.Thread(target=worker, daemon=True).start()
-
-        def render_messages(msgs: list[ChatMessage]) -> bool:
-            self._clear_container(msgs_box)
-            if not msgs:
-                msgs_box.append(Gtk.Label(label="No messages yet. Say hello!", css_classes=["dim-label"]))
-                return False
-            for m in msgs:
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                hdr = Gtk.Label(
-                    label=f"{m.sender_name}",
-                    xalign=1.0 if m.is_mine else 0.0,
-                    css_classes=["caption", "dim-label"],
-                )
-                txt = Gtk.Label(
-                    label=m.body,
-                    xalign=1.0 if m.is_mine else 0.0,
-                    wrap=True,
-                    selectable=True,
-                )
-                box.append(hdr)
-                box.append(txt)
-                msgs_box.append(box)
-            return False
-
-        def on_send(*_a) -> None:
-            text = entry.get_text().strip()
-            if not text:
-                return
-            entry.set_text("")
-
-            def sw() -> None:
-                ok, msg = send_chat_message(friend.user_id, text)
-                if not ok:
-                    GLib.idle_add(self.show_toast, msg)
-                else:
-                    load_history()
-
-            threading.Thread(target=sw, daemon=True).start()
-
-        entry.connect("activate", on_send)
-        send_btn = button("Send", on_send, styles=("suggested-action",))
-        compose.append(entry)
+        # Message composer pinned at bottom
+        panel.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        compose = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=6,
+            margin_top=8,
+            margin_bottom=10,
+            margin_start=10,
+            margin_end=10,
+        )
+        self._chat_entry = Gtk.Entry(placeholder_text="Type a message…", hexpand=True)
+        self._chat_entry.connect("activate", lambda *_: self._send_docked_chat())
+        send_btn = button("Send", self._send_docked_chat, styles=("suggested-action",))
+        compose.append(self._chat_entry)
         compose.append(send_btn)
-        outer.append(compose)
+        panel.append(compose)
 
-        toolbar.set_content(outer)
-        dlg.set_child(toolbar)
-        dlg.present(self)
-        load_history()
+        wrapper.append(panel)
+        rev.set_child(wrapper)
+        return rev
+
+    def _close_docked_chat(self) -> None:
+        self._active_chat_friend = None
+        if self._chat_poll_id:
+            GLib.source_remove(self._chat_poll_id)
+            self._chat_poll_id = 0
+        self._chat_revealer.set_reveal_child(False)
+
+    def _poll_docked_chat(self) -> bool:
+        if not self._active_chat_friend or not self._chat_revealer.get_reveal_child():
+            self._chat_poll_id = 0
+            return False
+        self._reload_docked_chat(silent=True)
+        return True
+
+    def _reload_docked_chat(self, silent: bool = False) -> None:
+        friend = self._active_chat_friend
+        if not friend:
+            return
+        if not silent:
+            self._clear_container(self._chat_msgs_box)
+            self._chat_msgs_box.append(Gtk.Label(label="Loading messages…", css_classes=["dim-label"]))
+
+        target_id = friend.user_id
+
+        def worker() -> None:
+            msgs = fetch_chat_messages(target_id, friend_name=friend.username)
+            GLib.idle_add(self._render_docked_chat_messages, target_id, msgs)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_docked_chat_messages(self, friend_id: str, msgs: list[ChatMessage]) -> bool:
+        if not self._active_chat_friend or self._active_chat_friend.user_id != friend_id:
+            return False
+        self._clear_container(self._chat_msgs_box)
+        if not msgs:
+            self._chat_msgs_box.append(
+                Gtk.Label(label="No messages yet. Say hello!", css_classes=["dim-label"])
+            )
+            return False
+        for m in msgs:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            hdr = Gtk.Label(
+                label=m.sender_name,
+                xalign=1.0 if m.is_mine else 0.0,
+                css_classes=["caption", "dim-label"],
+            )
+            txt = Gtk.Label(
+                label=m.body,
+                xalign=1.0 if m.is_mine else 0.0,
+                wrap=True,
+                selectable=True,
+            )
+            box.append(hdr)
+            box.append(txt)
+            self._chat_msgs_box.append(box)
+        adj = self._chat_scroll.get_vadjustment()
+        if adj:
+            GLib.idle_add(lambda a=adj: a.set_value(a.get_upper()) or False)
+        return False
+
+    def _send_docked_chat(self) -> None:
+        friend = self._active_chat_friend
+        if not friend:
+            return
+        text = self._chat_entry.get_text().strip()
+        if not text:
+            return
+        self._chat_entry.set_text("")
+
+        def sw() -> None:
+            ok, msg = send_chat_message(friend.user_id, text)
+            if not ok:
+                GLib.idle_add(self.show_toast, msg)
+            else:
+                GLib.idle_add(self._reload_docked_chat, True)
+
+        threading.Thread(target=sw, daemon=True).start()
+
+    def _open_friend_chat_dialog(self, friend: FriendInfo) -> None:
+        """Opens the non-blocking docked Chat Panel so you can chat while browsing Nebula."""
+        self._active_chat_friend = friend
+        self._chat_title_lbl.set_label(friend.username)
+        sub = f"Playing {friend.game_title}" if friend.game_title else (friend.presence_text or friend.status.title())
+        self._chat_sub_lbl.set_label(sub)
+        self._chat_entry.set_placeholder_text(f"Message {friend.username}…")
+        self._chat_revealer.set_reveal_child(True)
+        self._reload_docked_chat()
+        if not self._chat_poll_id:
+            self._chat_poll_id = GLib.timeout_add_seconds(10, self._poll_docked_chat)
+        self._chat_entry.grab_focus()
 
     def open_preferences(self) -> None:
         dlg = PreferencesDialog(

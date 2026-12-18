@@ -1369,6 +1369,7 @@ struct ContentView: View {
     }
 
     private var librarySplitView: some View {
+        HStack(spacing: 0) {
         NavigationSplitView {
             List(selection: $vm.selectedSection) {
                 Section("Library") {
@@ -1419,7 +1420,6 @@ struct ContentView: View {
                             ForEach(vm.friends.prefix(20)) { f in
                                 Button {
                                     vm.openChat(with: f)
-                                    vm.showFriendsSheet = true
                                 } label: {
                                     HStack(spacing: 6) {
                                         Circle()
@@ -1580,6 +1580,55 @@ struct ContentView: View {
             } else {
                 ContentUnavailableView("Select a Game", systemImage: "gamecontroller")
             }
+        }
+        if let chatFriend = vm.activeChatFriend {
+            Divider()
+            VStack(spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(chatFriend.username).font(.headline).lineLimit(1)
+                        Text(!chatFriend.game_title.isEmpty ? "Playing \(chatFriend.game_title)" : chatFriend.status.capitalized)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Button { vm.openChat(with: chatFriend) } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    Button { vm.activeChatFriend = nil } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if vm.chatMessages.isEmpty {
+                            Text("No messages yet. Say hello!").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(vm.chatMessages) { m in
+                                VStack(alignment: m.is_mine ? .trailing : .leading, spacing: 2) {
+                                    Text(m.sender_name).font(.caption2).foregroundStyle(.secondary)
+                                    Text(m.body).font(.callout)
+                                }
+                                .frame(maxWidth: .infinity, alignment: m.is_mine ? .trailing : .leading)
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+                Divider()
+                HStack(spacing: 6) {
+                    TextField("Message \(chatFriend.username)…", text: $vm.chatDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { vm.sendChat() }
+                    Button("Send") { vm.sendChat() }.buttonStyle(.borderedProminent)
+                }
+                .padding(10)
+            }
+            .frame(width: 300)
+        }
         }
     }
 }

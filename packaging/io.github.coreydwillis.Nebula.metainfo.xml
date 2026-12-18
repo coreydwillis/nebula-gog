@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.5" date="2026-12-17">
+      <description>
+        <p>Replaces modal friend chat with a non-blocking docked Chat Panel on the right side of the window across Linux, macOS, and Windows so you can chat with GOG friends while browsing your library, viewing game pages, or installing games.</p>
+      </description>
+    </release>
     <release version="0.2.4" date="2026-12-17">
       <description>
         <p>Builds a collapsible GOG Friends drawer directly into the left sidebar across Linux, macOS, and Windows with auto-loading, inline status switching (Online, Away, Invisible), incoming friend request actions, and one-click friend chat.</p>

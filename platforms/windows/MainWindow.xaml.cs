@@ -93,6 +93,9 @@ public partial class MainWindow : Window
         }
     }
 
+    private List<FriendRecord> _sidebarFriends = new();
+    private FriendRecord? _dockedChatFriend;
+
     private async Task RefreshSidebarFriendsAsync()
     {
         try
@@ -100,9 +103,10 @@ public partial class MainWindow : Window
             FriendsExpander.Visibility = Visibility.Visible;
             var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
             var invs = await NebulaBridge.RunAsync<FriendInvitationsResponse>("friend-invitations");
+            _sidebarFriends = res.Friends.Take(20).ToList();
             int online = res.Friends.Count(f => f.Status == "online" || !string.IsNullOrEmpty(f.GameTitle));
             FriendsExpander.Header = res.Friends.Count > 0 ? $"Friends ({online} online)" : "Friends";
-            SidebarFriendsList.ItemsSource = res.Friends.Take(20).Select(f =>
+            SidebarFriendsList.ItemsSource = _sidebarFriends.Select(f =>
                 string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} • {f.GameTitle}"
             ).ToList();
             SidebarInvitesPanel.Children.Clear();
@@ -136,13 +140,65 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void SidebarFriendsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void SidebarFriendsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SidebarFriendsList.SelectedIndex >= 0)
+        if (SidebarFriendsList.SelectedIndex >= 0 && SidebarFriendsList.SelectedIndex < _sidebarFriends.Count)
         {
+            var friend = _sidebarFriends[SidebarFriendsList.SelectedIndex];
             SidebarFriendsList.SelectedIndex = -1;
-            FriendsButton_Click(sender, e);
+            await OpenDockedChatAsync(friend);
         }
+    }
+
+    private async Task OpenDockedChatAsync(FriendRecord friend)
+    {
+        _dockedChatFriend = friend;
+        DockedChatTitle.Text = friend.Username;
+        DockedChatSub.Text = string.IsNullOrEmpty(friend.GameTitle) ? friend.Status : $"Playing {friend.GameTitle}";
+        DockedChatHistory.Text = "Loading messages…";
+        DockedChatPanel.Visibility = Visibility.Visible;
+        await ReloadDockedChatAsync();
+    }
+
+    private async Task ReloadDockedChatAsync()
+    {
+        if (_dockedChatFriend is null) return;
+        try
+        {
+            var hist = await NebulaBridge.RunAsync<ChatHistoryResponse>("chat-history", _dockedChatFriend.UserId, "--friend-name", _dockedChatFriend.Username);
+            DockedChatHistory.Text = hist.Messages.Count == 0
+                ? "No messages yet. Say hello!"
+                : string.Join(Environment.NewLine + Environment.NewLine, hist.Messages.Select(m => $"{m.SenderName}: {m.Body}"));
+            DockedChatHistory.ScrollToEnd();
+        }
+        catch (Exception ex) { DockedChatHistory.Text = ex.Message; }
+    }
+
+    private async void RefreshDockedChat_Click(object sender, RoutedEventArgs e) => await ReloadDockedChatAsync();
+
+    private void CloseDockedChat_Click(object sender, RoutedEventArgs e)
+    {
+        _dockedChatFriend = null;
+        DockedChatPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private async void SendDockedChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dockedChatFriend is null || string.IsNullOrWhiteSpace(DockedChatInput.Text)) return;
+        var msg = DockedChatInput.Text.Trim();
+        DockedChatInput.Text = "";
+        try
+        {
+            await NebulaBridge.RunAsync<ActionResultResponse>("chat-send", _dockedChatFriend.UserId, msg);
+            await ReloadDockedChatAsync();
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void DockedChatInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter)
+            SendDockedChat_Click(sender, e);
     }
 
     private async Task CheckForUpdateAsync(bool silent)
