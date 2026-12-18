@@ -553,7 +553,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             selection_mode=Gtk.SelectionMode.NONE,
             column_spacing=12,
             row_spacing=12,
-            homogeneous=False,
+            homogeneous=True,
             min_children_per_line=1,
             max_children_per_line=12,
             margin_top=16,
@@ -575,7 +575,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             selection_mode=Gtk.SelectionMode.NONE,
             column_spacing=6,
             row_spacing=6,
-            homogeneous=False,
+            homogeneous=True,
             min_children_per_line=1,
             max_children_per_line=16,
             margin_top=10,
@@ -1557,6 +1557,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             orientation=Gtk.Orientation.VERTICAL,
             spacing=6,
             halign=Gtk.Align.FILL,
+            overflow=Gtk.Overflow.HIDDEN,
             css_classes=["gog-card"],
         )
         card.set_size_request(card_w, -1)
@@ -1592,18 +1593,44 @@ class LauncherWindow(Adw.ApplicationWindow):
         )
         card.append(meta_lbl)
 
-        # Bottom row: badges + up to 2 tags on left, quick Play button on right if installed
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # Bottom row: badges + up to 2 tags on left (clipped so tiles stay uniform), quick Play button on right
+        footer = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=4,
+            overflow=Gtk.Overflow.HIDDEN,
+            hexpand=True,
+        )
         badges = self._make_badges_box(entry)
+        max_tags = 1 if (entry.installed and entry.works_on_linux and entry.works_on_windows) else 2
         if badges:
             badges.set_hexpand(True)
-            for t in entry.tags[:2]:
-                badges.append(Gtk.Label(label=t, css_classes=["gog-tag-pill"]))
+            badges.set_overflow(Gtk.Overflow.HIDDEN)
+            for t in entry.tags[:max_tags]:
+                badges.append(
+                    Gtk.Label(
+                        label=t,
+                        ellipsize=Pango.EllipsizeMode.END,
+                        max_width_chars=12,
+                        css_classes=["gog-tag-pill"],
+                    )
+                )
             footer.append(badges)
         elif entry.tags:
-            tag_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, hexpand=True)
+            tag_row = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=4,
+                hexpand=True,
+                overflow=Gtk.Overflow.HIDDEN,
+            )
             for t in entry.tags[:2]:
-                tag_row.append(Gtk.Label(label=t, css_classes=["gog-tag-pill"]))
+                tag_row.append(
+                    Gtk.Label(
+                        label=t,
+                        ellipsize=Pango.EllipsizeMode.END,
+                        max_width_chars=12,
+                        css_classes=["gog-tag-pill"],
+                    )
+                )
             footer.append(tag_row)
 
         if entry.installed and entry.install_dir:

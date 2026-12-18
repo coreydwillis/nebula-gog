@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.3" date="2026-12-17">
+      <description>
+        <p>Enforces uniform tile sizing across Grid and Art Mosaic views by setting FlowBox homogeneous mode and clipping overflowing tag/platform pill rows.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-17">
       <description>
         <p>Eliminates N+1 playtime.json disk reads during library loading and moves cover image disk reads and JPEG/PNG decoding off the GTK main thread onto the background worker pool for instant startup and view switching.</p>
