@@ -61,3 +61,15 @@
 .gog-view-popover {
   padding: 12px;
 }
+
+.gog-chat-mine {
+  background-color: alpha(@accent_bg_color, 0.22);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.gog-chat-theirs {
+  background-color: alpha(currentColor, 0.08);
+  border-radius: 12px;
+  padding: 8px 10px;
+}

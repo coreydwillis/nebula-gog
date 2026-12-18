@@ -1,10 +1,12 @@
 """Game detail view: Store Info, Companions, Tags, Installers, and Bonus Content."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import re
 import threading
+import time
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import gi
 
@@ -90,6 +92,21 @@ from ..core.user_data import (  # noqa: E402
 )
 from ..core.verify import verify_and_repair  # noqa: E402
 from .widgets import action_row, button, esc, group, open_folder, open_uri, texture_from_path  # noqa: E402
+
+_DETAIL_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="nebula-detail")
+_DETAIL_CACHE: dict[tuple[str, int], tuple[float, Any]] = {}
+_DETAIL_CACHE_TTL = 300.0  # 5 minutes
+
+
+def _cache_get(kind: str, product_id: int) -> tuple[bool, Any]:
+    hit = _DETAIL_CACHE.get((kind, product_id))
+    if hit and (time.monotonic() - hit[0]) < _DETAIL_CACHE_TTL:
+        return True, hit[1]
+    return False, None
+
+
+def _cache_set(kind: str, product_id: int, value: Any) -> None:
+    _DETAIL_CACHE[(kind, product_id)] = (time.monotonic(), value)
 
 
 class GameDetailView(Gtk.ScrolledWindow):
@@ -283,15 +300,16 @@ class GameDetailView(Gtk.ScrolledWindow):
             self.body.append(group("Installation", "", *rows))
 
         # ---- Achievements, Stats, Leaderboards, DLCs, Builds & Community Reviews (async) ----
-        self.dlc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # Keep empty async containers hidden until populated so they never add blank vertical gaps.
+        self.dlc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
         self.body.append(self.dlc_box)
-        self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
         self.body.append(self.achievements_box)
-        self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
         self.body.append(self.stats_box)
-        self.builds_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.builds_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
         self.body.append(self.builds_box)
-        self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
         self.body.append(self.reviews_box)
         if entry.product_id:
             self._load_dlcs_async(entry, gen)
@@ -505,15 +523,22 @@ class GameDetailView(Gtk.ScrolledWindow):
     # ---- DLCs & Language (IApps) ----
 
     def _load_dlcs_async(self, entry: GameEntry, gen: int) -> None:
+        hit, cached = _cache_get("dlcs", entry.product_id)
+        if hit:
+            if cached and (cached.get("dlcs") or len(cached.get("available_languages") or []) > 1):
+                self._render_dlcs_and_language(entry, cached, gen)
+            return
+
         def worker() -> None:
             try:
                 info = fetch_game_dlcs_and_languages(entry.product_id, install_dir=entry.install_dir)
+                _cache_set("dlcs", entry.product_id, info)
                 if info.get("dlcs") or len(info.get("available_languages") or []) > 1:
                     GLib.idle_add(self._render_dlcs_and_language, entry, info, gen)
             except Exception:
                 pass
 
-        threading.Thread(target=worker, daemon=True).start()
+        _DETAIL_EXECUTOR.submit(worker)
 
     def _render_dlcs_and_language(
         self, entry: GameEntry, info: dict, gen: int
@@ -581,20 +606,28 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         if rows:
             self.dlc_box.append(group("DLCs & Language", "", *rows))
+            self.dlc_box.set_visible(True)
         return False
 
     # ---- GOG Achievements ----
 
     def _load_achievements_async(self, product_id: int, gen: int) -> None:
+        hit, cached = _cache_get("achievements", product_id)
+        if hit:
+            if cached:
+                self._render_achievements(product_id, cached, gen)
+            return
+
         def worker() -> None:
             try:
                 achs = fetch_game_achievements(product_id)
+                _cache_set("achievements", product_id, achs)
                 if achs:
                     GLib.idle_add(self._render_achievements, product_id, achs, gen)
             except Exception:
                 pass
 
-        threading.Thread(target=worker, daemon=True).start()
+        _DETAIL_EXECUTOR.submit(worker)
 
     def _render_achievements(self, product_id: int, achievements: list[Achievement], gen: int) -> bool:
         if gen != self._load_gen:
@@ -602,10 +635,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         self._clear_box(self.achievements_box)
         total = len(achievements)
         unlocked = sum(1 for a in achievements if a.unlocked)
+        pct = int(100 * unlocked / max(1, total))
 
         exp = Adw.ExpanderRow(
             title="Achievements",
-            subtitle=f"{unlocked} of {total} unlocked ({int(100 * unlocked / max(1, total))}%)",
+            subtitle=f"{unlocked} of {total} unlocked ({pct}%)",
         )
         for ach in achievements[:40]:
             parts = []
@@ -621,16 +655,27 @@ class GameDetailView(Gtk.ScrolledWindow):
             row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
             exp.add_row(row)
 
+        prog_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=14,
+            margin_end=14,
+        )
+        prog_box.append(Gtk.ProgressBar(fraction=unlocked / max(1, total)))
+        prog_row = Adw.PreferencesRow(activatable=False, child=prog_box)
+
         cmp_btn = button(
             "Compare with Friend",
             lambda pid=product_id: self._open_compare_achievements_dialog(pid),
             icon="system-users-symbolic",
             styles=("flat",),
         )
-        prog = Gtk.ProgressBar(fraction=unlocked / max(1, total), margin_top=6)
-        grp = group("GOG Achievements", "", exp, action_row("Friend Comparison", "See which achievements your GOG friends have unlocked.", cmp_btn))
-        grp.add(prog)
+        grp = group("GOG Achievements", "", prog_row, exp)
+        grp.set_header_suffix(cmp_btn)
         self.achievements_box.append(grp)
+        self.achievements_box.set_visible(True)
         return False
 
     def _open_compare_achievements_dialog(self, product_id: int) -> None:
@@ -695,23 +740,36 @@ class GameDetailView(Gtk.ScrolledWindow):
         threading.Thread(target=load_friends, daemon=True).start()
 
     def _load_stats_and_reviews_async(self, product_id: int, gen: int) -> None:
-        def worker() -> None:
-            try:
-                reviews = fetch_game_reviews(product_id)
-                if reviews:
-                    GLib.idle_add(self._render_reviews, reviews, gen)
-            except Exception:
-                pass
-            try:
-                tokens = ensure_valid_tokens()
-                if tokens:
-                    stats, lbs = fetch_game_stats_and_leaderboards(product_id, tokens)
-                    if stats or lbs:
-                        GLib.idle_add(self._render_stats_and_leaderboards, stats, lbs, gen)
-            except Exception:
-                pass
+        hit_r, cached_r = _cache_get("reviews", product_id)
+        hit_s, cached_s = _cache_get("stats", product_id)
+        if hit_r and cached_r:
+            self._render_reviews(cached_r, gen)
+        if hit_s and cached_s and (cached_s[0] or cached_s[1]):
+            self._render_stats_and_leaderboards(cached_s[0], cached_s[1], gen)
+        if hit_r and hit_s:
+            return
 
-        threading.Thread(target=worker, daemon=True).start()
+        def worker() -> None:
+            if not hit_r:
+                try:
+                    reviews = fetch_game_reviews(product_id)
+                    _cache_set("reviews", product_id, reviews)
+                    if reviews:
+                        GLib.idle_add(self._render_reviews, reviews, gen)
+                except Exception:
+                    pass
+            if not hit_s:
+                try:
+                    tokens = ensure_valid_tokens()
+                    if tokens:
+                        stats, lbs = fetch_game_stats_and_leaderboards(product_id, tokens)
+                        _cache_set("stats", product_id, (stats, lbs))
+                        if stats or lbs:
+                            GLib.idle_add(self._render_stats_and_leaderboards, stats, lbs, gen)
+                except Exception:
+                    pass
+
+        _DETAIL_EXECUTOR.submit(worker)
 
     def _render_stats_and_leaderboards(
         self, stats: list[GameStat], leaderboards: list[LeaderboardInfo], gen: int
@@ -732,6 +790,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             rows.append(exp)
         if rows:
             self.stats_box.append(group("Stats & Leaderboards", "", *rows))
+            self.stats_box.set_visible(True)
         return False
 
     def _render_reviews(self, summary: GameReviewsSummary, gen: int) -> bool:
@@ -750,20 +809,28 @@ class GameDetailView(Gtk.ScrolledWindow):
             body_preview = (rev.body[:240] + "…") if len(rev.body) > 240 else rev.body
             exp.add_row(action_row(header, f"{badge}{body_preview}"))
         self.reviews_box.append(group("GOG Community Reviews", "", exp))
+        self.reviews_box.set_visible(True)
         return False
 
     def _load_builds_async(
         self, product_id: int, game_key: str, installed_version: str, gen: int
     ) -> None:
+        hit, cached = _cache_get("builds", product_id)
+        if hit:
+            if cached:
+                self._render_builds(cached, game_key, installed_version, gen)
+            return
+
         def worker() -> None:
             try:
                 builds = fetch_game_builds(product_id)
+                _cache_set("builds", product_id, builds)
                 if builds:
                     GLib.idle_add(self._render_builds, builds, game_key, installed_version, gen)
             except Exception:
                 pass
 
-        threading.Thread(target=worker, daemon=True).start()
+        _DETAIL_EXECUTOR.submit(worker)
 
     def _render_builds(
         self,
@@ -789,9 +856,16 @@ class GameDetailView(Gtk.ScrolledWindow):
         build_progress = Gtk.ProgressBar(
             show_text=True,
             ellipsize=Pango.EllipsizeMode.END,
-            visible=False,
-            margin_top=6,
         )
+        build_prog_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=14,
+            margin_end=14,
+        )
+        build_prog_box.append(build_progress)
+        build_prog_row = Adw.PreferencesRow(activatable=False, child=build_prog_box, visible=False)
 
         entry = self.current_entry
         can_delta = bool(entry and entry.installed and entry.install_dir)
@@ -800,7 +874,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             if not entry or not entry.install_dir:
                 self.on_toast("Install the game first to apply Galaxy delta updates or rollbacks.")
                 return
-            build_progress.set_visible(True)
+            build_prog_row.set_visible(True)
             build_progress.set_fraction(0.02)
             build_progress.set_text(f"Starting Galaxy depot sync for {target_build.version_name or target_build.build_id}…")
 
@@ -868,9 +942,9 @@ class GameDetailView(Gtk.ScrolledWindow):
             else:
                 exp.add_row(action_row(b.version_name or f"Build {b.build_id}", sub, pin_btn))
 
-        grp = group("GOG Galaxy Builds", "", exp)
-        grp.add(build_progress)
+        grp = group("GOG Galaxy Builds", "", exp, build_prog_row)
         self.builds_box.append(grp)
+        self.builds_box.set_visible(True)
         return False
 
     def _pin_build(

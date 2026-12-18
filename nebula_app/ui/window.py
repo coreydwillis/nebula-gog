@@ -2002,7 +2002,12 @@ class LauncherWindow(Adw.ApplicationWindow):
             )
             return False
         for m in msgs:
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL,
+                spacing=2,
+                css_classes=["gog-chat-mine" if m.is_mine else "gog-chat-theirs"],
+                halign=Gtk.Align.END if m.is_mine else Gtk.Align.START,
+            )
             hdr = Gtk.Label(
                 label=m.sender_name,
                 xalign=1.0 if m.is_mine else 0.0,
@@ -2013,6 +2018,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                 xalign=1.0 if m.is_mine else 0.0,
                 wrap=True,
                 selectable=True,
+                max_width_chars=30,
             )
             box.append(hdr)
             box.append(txt)
