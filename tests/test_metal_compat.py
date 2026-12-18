@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nebula_app.core import dosbox, library, metal_compat
+from nebula_app.core import cloud_saves, dosbox, galaxy_social, library, metal_compat
 
 
 class MetalCompatTests(unittest.TestCase):
@@ -109,6 +109,36 @@ class MetalCompatTests(unittest.TestCase):
     def test_pretty_title_strips_gog_version_arch_build_suffixes(self) -> None:
         p = Path("/tmp/setup_9_years_of_shadows_v1.0.41_(64bit)_(82340).exe")
         self.assertEqual(library._pretty_title(p), "9 Years Of Shadows")
+
+    def test_cloud_quota_and_conflicts_and_social_helpers(self) -> None:
+        sess = cloud_saves.CloudSession(
+            product_id=123,
+            client_id="cid",
+            user_id="uid",
+            token="tok",
+            locations=[],
+        )
+        with mock.patch.object(
+            cloud_saves,
+            "_http_bytes",
+            return_value=(200, {"x-container-bytes-used": "2048", "x-container-meta-quota-bytes": "1048576", "x-container-object-count": "2"}, b"[]"),
+        ):
+            q = cloud_saves.fetch_cloud_quota(sess)
+            self.assertEqual(q["used_bytes"], 2048)
+            self.assertEqual(q["quota_bytes"], 1048576)
+            self.assertEqual(q["file_count"], 2)
+
+        tok = mock.Mock(user_id="111", access_token="t")
+        with mock.patch.object(galaxy_social, "_http_json", return_value={}):
+            ok_b, _ = galaxy_social.block_user("222", tokens=tok)
+            ok_u, _ = galaxy_social.unblock_user("222", tokens=tok)
+            self.assertTrue(ok_b)
+            self.assertTrue(ok_u)
+
+        with mock.patch.object(galaxy_social, "send_chat_message", return_value=(True, "Message sent.")) as m_chat:
+            ok_inv, _ = galaxy_social.send_game_invitation("222", 1207658691, "lobby-42", tokens=tok)
+            self.assertTrue(ok_inv)
+            self.assertIn("lobby-42", m_chat.call_args[0][1])
 
 
 if __name__ == "__main__":

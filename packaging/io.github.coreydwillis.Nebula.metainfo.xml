@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.24" date="2026-12-18">
+      <description>
+        <p>Completes GOG Galaxy API audit improvements: deduplicates galaxy_social.py, adds scoped Leaderboard Entries (global/around_user/friends), Cloud Save quota &amp; conflict detection, user blocking/unblocking, multiplayer game invitations, and apply-build CLI bridge support.</p>
+      </description>
+    </release>
     <release version="0.4.23" date="2026-12-18">
       <description>
         <p>Updates the Nebula app icon to a unified cosmic Nebula design across Linux (SVG), macOS (1024px AppIcon), Windows (multi-size Nebula.ico), and the repository README.</p>

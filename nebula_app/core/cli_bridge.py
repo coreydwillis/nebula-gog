@@ -22,7 +22,13 @@ from .achievements import (
 )
 from .backup import default_backup_filename, export_backup, import_backup
 from .bulk_backup import compute_backup_space, scan_account_backup_items
-from .cloud_saves import auto_sync_cloud_saves, open_cloud_session, sync_cloud_saves
+from .cloud_saves import (
+    auto_sync_cloud_saves,
+    detect_cloud_conflicts,
+    fetch_cloud_quota,
+    open_cloud_session,
+    sync_cloud_saves,
+)
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import ALL_DETAILS_COLUMNS, load_config, nebula_downloads_dir, reset_all_data, save_config
@@ -34,19 +40,23 @@ from .dlc_manager import (
 from .galaxy_builds import GalaxyBuild, check_build_update, fetch_game_builds, get_pinned_build, set_pinned_build
 from .galaxy_depot import apply_galaxy_build
 from .galaxy_social import (
+    block_user,
     fetch_chat_messages,
     fetch_cloud_playtime,
     fetch_friend_invitations,
     fetch_friends_with_presence,
     fetch_game_reviews,
     fetch_game_stats_and_leaderboards,
+    fetch_leaderboard_entries,
     fetch_user_profile,
     remove_friend,
     respond_friend_invitation,
     search_gog_users,
     send_chat_message,
     send_friend_invitation,
+    send_game_invitation,
     set_user_status,
+    unblock_user,
 )
 from .notifications import send_desktop_notification
 from .gog_auth import (
@@ -259,6 +269,66 @@ def _cmd_builds(args: argparse.Namespace) -> Any:
         "builds": [b.to_dict() for b in builds[:20]],
         "pinned_build": pinned,
     }
+
+
+def _cmd_leaderboard_entries(args: argparse.Namespace) -> Any:
+    entries = fetch_leaderboard_entries(
+        int(args.product_id),
+        args.leaderboard_id,
+        scope=args.scope or "global",
+        count=int(getattr(args, "count", 10) or 10),
+    )
+    return {"entries": [asdict(e) for e in entries]}
+
+
+def _cmd_cloud_quota(args: argparse.Namespace) -> Any:
+    sess = open_cloud_session(
+        int(args.product_id),
+        args.game_key,
+        install_dir=args.install_dir or "",
+        runner_kind=args.runner_kind or "native",
+    )
+    return fetch_cloud_quota(sess)
+
+
+def _cmd_cloud_conflicts(args: argparse.Namespace) -> Any:
+    sess = open_cloud_session(
+        int(args.product_id),
+        args.game_key,
+        install_dir=args.install_dir or "",
+        runner_kind=args.runner_kind or "native",
+    )
+    return {"conflicts": detect_cloud_conflicts(sess)}
+
+
+def _cmd_block_user(args: argparse.Namespace) -> Any:
+    ok, msg = block_user(args.user_id)
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_unblock_user(args: argparse.Namespace) -> Any:
+    ok, msg = unblock_user(args.user_id)
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_send_game_invite(args: argparse.Namespace) -> Any:
+    ok, msg = send_game_invitation(
+        args.user_id,
+        int(args.product_id),
+        connection_string=getattr(args, "connection", "") or "",
+    )
+    return {"ok": ok, "message": msg}
+
+
+def _cmd_apply_build(args: argparse.Namespace) -> Any:
+    builds = fetch_game_builds(int(args.product_id))
+    chosen = next((b for b in builds if b.build_id == args.build_id), None)
+    if not chosen:
+        raise RuntimeError(f"Build {args.build_id} not found for product {args.product_id}.")
+    dest = Path(args.dest_dir).expanduser()
+    apply_galaxy_build(chosen, dest)
+    set_pinned_build(f"gog-{int(args.product_id)}", chosen)
+    return {"ok": True, "build_id": chosen.build_id, "version_name": chosen.version_name, "dest_dir": str(dest)}
 
 
 def _cmd_pin_build(args: argparse.Namespace) -> Any:
@@ -765,6 +835,47 @@ def main(argv: list[str] | None = None) -> int:
     p_bld.add_argument("product_id", type=int)
     p_bld.add_argument("--game-key", default="")
     p_bld.set_defaults(fn=_cmd_builds)
+
+    p_le = sub.add_parser("leaderboard-entries")
+    p_le.add_argument("product_id", type=int)
+    p_le.add_argument("leaderboard_id")
+    p_le.add_argument("--scope", default="global", choices=["global", "around_user", "friends"])
+    p_le.add_argument("--count", type=int, default=10)
+    p_le.set_defaults(fn=_cmd_leaderboard_entries)
+
+    p_cq = sub.add_parser("cloud-quota")
+    p_cq.add_argument("product_id", type=int)
+    p_cq.add_argument("game_key")
+    p_cq.add_argument("--install-dir", default="")
+    p_cq.add_argument("--runner-kind", default="native")
+    p_cq.set_defaults(fn=_cmd_cloud_quota)
+
+    p_cc = sub.add_parser("cloud-conflicts")
+    p_cc.add_argument("product_id", type=int)
+    p_cc.add_argument("game_key")
+    p_cc.add_argument("--install-dir", default="")
+    p_cc.add_argument("--runner-kind", default="native")
+    p_cc.set_defaults(fn=_cmd_cloud_conflicts)
+
+    p_bu = sub.add_parser("block-user")
+    p_bu.add_argument("user_id")
+    p_bu.set_defaults(fn=_cmd_block_user)
+
+    p_ubu = sub.add_parser("unblock-user")
+    p_ubu.add_argument("user_id")
+    p_ubu.set_defaults(fn=_cmd_unblock_user)
+
+    p_sgi = sub.add_parser("send-game-invite")
+    p_sgi.add_argument("user_id")
+    p_sgi.add_argument("product_id", type=int)
+    p_sgi.add_argument("--connection", default="")
+    p_sgi.set_defaults(fn=_cmd_send_game_invite)
+
+    p_ab = sub.add_parser("apply-build")
+    p_ab.add_argument("product_id", type=int)
+    p_ab.add_argument("build_id")
+    p_ab.add_argument("dest_dir")
+    p_ab.set_defaults(fn=_cmd_apply_build)
 
     p_pin = sub.add_parser("pin-build")
     p_pin.add_argument("game_key")

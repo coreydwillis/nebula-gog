@@ -464,6 +464,51 @@ def sync_cloud_saves(
     return uploaded, downloaded
 
 
+def fetch_cloud_quota(session: CloudSession) -> dict[str, Any]:
+    """Returns cloud storage usage and quota info for a game session."""
+    url = f"https://cloudstorage.gog.com/v1/{session.user_id}/{session.client_id}"
+    code, hdrs, raw = _http_bytes(
+        url,
+        headers={"Authorization": f"Bearer {session.token}", "Accept": "application/json"},
+    )
+    used_bytes = int(hdrs.get("x-container-bytes-used") or 0)
+    quota_bytes = int(hdrs.get("x-container-meta-quota-bytes") or hdrs.get("x-account-meta-quota-bytes") or 0)
+    file_count = int(hdrs.get("x-container-object-count") or 0)
+    if code == 200 and raw:
+        try:
+            items = json.loads(raw.decode("utf-8", errors="replace"))
+            if isinstance(items, list):
+                if not file_count:
+                    file_count = len(items)
+                if not used_bytes:
+                    used_bytes = sum(int(it.get("bytes") or 0) for it in items if isinstance(it, dict))
+        except Exception:
+            pass
+    return {
+        "used_bytes": used_bytes,
+        "quota_bytes": quota_bytes,
+        "file_count": file_count,
+    }
+
+
+def detect_cloud_conflicts(session: CloudSession, *, window_seconds: float = 120.0) -> list[dict[str, Any]]:
+    """Detects cloud vs local save files that differ with close modification times."""
+    conflicts: list[dict[str, Any]] = []
+    for f in list_cloud_diff(session):
+        if f.action in ("upload", "download") and f.local_path and f.local_path.is_file() and f.cloud_etag:
+            if abs(f.local_mtime - f.cloud_mtime) <= window_seconds:
+                conflicts.append(
+                    {
+                        "location": f.location,
+                        "rel_path": f.rel_path,
+                        "local_mtime": f.local_mtime,
+                        "cloud_mtime": f.cloud_mtime,
+                        "recommended": f.action,
+                    }
+                )
+    return conflicts
+
+
 def is_auto_cloud_sync_enabled(game_key: str) -> bool:
     """Returns True when automatic GOG Cloud Save sync is enabled globally and for game_key."""
     from .config import load_config
