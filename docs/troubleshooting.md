@@ -10,9 +10,11 @@
 - **Installer is not executable:** You do not need to run `chmod +x`. Open or drop the `.sh` file directly into Nebula.
 - **Large games (such as Psychonauts 2) need extra disk space:** Games using GOG's `support/split_files` temporarily hold both the split parts and the reassembled file before deleting the parts. Keep about 1.5x the game's uncompressed size free during installation.
 
-## Windows Games on Linux
+## Windows Games on Linux & macOS
 
-- **No Proton or Wine found:** Open **Preferences** and click **Download Latest GE-Proton** under **Windows Compatibility (Wine & Proton)**.
+- **No Proton or Wine found (Linux):** Open **Preferences** and click **Download Latest GE-Proton** under **Windows Compatibility (Wine & Proton)**.
+- **Running Windows games on macOS:** Open **Preferences → Windows Compatibility (Metal)** and click **Install All Open-Source Tools** to install **DXVK** (DX8/9 → Metal), **DXMT** (DX10/11 → Metal), and a **Kegworks Wine** engine.
+- **32-bit or Intel (macOS 28) warning on macOS:** Older macOS `.app` games built as 32-bit (`i386`) or Intel-only (`x86_64` without `arm64`) are flagged with compatibility warnings. Use the Windows version via Wine + Metal Compatibility if the macOS build stops running on your macOS version.
 
 ## GOG Cloud Saves
 

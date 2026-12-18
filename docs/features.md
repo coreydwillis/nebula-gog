@@ -1,20 +1,34 @@
 # Features
 
-## Library Views and Sorting
+## Library Views, Sub-Toolbar, and Themes
 
 Switch views from the header bar:
 
-- **Cover Art Grid** - Adaptive grid of game covers. Adjust **Grid Card Size** (**Compact**, **Medium**, **Large**) and toggle **Show Cover Art** or **Show Badges** from the display options menu.
+- **Cover Art Grid** - Adaptive grid of game covers with metadata pills (genre, playtime, rating, tags) and one-click **Play** buttons.
+- **Art Mosaic** - Clean poster/graphic mosaic with title overlays.
 - **Compact List** - Scannable rows with thumbnails and inline **Play** or **Install...** buttons.
-- **Details** - Sortable table with resizable columns: **Title**, **Genre**, **Rating**, **Playtime**, **Tags**, **Platform**, **Status**, **Version**, and **Location**. Click any column header to sort ascending or descending.
+- **Details** - Sortable table with user-configurable columns (**Title**, **Genre**, **Rating**, **Playtime**, **Tags**, **Platform**, **Status**, **Version**, **Location**). Click any column header to sort ascending or descending.
+
+The library sub-toolbar adapts to the active view:
+- **Quick Tag Filter Pills** (`All`, plus your custom tags) let you filter the library in one click.
+- **Thumbnail Size Slider** (`120–360 px`) appears in **Grid** and **Art Mosaic** views for smooth live scaling.
+- **Columns** selector appears in **Details** view to show/hide columns.
+- **Theme Preference** in **Preferences** supports **Follow System**, **Light**, and **Dark** across Linux, macOS, and Windows.
 
 ## Sidebar Filters, Tags, and Saved Views
 
-The sidebar includes built-in views: **All Games**, **Recently Played**, **Installed**, **Linux Native**, **Windows**, and **Hidden**.
+The sidebar includes built-in views: **All Games**, **Recently Played**, **Installed**, **Linux Native** / **macOS**, **Windows**, and **Hidden**.
 
-- **Tags:** Open any game page and add tags under **Tags** (for example, `Favorites`, `Backlog`, or `Cozy`). Existing tags from other games appear as quick-add chips.
-- **Tag Filtering:** Open the display options menu in the header bar and check one or more tags under **Filter by Tags**.
+- **Tags:** Open any game page and add tags under **Tags** (for example, `Favorites`, `Completed`, or `Cozy`). Existing tags from other games appear as quick-add chips.
 - **Saved Views:** Click **Save Current View...** to pin your active filter, selected tags, search query, layout mode, and sort order under **Saved Views** in the sidebar.
+
+## Bulk Offline Installer Backup
+
+Open **Bulk Offline Backup…** from **Preferences** (or the main menu) to archive your GOG library:
+
+1. Scans all owned games on your GOG account for available offline installers (filtered by target OS).
+2. Calculates the total disk space required and displays per-game installer sizes in a granular checklist.
+3. Lets you select or deselect individual games, pick a destination folder, and download all chosen offline installers via the built-in Downloads Manager.
 
 ## Store Info, DLCs, Bonus Content, and Achievements
 
@@ -45,4 +59,6 @@ Under **GOG Cloud Saves** on a game page:
 - **Launch Parameters:** Set per-game **Extra Launch Arguments** and **Environment Variables** (such as `MANGOHUD=1`).
 - **Verify & Repair:** Checks installed files, restores executable bits on `start.sh` and support scripts, flags incomplete `.split*` parts, and repairs missing or mismatched files when the original `.sh` installer is present.
 - **Playtime:** Automatically records session length and last-played time when you launch a game.
-- **Backup & Restore:** Open **Preferences** -> **Backup & Restore** to export or restore a portable `.zip` backup of your tags, saved views, ratings, notes, custom covers, playtime, cloud-save folders, companion settings, and preferences (GOG login tokens are excluded for safety).
+- **Backup, Sync & Reset:** Open **Preferences** -> **Backup & Cross-Device Sync** to export or restore a portable `.zip` backup (tags, saved views, ratings, notes, custom covers, playtime, cloud-save folders, and preferences), sync GOG account tags & hidden state, sync a shared folder across devices, or **Reset Everything to Default** to clear cached data and sign in fresh.
+- **GOG Friends, Chat & Comet:** Use the bottom-left **GOG Friends** drawer to view online/in-game status, accept/send friend requests, and open the non-blocking **Chat** side panel. **Comet** runs automatically in the background to power achievements, stats, leaderboards, cloud playtime, and GOG Galaxy multiplayer.
+- **macOS Metal Compatibility & 32-bit / macOS 28 Warnings:** On macOS, Nebula discovers Wine engines (Nebula Kegworks Wine, Kegworks, Sikarugir, Wineskin, Whisky, Homebrew, CrossOver) and provides one-click open-source installers for **DXVK** (DX8/9 → Metal) and **DXMT** (DX10/11 → Metal) in **Preferences → Windows Compatibility (Metal)**. Installed macOS `.app` bundles are automatically detected in `/Applications`, `~/Applications`, and `~/Games` and checked for **32-bit** or **Intel-only (macOS 28)** compatibility.
