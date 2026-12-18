@@ -1695,7 +1695,27 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Nebula")
-        } content: {
+            .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
+        } detail: {
+            if let game = vm.selectedGame {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button { vm.selectedGame = nil } label: {
+                            Label("Back to Library", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.borderless)
+                        Spacer()
+                        Text(game.title).font(.headline).lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    Divider()
+                    GameDetailPane(vm: vm, game: game)
+                        .frame(maxWidth: 860)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
             VStack(spacing: 0) {
                 // Tag filter chips + Grid Thumbnail Size slider
                 if !vm.knownTags.isEmpty || vm.viewMode == .grid {
@@ -1718,16 +1738,17 @@ struct ContentView: View {
                         }
                         Spacer()
                         if vm.viewMode == .grid {
-                            HStack(spacing: 4) {
+                            HStack(spacing: 6) {
                                 Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
                                 Slider(value: $vm.thumbSize, in: 140...360, step: 20) { editing in
                                     if !editing { vm.saveThumbSize(vm.thumbSize) }
                                 }
-                                .frame(width: 110)
+                                .frame(width: 120)
+                                Text("\(Int(vm.thumbSize)) px").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                     Divider()
                 }
 
@@ -1737,46 +1758,87 @@ struct ContentView: View {
                     switch vm.viewMode {
                     case .grid:
                         ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: vm.thumbSize))], spacing: 14) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: vm.thumbSize, maximum: vm.thumbSize + 60), spacing: 16)],
+                                spacing: 16
+                            ) {
                                 ForEach(vm.filteredGames) { game in
                                     Button { vm.selectedGame = game } label: {
                                         VStack(alignment: .leading, spacing: 6) {
-                                            AsyncImage(url: URL(string: game.cover_url)) { img in
-                                                img.resizable().scaledToFill()
-                                            } placeholder: {
-                                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                            }
-                                            .aspectRatio(16.0 / 9.0, contentMode: .fill)
-                                            .frame(height: vm.thumbSize * 9.0 / 16.0)
-                                            .clipped()
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                            Color.clear
+                                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                                .overlay(
+                                                    AsyncImage(url: URL(string: game.cover_url)) { img in
+                                                        img.resizable().scaledToFill()
+                                                    } placeholder: {
+                                                        RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                                    }
+                                                )
+                                                .clipped()
+                                                .clipShape(RoundedRectangle(cornerRadius: 8))
                                             Text(game.title).font(.headline).lineLimit(1)
-                                            Text(game.installed ? "Installed" : game.category)
-                                                .font(.caption).foregroundStyle(.secondary)
+                                            HStack(spacing: 6) {
+                                                if game.installed {
+                                                    Text("Installed")
+                                                        .font(.caption2.bold())
+                                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                                        .background(Color.green.opacity(0.2))
+                                                        .foregroundStyle(.green)
+                                                        .clipShape(Capsule())
+                                                }
+                                                if !game.category.isEmpty {
+                                                    Text(game.category)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
                                         }
+                                        .padding(8)
+                                        .background(Color.primary.opacity(0.04))
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
-                            .padding()
+                            .padding(16)
                         }
                     case .list:
-                        List(vm.filteredGames, selection: $vm.selectedGame) { game in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(game.title).font(.headline)
+                        List(vm.filteredGames) { game in
+                            HStack(spacing: 12) {
+                                Color.clear
+                                    .frame(width: 64, height: 36)
+                                    .overlay(
+                                        AsyncImage(url: URL(string: game.cover_url)) { img in
+                                            img.resizable().scaledToFill()
+                                        } placeholder: {
+                                            Color.secondary.opacity(0.15)
+                                        }
+                                    )
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(game.title).font(.headline).lineLimit(1)
                                     Text(game.category).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if game.installed {
                                     Button("Play") { vm.launch(game) }
                                         .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
                                 }
+                                Button("Details") { vm.selectedGame = game }
+                                    .controlSize(.small)
                             }
-                            .tag(game)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                            .onTapGesture { vm.selectedGame = game }
                         }
                     case .details:
-                        Table(vm.filteredGames.sorted(using: sortOrder), sortOrder: $sortOrder) {
+                        Table(vm.filteredGames.sorted(using: sortOrder), selection: Binding(
+                            get: { vm.selectedGame?.id },
+                            set: { id in vm.selectedGame = vm.filteredGames.first { $0.id == id } }
+                        ), sortOrder: $sortOrder) {
                             TableColumn("Title", value: \.title)
                             TableColumn("Genre", value: \.category)
                             TableColumn("Playtime", value: \.playtime_text)
@@ -1786,20 +1848,18 @@ struct ContentView: View {
                 }
             }
             .searchable(text: $vm.searchText, prompt: "Search games or tags…")
-            .toolbar {
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .automatic) {
                 Picker("View", selection: $vm.viewMode) {
                     ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .frame(width: 190)
 
                 Button { vm.load(sync: true) } label: {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
-                }
-
-                if vm.signedIn {
-                    Button { vm.showFriendsSheet = true } label: {
-                        Label("Friends", systemImage: "person.2")
-                    }
                 }
 
                 Button { vm.showDownloadsSheet = true } label: {
@@ -1819,6 +1879,10 @@ struct ContentView: View {
                             }
                         }
                         Divider()
+                        Button("Bulk Offline Backup…") {
+                            vm.showBulkBackupSheet = true
+                            vm.scanBulkInstallers()
+                        }
                         Button("Add Another GOG Account…") { vm.showLoginSheet = true }
                         Button("Sign Out (\(vm.username))", role: .destructive) { vm.signOut() }
                     } label: {
@@ -1827,12 +1891,6 @@ struct ContentView: View {
                 } else {
                     Button("Sign In to GOG") { vm.showLoginSheet = true }
                 }
-            }
-        } detail: {
-            if let game = vm.selectedGame {
-                GameDetailPane(vm: vm, game: game)
-            } else {
-                ContentUnavailableView("Select a Game", systemImage: "gamecontroller")
             }
         }
         if let chatFriend = vm.activeChatFriend {
@@ -1901,7 +1959,8 @@ struct NebulaApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 860, minHeight: 560)
+                .frame(minWidth: 900, minHeight: 600)
         }
+        .defaultSize(width: 1140, height: 740)
     }
 }

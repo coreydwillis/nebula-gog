@@ -445,7 +445,7 @@ def fetch_owned_games(
             if image.startswith("//"):
                 image = "https:" + image
             if image and not image.endswith((".jpg", ".png", ".webp")):
-                image = image + "_product_tile_256.jpg"
+                image = image + "_product_tile_256_2x.jpg"
             works = item.get("worksOn") or {}
             games.append(
                 RemoteGame(

@@ -538,12 +538,13 @@ class LauncherWindow(Adw.ApplicationWindow):
         # Responsive FlowBox grid
         self.flow_box = Gtk.FlowBox(
             valign=Gtk.Align.START,
+            halign=Gtk.Align.FILL,
             selection_mode=Gtk.SelectionMode.NONE,
-            column_spacing=12,
-            row_spacing=12,
-            homogeneous=True,
+            column_spacing=14,
+            row_spacing=14,
+            homogeneous=False,
             min_children_per_line=1,
-            max_children_per_line=6,
+            max_children_per_line=12,
             margin_top=16,
             margin_bottom=16,
             margin_start=16,
@@ -1284,31 +1285,34 @@ class LauncherWindow(Adw.ApplicationWindow):
     ) -> Gtk.Widget:
         fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
         fallback.set_pixel_size(icon_px)
-        fallback.set_size_request(width, height)
+        fallback.set_halign(Gtk.Align.CENTER)
+        fallback.set_valign(Gtk.Align.CENTER)
+        fallback.set_hexpand(True)
+        fallback.set_vexpand(True)
+
+        def _wrap_fixed(widget: Gtk.Widget) -> Gtk.Widget:
+            box = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL,
+                overflow=Gtk.Overflow.HIDDEN,
+                hexpand=False,
+                vexpand=False,
+                halign=Gtk.Align.CENTER,
+                valign=Gtk.Align.CENTER,
+                css_classes=[css_class],
+            )
+            box.set_size_request(width, height)
+            box.append(widget)
+            return box
 
         if not self.cfg.get("show_cover_art", True):
-            return fallback
+            return _wrap_fixed(fallback)
 
         pic = Gtk.Picture(
             content_fit=Gtk.ContentFit.COVER,
             can_shrink=True,
-            css_classes=[css_class],
+            hexpand=True,
+            vexpand=True,
         )
-        pic.set_size_request(width, height)
-
-        def _wrap_fixed(widget: Gtk.Widget) -> Gtk.Widget:
-            frame = Gtk.AspectFrame(
-                xalign=0.5,
-                yalign=0.5,
-                ratio=width / max(1, height),
-                obey_child=False,
-                hexpand=False,
-                vexpand=False,
-                halign=Gtk.Align.CENTER,
-            )
-            frame.set_size_request(width, height)
-            frame.set_child(widget)
-            return frame
 
         # Fast path 1: already decoded in memory
         tex = self._texture_cache.get(entry.key)
@@ -1325,7 +1329,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                 pic.set_paintable(tex)
                 return _wrap_fixed(pic)
 
-        stack = Gtk.Stack()
+        stack = Gtk.Stack(hexpand=True, vexpand=True)
         stack.add_named(fallback, "fallback")
         stack.add_named(pic, "cover")
 
@@ -1480,7 +1484,12 @@ class LauncherWindow(Adw.ApplicationWindow):
         if badges:
             card.append(badges)
 
-        btn = Gtk.Button(child=card, css_classes=["flat"])
+        btn = Gtk.Button(
+            child=card,
+            css_classes=["flat"],
+            halign=Gtk.Align.START,
+            valign=Gtk.Align.START,
+        )
         btn.connect("clicked", lambda *_, g=entry: self._open_detail(g))
         return btn
 

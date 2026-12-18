@@ -333,8 +333,9 @@ public partial class MainWindow : Window
     private void RenderGrid(List<GameRecord> games)
     {
         GamesWrapPanel.Children.Clear();
-        double cardW = ThumbSlider.Value;
-        double imgH = Math.Round(cardW * 9.0 / 16.0);
+        double artW = Math.Max(140, ThumbSlider.Value);
+        double artH = Math.Round(artW * 9.0 / 16.0);
+        double cardW = artW + 14;
         foreach (var game in games)
         {
             var g = game;
@@ -343,7 +344,7 @@ public partial class MainWindow : Window
                 Width = cardW,
                 Margin = new Thickness(0, 0, 12, 12),
                 Padding = new Thickness(6),
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(10),
                 Background = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(225, 225, 225)),
                 BorderThickness = new Thickness(1),
@@ -352,14 +353,18 @@ public partial class MainWindow : Window
             var sp = new StackPanel();
             var imgBox = new Border
             {
-                Height = imgH,
+                Width = artW,
+                Height = artH,
+                ClipToBounds = true,
                 Background = new SolidColorBrush(Color.FromRgb(238, 238, 238)),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(7),
                 Margin = new Thickness(0, 0, 0, 6),
             };
             if (!string.IsNullOrEmpty(g.CoverUrl) && Uri.TryCreate(g.CoverUrl, UriKind.Absolute, out var uri))
             {
-                imgBox.Child = new Image { Source = new BitmapImage(uri), Stretch = Stretch.UniformToFill };
+                var img = new Image { Source = new BitmapImage(uri), Stretch = Stretch.UniformToFill };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                imgBox.Child = img;
             }
             sp.Children.Add(imgBox);
             sp.Children.Add(new TextBlock { Text = g.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
