@@ -151,7 +151,11 @@ public partial class MainWindow : Window
 
     private void FriendsPopupBtn_Click(object sender, RoutedEventArgs e)
     {
-        FriendsPopup.IsOpen = !FriendsPopup.IsOpen;
+        bool open = FriendsDrawer.Visibility != Visibility.Visible;
+        FriendsDrawer.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        int online = _sidebarFriends.Count(f => f.Status == "online" || !string.IsNullOrEmpty(f.GameTitle));
+        string baseLbl = _sidebarFriends.Count > 0 ? $"Friends ({online} online)" : "Friends";
+        FriendsPopupBtn.Content = open ? $"{baseLbl} ▼" : $"{baseLbl} ▲";
     }
 
     private async void SidebarFriendsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -160,7 +164,6 @@ public partial class MainWindow : Window
         {
             var friend = _sidebarFriends[SidebarFriendsList.SelectedIndex];
             SidebarFriendsList.SelectedIndex = -1;
-            FriendsPopup.IsOpen = false;
             await OpenDockedChatAsync(friend);
         }
     }

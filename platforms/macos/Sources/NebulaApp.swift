@@ -1696,38 +1696,18 @@ struct ContentView: View {
                     let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count
                     VStack(spacing: 0) {
                         Divider()
-                        Button {
-                            vm.showFriendsPopover.toggle()
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "person.2.fill")
-                                Text(vm.friends.isEmpty ? "Friends" : "Friends (\(onlineCount) online)")
-                                    .font(.callout.weight(.semibold))
-                                Spacer()
-                                Image(systemName: "chevron.up")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .popover(isPresented: $vm.showFriendsPopover, arrowEdge: .top) {
-                            VStack(alignment: .leading, spacing: 10) {
+                        if vm.showFriendsPopover {
+                            VStack(alignment: .leading, spacing: 8) {
                                 HStack {
-                                    Text("GOG Friends").font(.headline)
+                                    Text("GOG Friends").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     Spacer()
-                                    Button {
-                                        vm.showFriendsPopover = false
-                                        vm.showFriendsSheet = true
-                                    } label: {
-                                        Image(systemName: "person.badge.plus")
+                                    Button { vm.showFriendsSheet = true } label: {
+                                        Image(systemName: "person.badge.plus").font(.caption)
                                     }
                                     .buttonStyle(.plain)
                                     .help("Add Friend & Manage Requests")
                                     Button { vm.loadFriends() } label: {
-                                        Image(systemName: "arrow.clockwise")
+                                        Image(systemName: "arrow.clockwise").font(.caption)
                                     }
                                     .buttonStyle(.plain)
                                     .help("Refresh Friends")
@@ -1752,40 +1732,59 @@ struct ContentView: View {
                                 if vm.friends.isEmpty {
                                     Text("No friends yet.").font(.caption).foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .center)
-                                        .padding(.vertical, 12)
+                                        .padding(.vertical, 8)
                                 } else {
                                     ScrollView {
                                         VStack(alignment: .leading, spacing: 4) {
                                             ForEach(vm.friends.prefix(30)) { f in
                                                 Button {
-                                                    vm.showFriendsPopover = false
                                                     vm.openChat(with: f)
                                                 } label: {
                                                     HStack(spacing: 8) {
                                                         Circle()
                                                             .fill(!f.game_title.isEmpty ? Color.blue : (f.status == "online" ? Color.green : (f.status == "away" ? Color.orange : Color.gray)))
-                                                            .frame(width: 8, height: 8)
+                                                            .frame(width: 7, height: 7)
                                                         VStack(alignment: .leading, spacing: 1) {
-                                                            Text(f.username).font(.callout.weight(.medium)).lineLimit(1)
+                                                            Text(f.username).font(.caption.weight(.medium)).lineLimit(1)
                                                             Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : (f.presence_text ?? f.status.capitalized))
                                                                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                                         }
                                                         Spacer()
                                                     }
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 4)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 3)
                                                     .contentShape(Rectangle())
                                                 }
                                                 .buttonStyle(.plain)
                                             }
                                         }
                                     }
-                                    .frame(maxHeight: 260)
+                                    .frame(maxHeight: 220)
                                 }
                             }
-                            .padding(14)
-                            .frame(width: 275)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            Divider()
                         }
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                vm.showFriendsPopover.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "person.2.fill")
+                                Text(vm.friends.isEmpty ? "Friends" : "Friends (\(onlineCount) online)")
+                                    .font(.callout.weight(.semibold))
+                                Spacer()
+                                Image(systemName: vm.showFriendsPopover ? "chevron.down" : "chevron.up")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     .background(.bar)
                 }

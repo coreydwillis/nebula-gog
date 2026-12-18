@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.8" date="2026-12-17">
+      <description>
+        <p>Converts the bottom-left Friends list into an inline slide-up drawer inside the left sidebar across Linux, macOS, and Windows so it matches the sidebar width and stays open until you toggle it closed.</p>
+      </description>
+    </release>
     <release version="0.3.7" date="2026-12-17">
       <description>
         <p>Filters the View Options popover by the active view mode so Thumbnail Size, Show Cover Art, Show Badges, and Details Columns only appear when they apply to the current view.</p>

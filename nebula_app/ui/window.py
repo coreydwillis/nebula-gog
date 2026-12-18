@@ -970,31 +970,34 @@ class LauncherWindow(Adw.ApplicationWindow):
     def _build_friends_sidebar_section(self) -> Gtk.Box:
         outer = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
+            spacing=6,
             css_classes=["gog-friends-bar"],
             visible=load_tokens() is not None,
         )
 
-        # Popover that opens upward from the bottom-left Friends bar
-        self._friends_popover = Gtk.Popover(position=Gtk.PositionType.TOP)
-        pop_box = Gtk.Box(
+        # Inline slide-up drawer inside the left sidebar (stays open until toggled closed)
+        self._friends_revealer = Gtk.Revealer(
+            reveal_child=False,
+            transition_type=Gtk.RevealerTransitionType.SLIDE_UP,
+        )
+        drawer = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
             spacing=8,
-            margin_top=10,
-            margin_bottom=10,
-            margin_start=10,
-            margin_end=10,
+            margin_top=6,
+            margin_bottom=4,
+            margin_start=4,
+            margin_end=4,
         )
-        pop_box.set_size_request(260, -1)
 
-        pop_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        pop_hdr.append(Gtk.Label(label="GOG Friends", xalign=0, hexpand=True, css_classes=["heading"]))
+        pop_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        pop_hdr.append(Gtk.Label(label="GOG Friends", xalign=0, hexpand=True, css_classes=["caption-heading", "dim-label"]))
 
         add_btn = Gtk.Button(
             icon_name="contact-new-symbolic",
             tooltip_text="Add Friend & Manage Requests",
             css_classes=["flat", "circular"],
         )
-        add_btn.connect("clicked", lambda *_: (self._friends_popover.popdown(), self.open_friends_dialog()))
+        add_btn.connect("clicked", lambda *_: self.open_friends_dialog())
 
         refresh_btn = Gtk.Button(
             icon_name="view-refresh-symbolic",
@@ -1005,7 +1008,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         pop_hdr.append(add_btn)
         pop_hdr.append(refresh_btn)
-        pop_box.append(pop_hdr)
+        drawer.append(pop_hdr)
 
         # Inline status dropdown (Online / Away / Invisible)
         statuses = ["online", "away", "invisible"]
@@ -1027,47 +1030,56 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.show_toast(f"GOG status set to {status_labels[idx]}.")
 
         self._sidebar_status_dd.connect("notify::selected", _on_sidebar_status)
-        pop_box.append(self._sidebar_status_dd)
+        drawer.append(self._sidebar_status_dd)
 
         # Incoming friend requests
         self._sidebar_invites_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        pop_box.append(self._sidebar_invites_box)
+        drawer.append(self._sidebar_invites_box)
 
-        # Scrollable friends list (clicking opens direct chat)
+        # Scrollable friends list (clicking opens direct chat, drawer stays open)
         self._sidebar_friends_list = Gtk.ListBox(
             css_classes=["navigation-sidebar"],
             selection_mode=Gtk.SelectionMode.NONE,
         )
         friends_scroll = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
-            max_content_height=260,
+            max_content_height=220,
             propagate_natural_height=True,
             child=self._sidebar_friends_list,
         )
-        pop_box.append(friends_scroll)
+        drawer.append(friends_scroll)
 
-        self._friends_popover.set_child(pop_box)
+        self._friends_revealer.set_child(drawer)
+        outer.append(self._friends_revealer)
 
-        # Bottom-left trigger button
+        # Bottom-left toggle button (same width as sidebar)
         self._friends_title_lbl = Gtk.Label(
             label="Friends",
             xalign=0,
             hexpand=True,
             css_classes=["heading"],
         )
+        self._friends_chevron = Gtk.Image.new_from_icon_name("pan-up-symbolic")
         btn_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         btn_inner.append(Gtk.Image.new_from_icon_name("system-users-symbolic"))
         btn_inner.append(self._friends_title_lbl)
-        btn_inner.append(Gtk.Image.new_from_icon_name("pan-up-symbolic"))
+        btn_inner.append(self._friends_chevron)
 
-        friends_btn = Gtk.MenuButton(
+        friends_btn = Gtk.Button(
             child=btn_inner,
-            popover=self._friends_popover,
-            direction=Gtk.ArrowType.UP,
             css_classes=["flat"],
             hexpand=True,
-            tooltip_text="Open GOG Friends & Chat",
+            tooltip_text="Toggle GOG Friends List",
         )
+
+        def _toggle_friends(*_a) -> None:
+            now = not self._friends_revealer.get_reveal_child()
+            self._friends_revealer.set_reveal_child(now)
+            self._friends_chevron.set_from_icon_name(
+                "pan-down-symbolic" if now else "pan-up-symbolic"
+            )
+
+        friends_btn.connect("clicked", _toggle_friends)
         outer.append(friends_btn)
         return outer
 
@@ -1211,13 +1223,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                 css_classes=["flat"],
                 tooltip_text=f"Chat with {f.username}",
             )
-            click_btn.connect(
-                "clicked",
-                lambda *_, fr=f: (
-                    self._friends_popover.popdown() if hasattr(self, "_friends_popover") else None,
-                    self._open_friend_chat_dialog(fr),
-                ),
-            )
+            click_btn.connect("clicked", lambda *_, fr=f: self._open_friend_chat_dialog(fr))
             self._sidebar_friends_list.append(Gtk.ListBoxRow(child=click_btn, activatable=False))
         return False
 
