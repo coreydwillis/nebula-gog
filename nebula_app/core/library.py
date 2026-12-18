@@ -52,6 +52,7 @@ class GameEntry:
     last_played: float = 0.0
     mac_arch: str = ""
     mac_compat_warning: str = ""
+    is_dosbox: bool = False
 
     @property
     def has_local_linux(self) -> bool:
@@ -299,6 +300,12 @@ def build_library(
         for entry in by_key.values():
             if entry.installed and entry.install_dir and not entry.mac_arch:
                 entry.mac_arch, entry.mac_compat_warning = detect_macos_app_arch(Path(entry.install_dir))
+
+    from .dosbox import detect_dosbox_game
+
+    for entry in by_key.values():
+        if entry.installed and entry.install_dir and not entry.is_dosbox:
+            entry.is_dosbox = bool(detect_dosbox_game(Path(entry.install_dir)).get("is_dosbox"))
 
     tags_map = load_all_tags()
     meta_map = load_all_user_meta()

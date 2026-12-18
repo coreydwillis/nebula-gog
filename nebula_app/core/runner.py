@@ -385,6 +385,18 @@ def launch_installed_game(
     parsed_args = shlex.split(extra_args.strip()) if extra_args.strip() else []
     overrides = dict(extra_env or {})
 
+    try:
+        from .dosbox import build_dosbox_launch_cmd
+
+        dosbox_launch = build_dosbox_launch_cmd(install_dir, parsed_args)
+        if dosbox_launch:
+            db_cmd, db_cwd = dosbox_launch
+            env = dict(os.environ, **overrides)
+            cmd = wrap_host_command(db_cmd, cwd=db_cwd, env_overrides=overrides)
+            return subprocess.Popen(cmd, cwd=str(db_cwd), env=env)
+    except Exception:
+        pass
+
     if os.name == "nt":
         # Native Windows launch (no Wine/Proton needed)
         target_exe = (install_dir / exe_relpath) if exe_relpath else None

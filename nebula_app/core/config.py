@@ -151,6 +151,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "show_badges": True,
     "macos_metal_compat": True,
     "macos_metal_hud": False,
+    "use_modern_dosbox": True,
 }
 
 

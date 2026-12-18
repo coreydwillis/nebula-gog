@@ -34,13 +34,14 @@ struct GameItem: Identifiable, Decodable, Hashable {
     let companions: [CompanionItem]
     let mac_arch: String
     let mac_compat_warning: String
+    let is_dosbox: Bool
 
     enum CodingKeys: String, CodingKey {
         case key, title, product_id, version, category
         case works_on_linux, works_on_windows, works_on_mac
         case installed, install_dir, cover_url, tags, rating, notes
         case hidden, launch_args, env_vars, last_played, playtime_text, companions
-        case mac_arch, mac_compat_warning
+        case mac_arch, mac_compat_warning, is_dosbox
     }
 
     init(from decoder: Decoder) throws {
@@ -67,6 +68,7 @@ struct GameItem: Identifiable, Decodable, Hashable {
         companions = try c.decodeIfPresent([CompanionItem].self, forKey: .companions) ?? []
         mac_arch = try c.decodeIfPresent(String.self, forKey: .mac_arch) ?? ""
         mac_compat_warning = try c.decodeIfPresent(String.self, forKey: .mac_compat_warning) ?? ""
+        is_dosbox = try c.decodeIfPresent(Bool.self, forKey: .is_dosbox) ?? false
     }
 
     var platformText: String {
@@ -407,6 +409,13 @@ struct MetalCompatStatusPayload: Decodable {
     let moltenvk_icd: String
     let metal_compat_enabled: Bool
     let metal_hud_enabled: Bool
+}
+
+struct DosboxStatusPayload: Decodable {
+    let installed: Bool
+    let version: String
+    let bin_path: String
+    let enabled: Bool
 }
 
 struct GameDetailsPayload: Decodable {

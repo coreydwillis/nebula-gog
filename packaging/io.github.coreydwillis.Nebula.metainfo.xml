@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.20" date="2026-12-18">
+      <description>
+        <p>Adds DOSBox game detection and one-click DOSBox Staging installation for native Apple Silicon macOS, modern Windows x64, and Linux, automatically launching DOSBox GOG games with DOSBox Staging when enabled.</p>
+      </description>
+    </release>
     <release version="0.4.19" date="2026-12-18">
       <description>
         <p>Fixes macOS URLSessionDownloadTask temporary file deletion race during downloads, runs downloaded Windows .exe installers via Wine + Metal Compatibility on macOS instead of NSWorkspace.open, improves Wine binary discovery in Kegworks engine archives, and surfaces Metal setup status and errors directly on the game page.</p>

@@ -80,6 +80,7 @@ from .library_sync import (
     sync_with_folder,
 )
 from .playtime import format_playtime, merge_cloud_playtime, track_process_playtime
+from .dosbox import dosbox_staging_status, install_dosbox_staging
 from .metal_compat import (
     install_dxmt,
     install_dxvk,
@@ -516,6 +517,8 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         cfg["macos_metal_compat"] = args.macos_metal_compat.lower() in ("1", "true", "yes")
     if getattr(args, "macos_metal_hud", None) is not None:
         cfg["macos_metal_hud"] = args.macos_metal_hud.lower() in ("1", "true", "yes")
+    if getattr(args, "use_modern_dosbox", None) is not None:
+        cfg["use_modern_dosbox"] = args.use_modern_dosbox.lower() in ("1", "true", "yes")
     save_config(cfg)
     return cfg
 
@@ -602,6 +605,14 @@ def _cmd_set_meta(args: argparse.Namespace) -> Any:
 def _cmd_verify(args: argparse.Namespace) -> Any:
     rep = verify_and_repair(Path(args.install_dir))
     return {"ok": rep.ok, "summary": rep.summary, "checked": rep.checked_files, "repaired": rep.repaired_files}
+
+
+def _cmd_dosbox_status(_args: argparse.Namespace) -> Any:
+    return dosbox_staging_status()
+
+
+def _cmd_install_dosbox_staging(_args: argparse.Namespace) -> Any:
+    return install_dosbox_staging()
 
 
 def _cmd_metal_compat_status(_args: argparse.Namespace) -> Any:
@@ -739,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--enable-notifications", default=None)
     p_cfg.add_argument("--macos-metal-compat", default=None)
     p_cfg.add_argument("--macos-metal-hud", default=None)
+    p_cfg.add_argument("--use-modern-dosbox", default=None)
     p_cfg.add_argument("--auto-cloud-sync", default=None)
     p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
@@ -806,6 +818,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("install_dir")
     p_ver.set_defaults(fn=_cmd_verify)
+
+    sub.add_parser("dosbox-status").set_defaults(fn=_cmd_dosbox_status)
+    sub.add_parser("install-dosbox-staging").set_defaults(fn=_cmd_install_dosbox_staging)
 
     sub.add_parser("metal-compat-status").set_defaults(fn=_cmd_metal_compat_status)
 

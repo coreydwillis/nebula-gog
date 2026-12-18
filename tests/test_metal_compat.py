@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nebula_app.core import library, metal_compat
+from nebula_app.core import dosbox, library, metal_compat
 
 
 class MetalCompatTests(unittest.TestCase):
@@ -84,6 +84,27 @@ class MetalCompatTests(unittest.TestCase):
             arch_uni, warn_uni = library.detect_macos_app_arch(app_uni)
             self.assertEqual(arch_uni, "universal")
             self.assertEqual(warn_uni, "")
+
+    def test_detect_dosbox_game_and_launch_cmd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "Doom"
+            (game_dir / "DOSBOX").mkdir(parents=True)
+            conf = game_dir / "dosbox_doom.conf"
+            conf.write_text("[dosbox]\n", encoding="utf-8")
+            fake_bin = root / "dosbox"
+            fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            info = dosbox.detect_dosbox_game(game_dir)
+            self.assertTrue(info["is_dosbox"])
+            self.assertEqual(info["conf_files"], [str(conf)])
+
+            with mock.patch.object(dosbox, "find_dosbox_staging_binary", return_value=str(fake_bin)):
+                res = dosbox.build_dosbox_launch_cmd(game_dir, ["-fullscreen"])
+            self.assertIsNotNone(res)
+            cmd, cwd = res  # type: ignore[misc]
+            self.assertEqual(cmd, [str(fake_bin), "-conf", str(conf), "-fullscreen"])
+            self.assertEqual(cwd, game_dir)
 
 
 if __name__ == "__main__":

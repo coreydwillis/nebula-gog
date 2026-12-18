@@ -117,6 +117,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var metalCompat: MetalCompatStatusPayload? = nil
     @Published var isInstallingMetalCompat = false
     @Published var metalCompatError = ""
+    @Published var dosboxStatus: DosboxStatusPayload? = nil
+    @Published var isInstallingDosbox = false
     @Published var pendingInstallerRefresh = false
 
     var preferredColorScheme: ColorScheme? {
@@ -334,6 +336,45 @@ final class NebulaViewModel: ObservableObject {
                 await MainActor.run {
                     self.isInstallingMetalCompat = false
                     self.metalCompatError = error.localizedDescription
+                    self.statusMessage = error.localizedDescription
+                    self.detailStatus = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func loadDosboxStatus() {
+        Task.detached {
+            let st = try? NebulaBridge.shared.run(["dosbox-status"], as: DosboxStatusPayload.self)
+            await MainActor.run { self.dosboxStatus = st }
+        }
+    }
+
+    func setUseModernDosbox(_ enabled: Bool) {
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--use-modern-dosbox", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+        loadDosboxStatus()
+    }
+
+    func installDosboxStaging() {
+        isInstallingDosbox = true
+        statusMessage = "Downloading DOSBox Staging (Apple Silicon Universal)…"
+        detailStatus = "Downloading DOSBox Staging (Apple Silicon Universal)…"
+        Task.detached {
+            do {
+                let st = try NebulaBridge.shared.run(["install-dosbox-staging"], as: DosboxStatusPayload.self)
+                await MainActor.run {
+                    self.dosboxStatus = st
+                    self.isInstallingDosbox = false
+                    let msg = "DOSBox Staging \(st.version) ready."
+                    self.statusMessage = msg
+                    self.detailStatus = msg
+                }
+            } catch {
+                await MainActor.run {
+                    self.isInstallingDosbox = false
                     self.statusMessage = error.localizedDescription
                     self.detailStatus = error.localizedDescription
                 }
@@ -1316,6 +1357,30 @@ struct GameDetailPane: View {
                     }
                 }
 
+                if game.is_dosbox {
+                    let db = vm.dosboxStatus
+                    GroupBox("DOSBox Compatibility (Apple Silicon)") {
+                        HStack(spacing: 10) {
+                            Image(systemName: db?.installed == true ? "checkmark.seal.fill" : "cpu")
+                                .foregroundStyle(db?.installed == true ? .green : .blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(db?.installed == true
+                                     ? "DOSBox Staging \(db?.version ?? "") ready (Apple Silicon native)"
+                                     : "Upgrade to modern DOSBox Staging for native Apple Silicon performance")
+                                    .font(.caption.weight(.medium))
+                            }
+                            Spacer()
+                            Button(vm.isInstallingDosbox ? "Installing…" : (db?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
+                                vm.installDosboxStaging()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(vm.isInstallingDosbox)
+                        }
+                        .padding(4)
+                    }
+                }
+
                 if game.works_on_windows && !game.works_on_mac {
                     let mc = vm.metalCompat
                     let ready = (mc?.wine_installed == true) && (mc?.dxvk_installed == true || mc?.dxmt_installed == true)
@@ -1905,6 +1970,24 @@ struct ContentView: View {
                             }
                         }
                     }
+                    Section("DOSBox (Apple Silicon & Modern)") {
+                        Toggle("Use Modern DOSBox Staging", isOn: Binding(
+                            get: { vm.dosboxStatus?.enabled ?? true },
+                            set: { vm.setUseModernDosbox($0) }
+                        ))
+                        HStack {
+                            Text(vm.dosboxStatus?.installed == true
+                                 ? "DOSBox Staging \(vm.dosboxStatus?.version ?? "") installed"
+                                 : "DOSBox Staging not installed")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(vm.isInstallingDosbox ? "Installing…" : (vm.dosboxStatus?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
+                                vm.installDosboxStaging()
+                            }
+                            .controlSize(.small)
+                            .disabled(vm.isInstallingDosbox)
+                        }
+                    }
                     Section("Backup & Cross-Device Sync") {
                         HStack {
                             Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
@@ -2134,7 +2217,7 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 340)
         }
-        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadMetalCompatStatus() }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus(); vm.loadMetalCompatStatus(); vm.loadDosboxStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if vm.pendingInstallerRefresh {
                 vm.pendingInstallerRefresh = false

@@ -129,6 +129,53 @@ class PreferencesDialog(Adw.PreferencesDialog):
         runners_group.add(self.ge_error_lbl)
         page.add(runners_group)
 
+        # ---- DOSBox Staging ----
+        from ..core.dosbox import dosbox_staging_status, install_dosbox_staging
+
+        db_st = dosbox_staging_status()
+        self.dosbox_switch = Adw.SwitchRow(
+            title="Use Modern DOSBox Staging",
+            subtitle="Run DOSBox GOG games using up-to-date DOSBox Staging when installed.",
+            active=bool(db_st.get("enabled", True)),
+        )
+        def _on_dosbox_toggle(sw, _param) -> None:
+            self.cfg["use_modern_dosbox"] = bool(sw.get_active())
+            save_config(self.cfg)
+        self.dosbox_switch.connect("notify::active", _on_dosbox_toggle)
+
+        self.dosbox_btn = button(
+            "Update DOSBox Staging" if db_st.get("installed") else "Install DOSBox Staging",
+            lambda: None,
+            icon="folder-download-symbolic",
+        )
+        self.dosbox_row = action_row(
+            "DOSBox Staging",
+            f"Installed ({db_st.get('version')})" if db_st.get("installed") else "Not installed",
+            self.dosbox_btn,
+        )
+        def _on_install_dosbox(_btn=None) -> None:
+            self.dosbox_btn.set_sensitive(False)
+            self.dosbox_row.set_subtitle("Downloading DOSBox Staging…")
+            def _worker() -> None:
+                try:
+                    st = install_dosbox_staging()
+                    GLib.idle_add(self.dosbox_row.set_subtitle, f"Installed ({st.get('version')})")
+                    GLib.idle_add(self.dosbox_btn.set_label, "Update DOSBox Staging")
+                except Exception as exc:
+                    GLib.idle_add(self.dosbox_row.set_subtitle, f"Install failed: {exc}")
+                finally:
+                    GLib.idle_add(self.dosbox_btn.set_sensitive, True)
+            threading.Thread(target=_worker, daemon=True).start()
+        self.dosbox_btn.connect("clicked", _on_install_dosbox)
+        page.add(
+            group(
+                "DOSBox Compatibility (DOSBox Staging)",
+                "Up-to-date DOSBox with modern scaling, audio, and controller support.",
+                self.dosbox_switch,
+                self.dosbox_row,
+            )
+        )
+
         # ---- In-Game GOG Galaxy SDK (Comet) ----
         cs = comet_status()
         self.comet_switch = Adw.SwitchRow(
