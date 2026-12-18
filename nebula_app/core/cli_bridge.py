@@ -42,7 +42,7 @@ from .library import (
 )
 from .playtime import format_playtime, track_process_playtime
 from .runner import launch_installed_game
-from .selfupdate import check_for_update
+from .selfupdate import apply_self_update, can_self_install, check_for_update, get_installed_tag
 from .tags import (
     SavedView,
     add_game_tag,
@@ -187,13 +187,22 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
 def _cmd_check_update(_args: argparse.Namespace) -> Any:
     upd = check_for_update()
     if not upd:
-        return {"update_available": False}
+        return {"update_available": False, "current": get_installed_tag()}
     return {
         "update_available": True,
-        "current": upd.current_tag,
-        "latest": upd.latest_tag,
-        "release_url": upd.release_url,
+        "current": get_installed_tag(),
+        "latest": upd.tag,
+        "release_url": upd.html_url,
+        "can_self_install": can_self_install(upd),
     }
+
+
+def _cmd_apply_update(_args: argparse.Namespace) -> Any:
+    upd = check_for_update()
+    if not upd:
+        return {"updated": False, "message": "Nebula is already up to date."}
+    msg = apply_self_update(upd)
+    return {"updated": True, "tag": upd.tag, "message": msg}
 
 
 def _cmd_cloud_sync(args: argparse.Namespace) -> Any:
@@ -308,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.set_defaults(fn=_cmd_config_set)
 
     sub.add_parser("check-update").set_defaults(fn=_cmd_check_update)
+    sub.add_parser("apply-update").set_defaults(fn=_cmd_apply_update)
 
     p_cs = sub.add_parser("cloud-sync")
     p_cs.add_argument("product_id", type=int)

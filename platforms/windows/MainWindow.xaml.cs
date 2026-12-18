@@ -543,6 +543,24 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(_updateReleaseUrl) { UseShellExecute = true });
     }
 
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            InstallUpdateButton.IsEnabled = false;
+            UpdateBannerText.Text = "Downloading and installing update…";
+            var res = await NebulaBridge.RunAsync<ApplyUpdateResponse>("apply-update");
+            MessageBox.Show(res.Message, "Nebula Update", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (res.Updated)
+                Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            InstallUpdateButton.IsEnabled = true;
+            MessageBox.Show(ex.Message, "Update Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private async void SyncButton_Click(object sender, RoutedEventArgs e) => await RefreshAsync(sync: true);
 
     private async void SaveViewButton_Click(object sender, RoutedEventArgs e)

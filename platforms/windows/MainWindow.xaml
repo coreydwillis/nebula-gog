@@ -9,7 +9,10 @@
         <!-- Update Banner -->
         <Border x:Name="UpdateBanner" DockPanel.Dock="Top" Background="#E6F0FF" Padding="12,8" Visibility="Collapsed">
             <DockPanel>
-                <Button Content="View Release" DockPanel.Dock="Right" Padding="10,4" Click="OpenUpdateRelease_Click"/>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Button x:Name="InstallUpdateButton" Content="Install Update" Padding="10,4" Margin="0,0,6,0" FontWeight="SemiBold" Click="InstallUpdate_Click"/>
+                    <Button Content="View Release" Padding="10,4" Click="OpenUpdateRelease_Click"/>
+                </StackPanel>
                 <TextBlock x:Name="UpdateBannerText" VerticalAlignment="Center" FontWeight="SemiBold"/>
             </DockPanel>
         </Border>

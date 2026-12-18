@@ -44,6 +44,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var dismissedOnboarding = false
     @Published var autoFetchBonusContent = false
     @Published var updateInfo: UpdateCheckPayload? = nil
+    @Published var isUpdating = false
 
     // Selected game detail state
     @Published var detailLoading = false
@@ -144,8 +145,40 @@ final class NebulaViewModel: ObservableObject {
             await MainActor.run {
                 if let upd, upd.update_available {
                     self.updateInfo = upd
+                    if !silent { self.statusMessage = "Nebula \(upd.latest ?? "") is available." }
                 } else if !silent {
                     self.statusMessage = "Nebula is up to date."
+                }
+            }
+        }
+    }
+
+    func installUpdate() {
+        isUpdating = true
+        statusMessage = "Downloading and installing update…"
+        Task.detached {
+            do {
+                let res = try NebulaBridge.shared.run(["apply-update"], as: ApplyUpdatePayload.self)
+                await MainActor.run {
+                    self.isUpdating = false
+                    self.statusMessage = res.message
+                    if res.updated {
+                        self.updateInfo = nil
+                        // Relaunch the updated .app bundle cleanly
+                        let appPath = Bundle.main.bundlePath
+                        if appPath.hasSuffix(".app") {
+                            let proc = Process()
+                            proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                            proc.arguments = ["-n", appPath]
+                            try? proc.run()
+                            NSApp.terminate(nil)
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.isUpdating = false
+                    self.statusMessage = error.localizedDescription
                 }
             }
         }
@@ -704,6 +737,13 @@ struct ContentView: View {
                     Image(systemName: "arrow.down.circle.fill")
                     Text("Nebula \(upd.latest ?? "") is available")
                     Spacer()
+                    if vm.isUpdating {
+                        ProgressView().controlSize(.small)
+                    } else if upd.can_self_install == true {
+                        Button("Install Update") { vm.installUpdate() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
                     Button("View Release") {
                         if let u = URL(string: upd.release_url ?? "") { NSWorkspace.shared.open(u) }
                     }
@@ -756,7 +796,14 @@ struct ContentView: View {
                         }
                     }
                     Section("Updates") {
-                        Button("Check for Updates") { vm.checkForUpdate(silent: false) }
+                        HStack {
+                            Button("Check for Updates") { vm.checkForUpdate(silent: false) }
+                            if vm.updateInfo?.update_available == true {
+                                Button("Install \(vm.updateInfo?.latest ?? "Update")") { vm.installUpdate() }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(vm.isUpdating)
+                            }
+                        }
                     }
                 }
                 .formStyle(.grouped)

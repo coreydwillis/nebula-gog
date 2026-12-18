@@ -135,6 +135,13 @@ public sealed class UpdateCheckResponse
     [JsonPropertyName("update_available")] public bool UpdateAvailable { get; set; }
     [JsonPropertyName("latest")] public string Latest { get; set; } = "";
     [JsonPropertyName("release_url")] public string ReleaseUrl { get; set; } = "";
+    [JsonPropertyName("can_self_install")] public bool CanSelfInstall { get; set; }
+}
+
+public sealed class ApplyUpdateResponse
+{
+    [JsonPropertyName("updated")] public bool Updated { get; set; }
+    [JsonPropertyName("message")] public string Message { get; set; } = "";
 }
 
 internal sealed class BridgeEnvelope<T>
@@ -174,6 +181,7 @@ public static class NebulaBridge
             psi.ArgumentList.Add(a);
         psi.Environment["PYTHONPATH"] = ResolveCorePath();
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        psi.Environment["NEBULA_APP_DIR"] = AppContext.BaseDirectory;
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start Python bridge.");
         var stdout = await proc.StandardOutput.ReadToEndAsync();

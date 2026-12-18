@@ -67,6 +67,26 @@ class TestCliBridge(unittest.TestCase):
                 else:
                     os.environ["XDG_DATA_HOME"] = old_data
 
+    def test_check_update_payload_shape(self) -> None:
+        from unittest.mock import patch
+        from nebula_app.core.selfupdate import ReleaseUpdate
+
+        fake = ReleaseUpdate(
+            tag="v9.9.9",
+            title="Nebula v9.9.9",
+            notes="Test",
+            html_url="https://github.com/coreydwillis/nebula-gog/releases/tag/v9.9.9",
+            asset_name="Nebula_9.9.9_macOS.dmg",
+            asset_url="https://example.invalid/Nebula_9.9.9_macOS.dmg",
+        )
+        with patch("nebula_app.core.cli_bridge.check_for_update", return_value=fake):
+            res = _call_bridge("check-update")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["data"]["update_available"])
+        self.assertEqual(res["data"]["latest"], "v9.9.9")
+        self.assertEqual(res["data"]["release_url"], fake.html_url)
+        self.assertIn("can_self_install", res["data"])
+
 
 if __name__ == "__main__":
     unittest.main()

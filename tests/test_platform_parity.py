@@ -66,6 +66,7 @@ class TestPlatformParity(unittest.TestCase):
             "backup-import",
             "config-set",
             "check-update",
+            "apply-update",
         ]
         for cmd in required_cmds:
             self.assertIn(f'"{cmd}"', macos_src, f"macOS missing bridge command: {cmd}")

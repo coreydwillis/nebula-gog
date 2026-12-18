@@ -128,9 +128,14 @@ def check_for_update(include_prereleases: bool = True) -> ReleaseUpdate | None:
 def can_self_install(update: ReleaseUpdate) -> bool:
     if not update.asset_url:
         return False
-    if in_flatpak() and update.asset_name.lower().endswith(".flatpak"):
+    lower = update.asset_name.lower()
+    if in_flatpak() and lower.endswith(".flatpak"):
         return True
-    if os.environ.get("APPIMAGE") and update.asset_name.lower().endswith(".appimage"):
+    if os.environ.get("APPIMAGE") and lower.endswith(".appimage"):
+        return True
+    if current_os() == "macos" and lower.endswith(".dmg"):
+        return True
+    if current_os() == "windows" and lower.endswith(".zip"):
         return True
     return False
 
@@ -200,4 +205,81 @@ def apply_self_update(
                 on_progress(1.0, f"Updated AppImage to {update.tag}. Restart Nebula to apply.")
             return f"Updated AppImage to {update.tag}. Restart Nebula to apply."
 
-    raise RuntimeError("Automatic self-update is supported for Flatpak and AppImage installs.")
+        if current_os() == "macos" and update.asset_name.lower().endswith(".dmg"):
+            if on_progress:
+                on_progress(0.8, f"Installing Nebula {update.tag}…")
+            mnt = Path(tmp) / "mnt"
+            mnt.mkdir(parents=True, exist_ok=True)
+            attach = subprocess.run(
+                ["hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", str(mnt), str(dest)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if attach.returncode != 0:
+                raise RuntimeError(f"Could not mount update DMG: {(attach.stdout or '').strip()}")
+            try:
+                src_app = mnt / "Nebula.app"
+                if not src_app.is_dir():
+                    apps = list(mnt.glob("*.app"))
+                    if not apps:
+                        raise RuntimeError("Update DMG did not contain Nebula.app.")
+                    src_app = apps[0]
+                target_app = Path(os.environ.get("NEBULA_APP_BUNDLE") or "/Applications/Nebula.app")
+                staged_app = target_app.parent / f".{target_app.name}.new"
+                if staged_app.exists():
+                    subprocess.run(["rm", "-rf", str(staged_app)], check=False)
+                cp = subprocess.run(
+                    ["ditto", str(src_app), str(staged_app)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    check=False,
+                )
+                if cp.returncode != 0:
+                    raise RuntimeError(f"Could not copy updated app: {(cp.stdout or '').strip()}")
+                backup_app = target_app.parent / f".{target_app.name}.old"
+                if backup_app.exists():
+                    subprocess.run(["rm", "-rf", str(backup_app)], check=False)
+                if target_app.exists():
+                    target_app.rename(backup_app)
+                staged_app.rename(target_app)
+                if backup_app.exists():
+                    subprocess.run(["rm", "-rf", str(backup_app)], check=False)
+            finally:
+                subprocess.run(["hdiutil", "detach", "-quiet", str(mnt)], check=False)
+            record_installed_tag(update.tag)
+            if on_progress:
+                on_progress(1.0, f"Updated to Nebula {update.tag}. Restart Nebula to apply.")
+            return f"Updated to Nebula {update.tag}. Restart Nebula to apply."
+
+        if current_os() == "windows" and update.asset_name.lower().endswith(".zip"):
+            import zipfile
+
+            if on_progress:
+                on_progress(0.8, f"Extracting Nebula {update.tag}…")
+            extract_root = stage_parent / f"Nebula-Update-{update.tag}"
+            if extract_root.exists():
+                import shutil
+
+                shutil.rmtree(extract_root, ignore_errors=True)
+            with zipfile.ZipFile(dest, "r") as zf:
+                zf.extractall(extract_root)
+            app_dir = os.environ.get("NEBULA_APP_DIR", "").strip()
+            if app_dir and Path(app_dir).is_dir():
+                ps_script = (
+                    f"Start-Sleep -Seconds 2; "
+                    f"Copy-Item -Recurse -Force '{extract_root}\\*' '{app_dir}\\'; "
+                    f"Start-Process '{Path(app_dir) / 'Nebula.exe'}'"
+                )
+                subprocess.Popen(
+                    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                record_installed_tag(update.tag)
+                return f"Updating to Nebula {update.tag}. Nebula will restart automatically."
+            record_installed_tag(update.tag)
+            return f"Extracted Nebula {update.tag} to {extract_root}."
+
+    raise RuntimeError("Automatic self-update is not supported for this install type.")

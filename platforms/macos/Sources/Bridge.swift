@@ -149,6 +149,13 @@ struct UpdateCheckPayload: Decodable {
     let current: String?
     let latest: String?
     let release_url: String?
+    let can_self_install: Bool?
+}
+
+struct ApplyUpdatePayload: Decodable {
+    let updated: Bool
+    let tag: String?
+    let message: String
 }
 
 private struct BridgeEnvelope<T: Decodable>: Decodable {
@@ -182,6 +189,9 @@ final class NebulaBridge {
         var env = ProcessInfo.processInfo.environment
         env["PYTHONPATH"] = corePythonPath
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            env["NEBULA_APP_BUNDLE"] = Bundle.main.bundlePath
+        }
         proc.environment = env
 
         let pipe = Pipe()
