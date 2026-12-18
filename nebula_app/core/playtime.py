@@ -29,6 +29,15 @@ def _load_all() -> dict[str, dict[str, Any]]:
     return {}
 
 
+def load_all_playtime() -> dict[str, tuple[int, float]]:
+    """Loads all playtime records in a single disk read: key -> (seconds, last_played)."""
+    out: dict[str, tuple[int, float]] = {}
+    for k, rec in _load_all().items():
+        if isinstance(rec, dict):
+            out[k] = (int(rec.get("seconds") or 0), float(rec.get("last_played") or 0.0))
+    return out
+
+
 def get_playtime(game_key: str) -> tuple[int, float]:
     """Returns (total_seconds, last_played_epoch)."""
     rec = _load_all().get(game_key) or {}

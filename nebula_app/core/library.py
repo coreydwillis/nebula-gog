@@ -18,7 +18,7 @@ from .config import (
     remove_installed_game,
 )
 from .gog_auth import RemoteGame
-from .playtime import get_playtime
+from .playtime import load_all_playtime
 from .shortcut import remove_shortcut
 from .tags import load_all_tags
 from .user_data import load_all_user_meta
@@ -161,6 +161,7 @@ def build_library(
 
     tags_map = load_all_tags()
     meta_map = load_all_user_meta()
+    playtime_map = load_all_playtime()
     for key, entry in by_key.items():
         entry.tags = list(tags_map.get(key, []))
         um = meta_map.get(key)
@@ -168,7 +169,7 @@ def build_library(
             entry.rating = um.rating
             entry.hidden = um.hidden
             entry.custom_cover = um.custom_cover
-        pt, lp = get_playtime(key)
+        pt, lp = playtime_map.get(key, (0, 0.0))
         entry.playtime_seconds = pt
         entry.last_played = lp
 

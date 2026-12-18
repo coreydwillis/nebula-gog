@@ -1401,26 +1401,17 @@ class LauncherWindow(Adw.ApplicationWindow):
             vexpand=True,
         )
 
-        # Fast path 1: already decoded in memory
+        # Fast path: already decoded in memory
         tex = self._texture_cache.get(entry.key)
         if tex is not None:
             pic.set_paintable(tex)
             return _wrap_fixed(pic)
 
-        # Fast path 2: already cached on disk (no network/thread needed)
-        local_path = cached_cover_path(entry)
-        if local_path is not None:
-            tex = texture_from_path(local_path)
-            if tex is not None:
-                self._texture_cache[entry.key] = tex
-                pic.set_paintable(tex)
-                return _wrap_fixed(pic)
-
         stack = Gtk.Stack(hexpand=True, vexpand=True)
         stack.add_named(fallback, "fallback")
         stack.add_named(pic, "cover")
 
-        if entry.cover_url:
+        if entry.cover_url or entry.custom_cover:
             waiters = self._cover_waiters.get(entry.key)
             if waiters is not None:
                 waiters.append((pic, stack))
@@ -1430,15 +1421,13 @@ class LauncherWindow(Adw.ApplicationWindow):
         return _wrap_fixed(stack)
 
     def _fetch_cover_worker(self, entry: GameEntry) -> None:
-        path = fetch_cached_cover(entry)
-        GLib.idle_add(self._on_cover_fetched, entry.key, path)
+        path = cached_cover_path(entry) or fetch_cached_cover(entry)
+        tex = texture_from_path(path) if path else None
+        GLib.idle_add(self._on_cover_fetched, entry.key, tex)
 
-    def _on_cover_fetched(self, key: str, path: Path | None) -> bool:
+    def _on_cover_fetched(self, key: str, tex: Gdk.Texture | None) -> bool:
         waiters = self._cover_waiters.pop(key, [])
-        if not path:
-            return False
-        tex = self._texture_cache.get(key) or texture_from_path(path)
-        if not tex:
+        if tex is None:
             return False
         self._texture_cache[key] = tex
         for pic, stack in waiters:
