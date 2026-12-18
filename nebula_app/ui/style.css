@@ -168,7 +168,8 @@
 
 .gog-sub-toolbar {
   border-bottom: 1px solid alpha(currentColor, 0.10);
-  padding: 6px 14px;
+  padding: 4px 14px;
+  min-height: 44px;
 }
 
 button.gog-filter-chip {

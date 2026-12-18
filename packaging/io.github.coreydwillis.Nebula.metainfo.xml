@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.13" date="2026-12-18">
+      <description>
+        <p>Locks the library sub-toolbar minimum height across Linux, macOS, and Windows so toggling between Grid/Mosaic size sliders, Details Columns, and List view never shifts tag filter chips vertically.</p>
+      </description>
+    </release>
     <release version="0.4.12" date="2026-12-18">
       <description>
         <p>Fixes HTTP 403 Forbidden in the macOS Friends list caused by exchange_code overwriting galaxyUserId with store userId (and auto-repairs existing tokens on 403), and speeds up macOS game page loading via two-stage --store-only rendering and DLC caching.</p>

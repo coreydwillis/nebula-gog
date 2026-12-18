@@ -1975,7 +1975,7 @@ struct ContentView: View {
             } else {
             VStack(spacing: 0) {
                 // Tag filter chips + Grid Thumbnail Size slider
-                if !vm.knownTags.isEmpty || vm.viewMode == .grid {
+                if !vm.knownTags.isEmpty || vm.viewMode == .grid || vm.viewMode == .mosaic || vm.viewMode == .details {
                     HStack(spacing: 8) {
                         if !vm.knownTags.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -2029,7 +2029,8 @@ struct ContentView: View {
                             .fixedSize()
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(minHeight: 34, alignment: .center)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
                     Divider()
                 }
 

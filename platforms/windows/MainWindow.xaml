@@ -118,7 +118,7 @@
                 </DockPanel>
 
                 <!-- Thumbnail Size Slider + Tag Filter Bar -->
-                <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" Margin="0,0,0,8">
+                <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" MinHeight="34" Margin="0,0,0,8">
                     <StackPanel x:Name="ThumbSliderBox" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                         <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#666" FontSize="12"/>
                         <Slider x:Name="ThumbSlider" Minimum="120" Maximum="360" Value="220" Width="120"
@@ -127,7 +127,7 @@
                         <TextBlock x:Name="ThumbSizeLabel" Text="220 px" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#666" FontSize="11" Width="40"/>
                     </StackPanel>
                     <Button x:Name="DetailsColumnsBtn" Content="Columns ▾" DockPanel.Dock="Right" Padding="10,3"
-                            Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
+                            VerticalAlignment="Center" Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
                     <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>
                 </DockPanel>
 
