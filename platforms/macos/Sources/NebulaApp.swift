@@ -116,6 +116,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var cometStatus: CometStatusPayload? = nil
     @Published var metalCompat: MetalCompatStatusPayload? = nil
     @Published var isInstallingMetalCompat = false
+    @Published var metalCompatError = ""
     @Published var pendingInstallerRefresh = false
 
     var preferredColorScheme: ColorScheme? {
@@ -309,9 +310,12 @@ final class NebulaViewModel: ObservableObject {
 
     func installMetalCompat(component: String = "all") {
         isInstallingMetalCompat = true
-        statusMessage = component == "all"
+        metalCompatError = ""
+        let msg = component == "all"
             ? "Installing open-source Metal compatibility tools (DXVK, DXMT, Wine)…"
             : "Installing \(component.uppercased())…"
+        statusMessage = msg
+        detailStatus = msg
         Task.detached {
             do {
                 let st = try NebulaBridge.shared.run(
@@ -321,12 +325,17 @@ final class NebulaViewModel: ObservableObject {
                 await MainActor.run {
                     self.metalCompat = st
                     self.isInstallingMetalCompat = false
-                    self.statusMessage = "Metal compatibility tools ready."
+                    self.metalCompatError = ""
+                    let doneMsg = "Metal compatibility tools ready (Wine + DXVK + DXMT)."
+                    self.statusMessage = doneMsg
+                    self.detailStatus = doneMsg
                 }
             } catch {
                 await MainActor.run {
                     self.isInstallingMetalCompat = false
+                    self.metalCompatError = error.localizedDescription
                     self.statusMessage = error.localizedDescription
+                    self.detailStatus = error.localizedDescription
                 }
             }
         }
@@ -875,18 +884,12 @@ final class NebulaViewModel: ObservableObject {
     }
 
     private func finishResumableDownload(_ entry: ResumableDownloadEntry, tmpUrl: URL?, resp: URLResponse?, err: Error?, openWhenDone: Bool) {
-        DispatchQueue.main.async {
-            entry.observation?.invalidate()
-            entry.observation = nil
-            entry.task = nil
-            if entry.isPaused { return }
-            if let err {
-                entry.status = "Failed: \(err.localizedDescription)"
-                entry.isDone = true
-                self.objectWillChange.send()
-                return
-            }
-            guard let tmpUrl else { return }
+        // Move tmpUrl synchronously BEFORE returning from URLSession's completion handler,
+        // otherwise CFNetwork deletes the .tmp file before DispatchQueue.main.async runs.
+        var movedDest: URL? = nil
+        var movedName: String = ""
+        var moveError: Error? = err
+        if moveError == nil, let tmpUrl {
             let fname = resp?.suggestedFilename ?? "\(entry.id).bin"
             let dir = URL(fileURLWithPath: entry.destDir)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -894,17 +897,57 @@ final class NebulaViewModel: ObservableObject {
             try? FileManager.default.removeItem(at: dest)
             do {
                 try FileManager.default.moveItem(at: tmpUrl, to: dest)
-                entry.progress = 1.0
-                entry.status = "Completed (\(fname))"
+                movedDest = dest
+                movedName = fname
+            } catch {
+                moveError = error
+            }
+        }
+
+        DispatchQueue.main.async {
+            entry.observation?.invalidate()
+            entry.observation = nil
+            entry.task = nil
+            if entry.isPaused { return }
+            if let moveError {
+                entry.status = "Failed: \(moveError.localizedDescription)"
                 entry.isDone = true
-                self.detailStatus = "Downloaded \(fname)"
-                if openWhenDone {
+                self.objectWillChange.send()
+                return
+            }
+            guard let dest = movedDest else { return }
+            entry.progress = 1.0
+            entry.status = "Completed (\(movedName))"
+            entry.isDone = true
+            self.detailStatus = "Downloaded \(movedName)"
+            if openWhenDone {
+                if dest.pathExtension.lowercased() == "exe" {
+                    let safeFolder = entry.title
+                        .replacingOccurrences(of: "/", with: "-")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let installDest = FileManager.default.homeDirectoryForCurrentUser
+                        .appendingPathComponent("Games/GOG/\(safeFolder.isEmpty ? "Game" : safeFolder)").path
+                    self.detailStatus = "Running \(movedName) via Wine + Metal compatibility…"
+                    Task.detached {
+                        do {
+                            _ = try NebulaBridge.shared.run(
+                                ["install-windows-game", dest.path, installDest],
+                                as: [String: String].self
+                            )
+                            await MainActor.run {
+                                self.detailStatus = "Installed \(entry.title) into \(installDest)."
+                                self.load(sync: false)
+                            }
+                        } catch {
+                            await MainActor.run {
+                                self.detailStatus = error.localizedDescription
+                            }
+                        }
+                    }
+                } else {
                     self.pendingInstallerRefresh = true
                     NSWorkspace.shared.open(dest)
                 }
-            } catch {
-                entry.status = "Save failed: \(error.localizedDescription)"
-                entry.isDone = true
             }
             self.objectWillChange.send()
         }
@@ -1277,32 +1320,39 @@ struct GameDetailPane: View {
                     let mc = vm.metalCompat
                     let ready = (mc?.wine_installed == true) && (mc?.dxvk_installed == true || mc?.dxmt_installed == true)
                     GroupBox("Windows Compatibility (Metal)") {
-                        HStack(spacing: 10) {
-                            Image(systemName: ready ? "checkmark.seal.fill" : "wrench.and.screwdriver")
-                                .foregroundStyle(ready ? .green : .orange)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ready
-                                     ? "Wine + DXVK/DXMT Metal translation ready"
-                                     : "Set up Wine + DXVK (DX9→Metal) & DXMT (DX11→Metal) to run this Windows game")
-                                    .font(.caption.weight(.medium))
-                                if let runner = mc?.wine_runners.first {
-                                    Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "—") • DXMT \(mc?.dxmt_version ?? "—")")
-                                        .font(.caption2).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Image(systemName: ready ? "checkmark.seal.fill" : "wrench.and.screwdriver")
+                                    .foregroundStyle(ready ? .green : .orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ready
+                                         ? "Wine + DXVK/DXMT Metal translation ready"
+                                         : "Set up Wine + DXVK (DX9→Metal) & DXMT (DX11→Metal) to run this Windows game")
+                                        .font(.caption.weight(.medium))
+                                    if let runner = mc?.wine_runners.first {
+                                        Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "—") • DXMT \(mc?.dxmt_version ?? "—")")
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if !ready {
+                                    Button(vm.isInstallingMetalCompat ? "Installing…" : "Set Up Metal Tools") {
+                                        vm.installMetalCompat(component: "all")
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                    .disabled(vm.isInstallingMetalCompat)
+                                } else if !game.installed {
+                                    Button("Run .exe Installer…") {
+                                        vm.installWindowsExeInteractive(for: game)
+                                    }
+                                    .controlSize(.small)
                                 }
                             }
-                            Spacer()
-                            if !ready {
-                                Button(vm.isInstallingMetalCompat ? "Installing…" : "Set Up Metal Tools") {
-                                    vm.installMetalCompat(component: "all")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .disabled(vm.isInstallingMetalCompat)
-                            } else if !game.installed {
-                                Button("Run .exe Installer…") {
-                                    vm.installWindowsExeInteractive(for: game)
-                                }
-                                .controlSize(.small)
+                            if !vm.metalCompatError.isEmpty {
+                                Text(vm.metalCompatError)
+                                    .font(.caption2)
+                                    .foregroundStyle(.red)
                             }
                         }
                         .padding(4)

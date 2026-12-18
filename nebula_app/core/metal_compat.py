@@ -98,10 +98,19 @@ def _find_wine_in_bundle_dir(root: Path) -> list[tuple[str, str]]:
             child / "bin/wine64",
             child / "bin/wine",
         ]
+        matched = ""
         for cand in candidates:
             if cand.is_file():
-                found.append((child.name, str(cand)))
+                matched = str(cand)
                 break
+        if not matched:
+            for bin_name in ("wine64", "wine"):
+                hits = sorted(p for p in child.rglob(bin_name) if p.is_file() and p.parent.name == "bin")
+                if hits:
+                    matched = str(hits[0])
+                    break
+        if matched:
+            found.append((child.name, matched))
     return found
 
 
