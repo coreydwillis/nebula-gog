@@ -29,6 +29,7 @@ USER_AGENT = f"Nebula/{VERSION}"
 
 _comet_lock = threading.Lock()
 _comet_proc: subprocess.Popen | None = None
+_auto_setup_started = False
 
 
 def comet_tools_dir() -> Path:
@@ -89,7 +90,7 @@ def comet_status() -> dict[str, object]:
     return {
         "installed": is_comet_installed(),
         "version": get_comet_version(),
-        "enabled": bool(cfg.get("enable_comet", False)),
+        "enabled": bool(cfg.get("enable_comet", True)),
         "running": is_comet_running(),
         "binary_path": str(comet_binary_path()),
     }
@@ -175,7 +176,7 @@ def build_comet_command(
 def ensure_comet_running(tokens: GogTokens | None = None) -> bool:
     """Starts Comet in the background if enabled, installed, and signed in."""
     cfg = load_config()
-    if not cfg.get("enable_comet", False):
+    if not cfg.get("enable_comet", True):
         return False
     binary = comet_binary_path()
     if not binary.is_file():
@@ -199,6 +200,31 @@ def ensure_comet_running(tokens: GogTokens | None = None) -> bool:
             return True
         except OSError:
             return False
+
+
+def ensure_comet_ready_async(tokens: GogTokens | None = None) -> None:
+    """Silently downloads Comet (if missing) and starts it in the background when enabled."""
+    global _auto_setup_started
+    cfg = load_config()
+    if not cfg.get("enable_comet", True):
+        return
+    with _comet_lock:
+        if _auto_setup_started and not is_comet_installed():
+            return
+        _auto_setup_started = True
+
+    def worker() -> None:
+        try:
+            tok = tokens or ensure_valid_tokens()
+            if not tok or not tok.user_id:
+                return
+            if not is_comet_installed():
+                download_comet()
+            ensure_comet_running(tok)
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def stop_comet() -> None:

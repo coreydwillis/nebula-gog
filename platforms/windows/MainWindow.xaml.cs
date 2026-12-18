@@ -30,7 +30,20 @@ public partial class MainWindow : Window
         {
             await RefreshAsync(sync: false);
             await CheckForUpdateAsync(silent: true);
+            await AutoSetupCometAsync();
         };
+    }
+
+    private async Task AutoSetupCometAsync()
+    {
+        if (!_signedIn) return;
+        try
+        {
+            var st = await NebulaBridge.RunAsync<CometStatusResponse>("comet-status");
+            if (st.Enabled && !st.Installed)
+                await NebulaBridge.RunAsync<Dictionary<string, object>>("comet-install");
+        }
+        catch { }
     }
 
     private async Task RefreshAsync(bool sync)

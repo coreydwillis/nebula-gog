@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .. import APP_NAME, VERSION  # noqa: E402
+from ..core.comet import ensure_comet_ready_async  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
 from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
 from ..core.galaxy_social import (  # noqa: E402
@@ -168,6 +169,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self.reload_library()
         if has_tokens:
             self.sync_gog_library(silent=True)
+            ensure_comet_ready_async()
 
         if initial_installer:
             GLib.idle_add(self.open_install_wizard, initial_installer, 0)
@@ -1263,6 +1265,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             who = f"Signed in as {tokens.username}" if tokens.username else "Signed in to GOG"
             self.show_toast(who)
             self.sync_gog_library(silent=False)
+            ensure_comet_ready_async(tokens)
 
         dlg = LoginDialog(self, on_success=on_success)
         dlg.present()
