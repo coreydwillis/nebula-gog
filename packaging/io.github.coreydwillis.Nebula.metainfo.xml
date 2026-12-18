@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.21" date="2026-12-18">
+      <description>
+        <p>Fixes GOG offline installer filename parsing in _pretty_title so installers with _vX.Y.Z_(64bit)_(build) suffixes (such as 9 Years of Shadows) match their GOG library entry instead of creating a duplicate card without metadata.</p>
+      </description>
+    </release>
     <release version="0.4.20" date="2026-12-18">
       <description>
         <p>Adds DOSBox game detection and one-click DOSBox Staging installation for native Apple Silicon macOS, modern Windows x64, and Linux, automatically launching DOSBox GOG games with DOSBox Staging when enabled.</p>

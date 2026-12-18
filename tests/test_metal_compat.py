@@ -106,6 +106,10 @@ class MetalCompatTests(unittest.TestCase):
             self.assertEqual(cmd, [str(fake_bin), "-conf", str(conf), "-fullscreen"])
             self.assertEqual(cwd, game_dir)
 
+    def test_pretty_title_strips_gog_version_arch_build_suffixes(self) -> None:
+        p = Path("/tmp/setup_9_years_of_shadows_v1.0.41_(64bit)_(82340).exe")
+        self.assertEqual(library._pretty_title(p), "9 Years Of Shadows")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,7 +73,12 @@ def make_game_key(title: str, product_id: int = 0) -> str:
 def _pretty_title(path: Path) -> str:
     stem = path.stem
     stem = re.sub(r"^(gog_|setup_)", "", stem, flags=re.IGNORECASE)
-    stem = re.sub(r"_[0-9][0-9._-]+$", "", stem)
+    stem = re.sub(
+        r"(?:_v?[0-9][0-9._-]*|_\((?:32|64)bit\)|_\([0-9]+\)|_gog)+$",
+        "",
+        stem,
+        flags=re.IGNORECASE,
+    )
     return stem.replace("_", " ").strip().title() or path.stem
 
 
