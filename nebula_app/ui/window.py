@@ -551,8 +551,8 @@ class LauncherWindow(Adw.ApplicationWindow):
             valign=Gtk.Align.START,
             halign=Gtk.Align.FILL,
             selection_mode=Gtk.SelectionMode.NONE,
-            column_spacing=14,
-            row_spacing=14,
+            column_spacing=12,
+            row_spacing=12,
             homogeneous=False,
             min_children_per_line=1,
             max_children_per_line=12,
@@ -560,6 +560,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             margin_bottom=16,
             margin_start=16,
             margin_end=16,
+            css_classes=["gog-flow"],
         )
         grid_scroll = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
@@ -581,6 +582,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             margin_bottom=10,
             margin_start=10,
             margin_end=10,
+            css_classes=["gog-flow"],
         )
         mosaic_scroll = Gtk.ScrolledWindow(
             hscrollbar_policy=Gtk.PolicyType.NEVER,
@@ -1539,8 +1541,8 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         card = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=8,
-            halign=Gtk.Align.CENTER,
+            spacing=6,
+            halign=Gtk.Align.FILL,
             css_classes=["gog-card"],
         )
         card.set_size_request(card_w, -1)
@@ -1557,13 +1559,55 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._grid_card_refs.append((card, art_widget, title))
         card.append(title)
 
+        # Metadata subtitle line (Genre • Playtime • Rating) to differentiate from Mosaic
+        meta_parts: list[str] = []
+        if entry.category:
+            meta_parts.append(entry.category)
+        if entry.playtime_seconds > 0:
+            meta_parts.append(format_playtime(entry.playtime_seconds))
+        if entry.rating > 0:
+            meta_parts.append("★" * entry.rating)
+        if entry.version and entry.installed:
+            meta_parts.append(f"v{entry.version}")
+        meta_lbl = Gtk.Label(
+            label=" • ".join(meta_parts) if meta_parts else "GOG Library",
+            xalign=0,
+            ellipsize=3,
+            max_width_chars=max_chars,
+            css_classes=["caption", "dim-label"],
+        )
+        card.append(meta_lbl)
+
+        # Bottom row: badges + up to 2 tags on left, quick Play button on right if installed
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         badges = self._make_badges_box(entry)
         if badges:
-            card.append(badges)
+            badges.set_hexpand(True)
+            for t in entry.tags[:2]:
+                badges.append(Gtk.Label(label=t, css_classes=["gog-tag-pill"]))
+            footer.append(badges)
+        elif entry.tags:
+            tag_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, hexpand=True)
+            for t in entry.tags[:2]:
+                tag_row.append(Gtk.Label(label=t, css_classes=["gog-tag-pill"]))
+            footer.append(tag_row)
+
+        if entry.installed and entry.install_dir:
+            play_btn = Gtk.Button(
+                icon_name="media-playback-start-symbolic",
+                tooltip_text=f"Play {entry.title}",
+                css_classes=["flat", "circular", "suggested-action"],
+                valign=Gtk.Align.CENTER,
+            )
+            play_btn.connect("clicked", lambda *_, g=entry: self._quick_play(g))
+            footer.append(play_btn)
+
+        if badges or entry.tags or (entry.installed and entry.install_dir):
+            card.append(footer)
 
         btn = Gtk.Button(
             child=card,
-            css_classes=["flat"],
+            css_classes=["flat", "gog-card-btn"],
             halign=Gtk.Align.START,
             valign=Gtk.Align.START,
         )

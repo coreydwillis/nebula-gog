@@ -1954,7 +1954,16 @@ struct ContentView: View {
                                                 .clipped()
                                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                             Text(game.title).font(.headline).lineLimit(1)
-                                            HStack(spacing: 6) {
+                                            let metaParts = [
+                                                game.category,
+                                                game.playtime_text.isEmpty ? "" : game.playtime_text,
+                                                game.rating > 0 ? String(repeating: "★", count: game.rating) : "",
+                                            ].filter { !$0.isEmpty }
+                                            Text(metaParts.isEmpty ? "GOG Library" : metaParts.joined(separator: " • "))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            HStack(spacing: 5) {
                                                 if game.installed {
                                                     Text("Installed")
                                                         .font(.caption2.bold())
@@ -1963,16 +1972,39 @@ struct ContentView: View {
                                                         .foregroundStyle(.green)
                                                         .clipShape(Capsule())
                                                 }
-                                                if !game.category.isEmpty {
-                                                    Text(game.category)
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
+                                                if game.works_on_mac {
+                                                    Text("macOS")
+                                                        .font(.caption2)
+                                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                                        .background(Color.secondary.opacity(0.15))
+                                                        .clipShape(Capsule())
+                                                }
+                                                ForEach(game.tags.prefix(2), id: \.self) { t in
+                                                    Text(t)
+                                                        .font(.caption2)
+                                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                                        .background(Color.accentColor.opacity(0.16))
+                                                        .foregroundStyle(Color.accentColor)
+                                                        .clipShape(Capsule())
+                                                }
+                                                Spacer(minLength: 0)
+                                                if game.installed {
+                                                    Button { vm.launch(game) } label: {
+                                                        Image(systemName: "play.circle.fill")
+                                                            .font(.title3)
+                                                            .foregroundStyle(Color.accentColor)
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                    .help("Play \(game.title)")
                                                 }
                                             }
                                         }
                                         .padding(8)
                                         .background(Color.primary.opacity(0.04))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                                        )
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
                                     .buttonStyle(.plain)

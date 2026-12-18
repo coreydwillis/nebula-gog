@@ -1,13 +1,40 @@
 /* Clean libadwaita styling — follows system light/dark theme and accent color. */
 
-.gog-card {
-  padding: 10px;
+.gog-flow flowboxchild {
+  padding: 0;
+  margin: 0;
+  background: transparent;
   border-radius: 12px;
-  transition: background-color 150ms ease;
 }
 
-.gog-card:hover {
-  background-color: alpha(currentColor, 0.06);
+.gog-card-btn {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border-radius: 12px;
+}
+
+.gog-card {
+  padding: 8px;
+  border-radius: 12px;
+  background-color: alpha(currentColor, 0.035);
+  outline: 1px solid alpha(currentColor, 0.08);
+  outline-offset: -1px;
+  transition: background-color 150ms ease, outline-color 150ms ease;
+}
+
+.gog-card-btn:hover .gog-card {
+  background-color: alpha(currentColor, 0.075);
+  outline-color: alpha(@accent_bg_color, 0.55);
+}
+
+.gog-tag-pill {
+  font-size: 0.7em;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
 }
 
 .gog-cover {

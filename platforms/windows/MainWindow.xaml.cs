@@ -386,7 +386,65 @@ public partial class MainWindow : Window
             }
             sp.Children.Add(imgBox);
             sp.Children.Add(new TextBlock { Text = g.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            sp.Children.Add(new TextBlock { Text = g.Installed ? "Installed" : g.Category, FontSize = 11, Foreground = Brushes.Gray, TextTrimming = TextTrimming.CharacterEllipsis });
+
+            var metaParts = new List<string>();
+            if (!string.IsNullOrEmpty(g.Category)) metaParts.Add(g.Category);
+            if (!string.IsNullOrEmpty(g.PlaytimeText)) metaParts.Add(g.PlaytimeText);
+            if (g.Rating > 0) metaParts.Add(new string('★', g.Rating));
+            if (g.Installed && !string.IsNullOrEmpty(g.Version)) metaParts.Add($"v{g.Version}");
+            sp.Children.Add(new TextBlock
+            {
+                Text = metaParts.Count > 0 ? string.Join(" • ", metaParts) : "GOG Library",
+                FontSize = 11,
+                Foreground = Brushes.Gray,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 1, 0, 5),
+            });
+
+            var footer = new DockPanel { LastChildFill = false };
+            if (g.Installed && !string.IsNullOrEmpty(g.InstallDir))
+            {
+                var playBtn = new Button
+                {
+                    Content = "▶",
+                    Padding = new Thickness(7, 1, 7, 1),
+                    FontSize = 10,
+                    ToolTip = $"Play {g.Title}",
+                };
+                DockPanel.SetDock(playBtn, Dock.Right);
+                playBtn.Click += async (s, ev) =>
+                {
+                    ev.Handled = true;
+                    await LaunchGameAsync(g);
+                };
+                footer.Children.Add(playBtn);
+            }
+            var pills = new WrapPanel();
+            if (g.Installed)
+            {
+                pills.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(0, 0, 4, 0),
+                    Background = new SolidColorBrush(Color.FromRgb(220, 245, 229)),
+                    Child = new TextBlock { Text = "Installed", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(24, 128, 66)) },
+                });
+            }
+            foreach (var tag in g.Tags.Take(2))
+            {
+                pills.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(0, 0, 4, 0),
+                    Background = new SolidColorBrush(Color.FromRgb(230, 240, 255)),
+                    Child = new TextBlock { Text = tag, FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(30, 95, 195)) },
+                });
+            }
+            footer.Children.Add(pills);
+            sp.Children.Add(footer);
+
             card.Child = sp;
             card.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
             _gridCardRefs.Add((card, imgBox));
