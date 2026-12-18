@@ -1514,7 +1514,7 @@ struct ContentView: View {
                         if vm.viewMode == .grid {
                             HStack(spacing: 4) {
                                 Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $vm.thumbSize, in: 90...240, step: 10) { editing in
+                                Slider(value: $vm.thumbSize, in: 140...360, step: 20) { editing in
                                     if !editing { vm.saveThumbSize(vm.thumbSize) }
                                 }
                                 .frame(width: 110)
@@ -1540,7 +1540,9 @@ struct ContentView: View {
                                             } placeholder: {
                                                 RoundedRectangle(cornerRadius: 8).fill(.quaternary)
                                             }
-                                            .frame(height: vm.thumbSize * 0.72)
+                                            .aspectRatio(16.0 / 9.0, contentMode: .fill)
+                                            .frame(height: vm.thumbSize * 9.0 / 16.0)
+                                            .clipped()
                                             .clipShape(RoundedRectangle(cornerRadius: 8))
                                             Text(game.title).font(.headline).lineLimit(1)
                                             Text(game.installed ? "Installed" : game.category)

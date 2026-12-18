@@ -658,7 +658,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         size_hdr.append(size_val_lbl)
         size_box.append(size_hdr)
 
-        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 90, 240, 10)
+        size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 140, 360, 20)
         size_scale.set_draw_value(False)
         size_scale.set_value(cur_px)
         size_scale.connect("value-changed", self._on_thumbnail_slider_changed, size_val_lbl)
@@ -1276,10 +1276,12 @@ class LauncherWindow(Adw.ApplicationWindow):
                 self.flow_box.append(self._make_game_card(entry))
             self.lib_stack.set_visible_child_name("grid")
 
-    def _make_art_widget(self, entry: GameEntry, size: int, icon_px: int, css_class: str) -> Gtk.Widget:
+    def _make_art_widget(
+        self, entry: GameEntry, width: int, height: int, icon_px: int, css_class: str
+    ) -> Gtk.Widget:
         fallback = Gtk.Image.new_from_icon_name("applications-games-symbolic")
         fallback.set_pixel_size(icon_px)
-        fallback.set_size_request(size, size)
+        fallback.set_size_request(width, height)
 
         if not self.cfg.get("show_cover_art", True):
             return fallback
@@ -1289,13 +1291,27 @@ class LauncherWindow(Adw.ApplicationWindow):
             can_shrink=True,
             css_classes=[css_class],
         )
-        pic.set_size_request(size, size)
+        pic.set_size_request(width, height)
+
+        def _wrap_fixed(widget: Gtk.Widget) -> Gtk.Widget:
+            frame = Gtk.AspectFrame(
+                xalign=0.5,
+                yalign=0.5,
+                ratio=width / max(1, height),
+                obey_child=False,
+                hexpand=False,
+                vexpand=False,
+                halign=Gtk.Align.CENTER,
+            )
+            frame.set_size_request(width, height)
+            frame.set_child(widget)
+            return frame
 
         # Fast path 1: already decoded in memory
         tex = self._texture_cache.get(entry.key)
         if tex is not None:
             pic.set_paintable(tex)
-            return pic
+            return _wrap_fixed(pic)
 
         # Fast path 2: already cached on disk (no network/thread needed)
         local_path = cached_cover_path(entry)
@@ -1304,7 +1320,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             if tex is not None:
                 self._texture_cache[entry.key] = tex
                 pic.set_paintable(tex)
-                return pic
+                return _wrap_fixed(pic)
 
         stack = Gtk.Stack()
         stack.add_named(fallback, "fallback")
@@ -1317,7 +1333,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             else:
                 self._cover_waiters[entry.key] = [(pic, stack)]
                 self._cover_pool.submit(self._fetch_cover_worker, entry)
-        return stack
+        return _wrap_fixed(stack)
 
     def _fetch_cover_worker(self, entry: GameEntry) -> None:
         path = fetch_cached_cover(entry)
@@ -1410,13 +1426,13 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def _get_thumbnail_size(self) -> int:
         raw = self.cfg.get("thumbnail_size")
-        if isinstance(raw, (int, float)) and 90 <= int(raw) <= 240:
+        if isinstance(raw, (int, float)) and 140 <= int(raw) <= 360:
             return int(raw)
-        return {"compact": 100, "large": 190}.get(self.cfg.get("card_size", "medium"), 140)
+        return {"compact": 160, "large": 300}.get(self.cfg.get("card_size", "medium"), 220)
 
     def _on_thumbnail_slider_changed(self, scale: Gtk.Scale, label: Gtk.Label) -> None:
-        px = int(round(scale.get_value() / 10.0) * 10)
-        px = max(90, min(240, px))
+        px = int(round(scale.get_value() / 20.0) * 20)
+        px = max(140, min(360, px))
         label.set_label(f"{px} px")
         if self.cfg.get("thumbnail_size") == px:
             return
@@ -1433,14 +1449,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         return False
 
     def _make_game_card(self, entry: GameEntry) -> Gtk.Widget:
-        art_px = self._get_thumbnail_size()
-        card_w = art_px + 16
-        icon_px = max(32, int(art_px * 0.4))
-        max_chars = max(12, int(art_px / 7))
+        art_w = self._get_thumbnail_size()
+        art_h = max(78, int(round(art_w * 9.0 / 16.0)))
+        card_w = art_w + 16
+        icon_px = max(28, int(art_h * 0.45))
+        max_chars = max(14, int(art_w / 8))
 
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["gog-card"])
+        card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            halign=Gtk.Align.CENTER,
+            css_classes=["gog-card"],
+        )
         card.set_size_request(card_w, -1)
-        card.append(self._make_art_widget(entry, art_px, icon_px, "gog-cover"))
+        card.append(self._make_art_widget(entry, art_w, art_h, icon_px, "gog-cover"))
 
         title = Gtk.Label(
             label=entry.title,
@@ -1475,7 +1497,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             subtitle=esc(" • ".join(parts)) if parts else "",
             activatable=True,
         )
-        row.add_prefix(self._make_art_widget(entry, 36, 24, "gog-thumb"))
+        row.add_prefix(self._make_art_widget(entry, 48, 27, 20, "gog-thumb"))
         row.connect("activated", lambda *_, g=entry: self._open_detail(g))
 
         if entry.installed:

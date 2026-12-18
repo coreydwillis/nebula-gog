@@ -104,7 +104,7 @@
                 <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" Margin="0,0,0,8">
                     <StackPanel x:Name="ThumbSliderBox" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                         <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#666" FontSize="12"/>
-                        <Slider x:Name="ThumbSlider" Minimum="90" Maximum="240" Value="150" Width="110"
+                        <Slider x:Name="ThumbSlider" Minimum="140" Maximum="360" Value="220" Width="110"
                                 ValueChanged="ThumbSlider_ValueChanged"/>
                     </StackPanel>
                     <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>

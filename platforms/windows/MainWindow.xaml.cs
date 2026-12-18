@@ -66,7 +66,7 @@ public partial class MainWindow : Window
             if (lib.Config is not null)
             {
                 _autoFetchBonus = lib.Config.AutoFetchBonusContent;
-                ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 90, 240);
+                ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 140, 360);
             }
             SavedViewsList.ItemsSource = _savedViews;
             RebuildTagFilterBar();
@@ -333,7 +333,7 @@ public partial class MainWindow : Window
     {
         GamesWrapPanel.Children.Clear();
         double cardW = ThumbSlider.Value;
-        double imgH = cardW * 0.72;
+        double imgH = Math.Round(cardW * 9.0 / 16.0);
         foreach (var game in games)
         {
             var g = game;
