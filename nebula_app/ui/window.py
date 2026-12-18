@@ -1856,13 +1856,6 @@ class LauncherWindow(Adw.ApplicationWindow):
         if isinstance(item, _GameRow):
             self._open_detail(item.entry)
 
-    def _apply_card_art(self, pic: Gtk.Picture, stack: Gtk.Stack, path: Path) -> bool:
-        tex = texture_from_path(path)
-        if tex:
-            pic.set_paintable(tex)
-            stack.set_visible_child_name("cover")
-        return False
-
     def _open_detail(self, entry: GameEntry) -> None:
         self.detail_title.set_title(entry.title)
         try:

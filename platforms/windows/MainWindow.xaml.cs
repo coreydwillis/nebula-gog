@@ -92,7 +92,10 @@ public partial class MainWindow : Window
             if (_signedIn)
                 _ = RefreshSidebarFriendsAsync();
             else
+            {
                 FriendsPopupBtn.Visibility = Visibility.Collapsed;
+                FriendsDrawer.Visibility = Visibility.Collapsed;
+            }
             if (_selectedGame is not null)
             {
                 var refreshed = _allGames.FirstOrDefault(g => g.Key == _selectedGame.Key);

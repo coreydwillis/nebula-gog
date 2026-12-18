@@ -1378,7 +1378,6 @@ struct GameDetailPane: View {
 
 struct ContentView: View {
     @StateObject private var vm = NebulaViewModel()
-    @State private var sortOrder = [KeyPathComparator(\GameItem.title)]
 
     var body: some View {
         VStack(spacing: 0) {

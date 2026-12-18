@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.1" date="2026-12-17">
+      <description>
+        <p>Removes dead UI code and leftover state across Linux, macOS, and Windows and ensures the Windows Friends drawer resets cleanly on sign-out.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-17">
       <description>
         <p>Adds full OS color scheme detection and Follow System, Light, and Dark theme overrides across Linux, macOS, and Windows, alongside smoother hover transitions and responsive polish.</p>
