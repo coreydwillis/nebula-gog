@@ -49,6 +49,7 @@ from .galaxy_builds import GalaxyBuild, check_build_update, fetch_game_builds, g
 from .galaxy_depot import apply_galaxy_build
 from .galaxy_social import (
     block_user,
+    fetch_blocked_users,
     fetch_chat_messages,
     fetch_cloud_playtime,
     fetch_friend_invitations,
@@ -327,6 +328,10 @@ def _cmd_cloud_conflicts(args: argparse.Namespace) -> Any:
 def _cmd_block_user(args: argparse.Namespace) -> Any:
     ok, msg = block_user(args.user_id)
     return {"ok": ok, "message": msg}
+
+
+def _cmd_blocked_users(_args: argparse.Namespace) -> Any:
+    return {"users": [asdict(u) for u in fetch_blocked_users()]}
 
 
 def _cmd_unblock_user(args: argparse.Namespace) -> Any:
@@ -974,6 +979,8 @@ def main(argv: list[str] | None = None) -> int:
     p_bu = sub.add_parser("block-user")
     p_bu.add_argument("user_id")
     p_bu.set_defaults(fn=_cmd_block_user)
+
+    sub.add_parser("blocked-users").set_defaults(fn=_cmd_blocked_users)
 
     p_ubu = sub.add_parser("unblock-user")
     p_ubu.add_argument("user_id")

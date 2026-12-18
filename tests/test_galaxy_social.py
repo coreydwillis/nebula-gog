@@ -95,6 +95,22 @@ class TestGalaxySocial(unittest.TestCase):
         self.assertTrue(summary.reviews[0].verified_owner)
         self.assertEqual(summary.reviews[0].rating, 5.0)
 
+    def test_parse_blocked_users_handles_dicts_and_ids(self) -> None:
+        from nebula_app.core.galaxy_social import parse_blocked_users
+
+        raw = {
+            "items": [
+                {"user_id": "101", "username": "Griefer", "avatars": {"medium": "https://img.gog.com/a.jpg"}},
+                "202",
+            ]
+        }
+        users = parse_blocked_users(raw)
+        self.assertEqual(len(users), 2)
+        self.assertEqual(users[0].user_id, "101")
+        self.assertEqual(users[0].username, "Griefer")
+        self.assertEqual(users[0].avatar_url, "https://img.gog.com/a.jpg")
+        self.assertEqual(users[1].user_id, "202")
+
 
 if __name__ == "__main__":
     unittest.main()

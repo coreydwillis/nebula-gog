@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.36" date="2026-12-18">
+      <description>
+        <p>Added Blocked Users list and one-click Unblock UI in the Friends dialog across Linux, macOS, and Windows, backed by fetch_blocked_users and the blocked-users CLI bridge command.</p>
+      </description>
+    </release>
     <release version="0.4.35" date="2026-12-18">
       <description>
         <p>Fixed three macOS Swift JSONDecoder typeMismatch bugs where comet-install, account-switch, and set-meta decoded heterogeneous JSON payloads as [String: String], replacing them with typed Decodable payloads.</p>

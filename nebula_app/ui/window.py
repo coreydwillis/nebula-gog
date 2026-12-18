@@ -2153,8 +2153,11 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         def refresh() -> None:
             def worker() -> None:
+                from ..core.galaxy_social import fetch_blocked_users
+
                 friends = fetch_friends_with_presence()
                 invites = fetch_friend_invitations()
+                blocked = fetch_blocked_users()
                 if not hasattr(self, "_presence_notifier"):
                     self._presence_notifier = PresenceNotifier()
                 for n_title, n_body in self._presence_notifier.diff_events(friends, invites):
@@ -2164,7 +2167,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                         n_body,
                         app=self.get_application(),
                     )
-                GLib.idle_add(self._populate_friends_dialog, body, friends, invites, refresh)
+                GLib.idle_add(self._populate_friends_dialog, body, friends, invites, blocked, refresh)
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -2175,6 +2178,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         body: Gtk.Box,
         friends: list[FriendInfo],
         invites: list[FriendInvitation],
+        blocked: list,
         refresh_cb,
     ) -> bool:
         self._clear_container(body)
@@ -2320,6 +2324,24 @@ class LauncherWindow(Adw.ApplicationWindow):
             rows.append(r)
         online_n = sum(1 for f in friends if f.status == "online" or f.game_title)
         body.append(group("Friends", f"{online_n} online • {len(friends)} total", *rows))
+
+        if blocked:
+            blocked_rows = []
+            for bu in blocked:
+                def _unblock(u=bu) -> None:
+                    def uw() -> None:
+                        from ..core.galaxy_social import unblock_user
+
+                        ok, msg = unblock_user(u.user_id)
+                        GLib.idle_add(self.show_toast, msg)
+                        if ok:
+                            refresh_cb()
+
+                    threading.Thread(target=uw, daemon=True).start()
+
+                ub_btn = button("Unblock", _unblock, styles=("flat",))
+                blocked_rows.append(action_row(bu.username, "Blocked on GOG Galaxy", ub_btn))
+            body.append(group("Blocked Users", f"{len(blocked)} blocked", *blocked_rows))
         return False
 
     def _build_docked_chat_panel(self) -> Gtk.Widget:

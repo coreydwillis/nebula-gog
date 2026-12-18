@@ -1543,11 +1543,13 @@ public partial class MainWindow : Window
         chatRow.Children.Add(sendBtn);
         chatRow.Children.Add(chatInput);
 
+        var blockedHost = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         sp.Children.Add(status);
         sp.Children.Add(invHost);
         sp.Children.Add(list);
         sp.Children.Add(chatHistory);
         sp.Children.Add(chatRow);
+        sp.Children.Add(blockedHost);
         dlg.Content = sp;
 
         List<FriendRecord> loadedFriends = new();
@@ -1576,6 +1578,31 @@ public partial class MainWindow : Window
                 row.Children.Add(dec);
                 invHost.Children.Add(row);
             }
+            blockedHost.Children.Clear();
+            try
+            {
+                var blk = await NebulaBridge.RunAsync<UserSearchResponse>("blocked-users");
+                if (blk.Users.Count > 0)
+                {
+                    blockedHost.Children.Add(new TextBlock { Text = "Blocked Users", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
+                    foreach (var bu in blk.Users)
+                    {
+                        var u = bu;
+                        var bRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+                        bRow.Children.Add(new TextBlock { Text = u.Username, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+                        var ub = new Button { Content = "Unblock", Padding = new Thickness(6, 1, 6, 1) };
+                        ub.Click += async (_, _) =>
+                        {
+                            var ur = await NebulaBridge.RunAsync<ActionResultResponse>("unblock-user", u.UserId);
+                            status.Text = ur.Message;
+                            if (ur.Ok) await ReloadFriendsAsync();
+                        };
+                        bRow.Children.Add(ub);
+                        blockedHost.Children.Add(bRow);
+                    }
+                }
+            }
+            catch { }
         }
 
         searchBtn.Click += async (_, _) =>

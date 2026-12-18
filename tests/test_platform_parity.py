@@ -94,6 +94,8 @@ class TestPlatformParity(unittest.TestCase):
             "cloud-quota",
             "cloud-conflicts",
             "block-user",
+            "blocked-users",
+            "unblock-user",
             "send-game-invite",
             "install-dosbox-staging",
         ]

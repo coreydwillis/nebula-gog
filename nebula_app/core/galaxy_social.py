@@ -624,6 +624,51 @@ def block_user(target_user_id: str, tokens: GogTokens | None = None) -> tuple[bo
         return False, str(exc)
 
 
+def parse_blocked_users(payload: Any) -> list[UserProfile]:
+    """Parses GOG users.gog.com/users/{id}/blocks response into UserProfile entries."""
+    items: list[Any] = []
+    if isinstance(payload, dict):
+        raw = payload.get("items") or payload.get("blocks") or payload.get("users") or []
+        if isinstance(raw, list):
+            items = raw
+    elif isinstance(payload, list):
+        items = payload
+    out: list[UserProfile] = []
+    for item in items:
+        if isinstance(item, (str, int)):
+            uid = str(item).strip()
+            if uid:
+                out.append(UserProfile(user_id=uid, username=f"User {uid}", avatar_url=""))
+        elif isinstance(item, dict):
+            uid = str(item.get("user_id") or item.get("id") or "").strip()
+            uname = str(item.get("username") or item.get("name") or (f"User {uid}" if uid else "")).strip()
+            av = ""
+            avatars = item.get("avatars")
+            if isinstance(avatars, dict):
+                av = str(avatars.get("medium") or avatars.get("small") or avatars.get("large") or "")
+            elif isinstance(item.get("avatar_url"), str):
+                av = item["avatar_url"]
+            if uid:
+                out.append(UserProfile(user_id=uid, username=uname or f"User {uid}", avatar_url=av))
+    return out
+
+
+def fetch_blocked_users(tokens: GogTokens | None = None) -> list[UserProfile]:
+    """Fetches the list of GOG users blocked by the current account."""
+    tok = tokens or ensure_valid_tokens()
+    if not tok or not tok.user_id:
+        return []
+    uid = urllib.parse.quote(tok.user_id)
+    try:
+        data = _http_json(
+            f"https://users.gog.com/users/{uid}/blocks",
+            token=tok.access_token,
+        )
+        return parse_blocked_users(data)
+    except Exception:
+        return []
+
+
 def unblock_user(target_user_id: str, tokens: GogTokens | None = None) -> tuple[bool, str]:
     """Unblocks a previously blocked GOG user."""
     tok = tokens or ensure_valid_tokens()

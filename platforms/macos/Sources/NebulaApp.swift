@@ -97,6 +97,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var showFriendsPopover: Bool = false
     @Published var friendsError: String = ""
     @Published var friendInvitations: [FriendInvitationItem] = []
+    @Published var blockedUsers: [UserProfilePayload] = []
     @Published var userStatus: String = "online"
     @Published var friendSearchQuery: String = ""
     @Published var friendSearchResults: [UserProfilePayload] = []
@@ -447,6 +448,7 @@ final class NebulaViewModel: ObservableObject {
                 errMsg = error.localizedDescription
             }
             inv = try? NebulaBridge.shared.run(["friend-invitations"], as: FriendInvitationsPayload.self)
+            let blk = try? NebulaBridge.shared.run(["blocked-users"], as: UserSearchPayload.self)
             await MainActor.run {
                 if let res {
                     self.friends = res.friends
@@ -457,6 +459,9 @@ final class NebulaViewModel: ObservableObject {
                 }
                 if let inv {
                     self.friendInvitations = inv.invitations
+                }
+                if let blk {
+                    self.blockedUsers = blk.users
                 }
             }
         }
@@ -509,6 +514,18 @@ final class NebulaViewModel: ObservableObject {
                     if self.activeChatFriend?.user_id == friend.user_id {
                         self.activeChatFriend = nil
                     }
+                    self.loadFriends()
+                }
+            }
+        }
+    }
+
+    func unblockUser(_ user: UserProfilePayload) {
+        Task.detached {
+            let res = try? NebulaBridge.shared.run(["unblock-user", user.user_id], as: ActionResultPayload.self)
+            await MainActor.run {
+                self.statusMessage = res?.message ?? "User unblocked."
+                if res?.ok == true {
                     self.loadFriends()
                 }
             }
@@ -2366,6 +2383,17 @@ struct ContentView: View {
                     HStack {
                         TextField("Message…", text: $vm.chatDraft).textFieldStyle(.roundedBorder)
                         Button("Send") { vm.sendChat() }.buttonStyle(.borderedProminent)
+                    }
+                }
+                if !vm.blockedUsers.isEmpty {
+                    Divider()
+                    Text("Blocked Users").font(.headline)
+                    ForEach(vm.blockedUsers) { bu in
+                        HStack {
+                            Text(bu.username).font(.callout)
+                            Spacer()
+                            Button("Unblock") { vm.unblockUser(bu) }.controlSize(.small)
+                        }
                     }
                 }
             }
