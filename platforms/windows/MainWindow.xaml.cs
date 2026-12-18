@@ -620,14 +620,12 @@ public partial class MainWindow : Window
         try
         {
             var login = await NebulaBridge.RunAsync<LoginUrlResponse>("login-url");
-            Process.Start(new ProcessStartInfo(login.Url) { UseShellExecute = true });
-            var redirect = PromptInput(
-                "Sign In to GOG",
-                "Sign in to GOG in your browser, then paste the full redirect URL (embed.gog.com/on_login_success?...) below:"
-            );
-            if (!string.IsNullOrWhiteSpace(redirect))
+            var dlg = new GogLoginWindow(this, login.Url, login.SuccessPrefix);
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.RedirectUrl))
             {
-                await NebulaBridge.RunAsync<Dictionary<string, string>>("exchange-code", redirect);
+                StatusText.Text = "Signing in to GOG…";
+                await NebulaBridge.RunAsync<Dictionary<string, string>>("exchange-code", dlg.RedirectUrl);
+                _dismissedOnboarding = true;
                 await RefreshAsync(sync: true);
             }
         }

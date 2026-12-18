@@ -37,6 +37,9 @@ final class NebulaViewModel: ObservableObject {
     @Published var showSaveViewSheet = false
     @Published var newViewName = ""
     @Published var loginRedirectInput = ""
+    @Published var loginURL: URL? = nil
+    @Published var loginSuccessPrefix = "https://embed.gog.com/on_login_success"
+    @Published var isExchangingCode = false
     @Published var hasLoaded = false
     @Published var dismissedOnboarding = false
     @Published var autoFetchBonusContent = false
@@ -168,27 +171,40 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
-    func openLoginBrowser() {
-        if let res = try? NebulaBridge.shared.run(["login-url"], as: LoginUrlPayload.self),
-           let url = URL(string: res.url) {
-            NSWorkspace.shared.open(url)
+    /// Fetches the login URL + success prefix from the shared core (same values Linux uses).
+    func prepareLogin() {
+        statusMessage = ""
+        isExchangingCode = false
+        loginRedirectInput = ""
+        if let res = try? NebulaBridge.shared.run(["login-url"], as: LoginUrlPayload.self) {
+            loginURL = URL(string: res.url)
+            loginSuccessPrefix = res.success_prefix
+        } else {
+            statusMessage = "Could not reach Nebula's core. Make sure Python 3 is installed."
         }
     }
 
-    func completeLogin() {
-        let input = loginRedirectInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Hands the captured redirect URL to the shared core's `exchange-code`,
+    /// exactly like Linux's LoginDialog does with `exchange_code()`.
+    func completeLogin(redirect: String) {
+        let input = redirect.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
+        isExchangingCode = true
+        statusMessage = ""
         Task.detached {
             do {
                 _ = try NebulaBridge.shared.run(["exchange-code", input], as: [String: String].self)
                 await MainActor.run {
+                    self.isExchangingCode = false
                     self.showLoginSheet = false
                     self.loginRedirectInput = ""
-                    self.statusMessage = ""
                     self.load(sync: true)
                 }
             } catch {
-                await MainActor.run { self.statusMessage = error.localizedDescription }
+                await MainActor.run {
+                    self.isExchangingCode = false
+                    self.statusMessage = error.localizedDescription
+                }
             }
         }
     }
@@ -710,37 +726,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $vm.showLoginSheet) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Sign In with GOG").font(.title2.bold())
-                Text("1. Click below to sign in to GOG in your browser.\n2. Copy the full redirect URL (starting with embed.gog.com/on_login_success) and paste it here.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button {
-                    vm.openLoginBrowser()
-                } label: {
-                    Label("Open GOG Sign-In in Browser", systemImage: "safari")
-                }
-                .buttonStyle(.borderedProminent)
-
-                TextField("Paste redirect URL here…", text: $vm.loginRedirectInput)
-                    .textFieldStyle(.roundedBorder)
-
-                if !vm.statusMessage.isEmpty {
-                    Text(vm.statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                HStack {
-                    Button("Cancel") { vm.showLoginSheet = false }
-                    Spacer()
-                    Button("Complete Sign-In") { vm.completeLogin() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(vm.loginRedirectInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(24)
-            .frame(width: 460)
+            GogLoginSheet(vm: vm)
         }
         .sheet(isPresented: $vm.showPrefsSheet) {
             VStack(alignment: .leading, spacing: 16) {

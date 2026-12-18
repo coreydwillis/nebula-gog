@@ -21,6 +21,7 @@ from .cloud_saves import open_cloud_session, sync_cloud_saves
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
 from .gog_auth import (
+    SUCCESS_PREFIX,
     build_login_url,
     clear_tokens,
     download_installer,
@@ -72,7 +73,10 @@ def _cmd_auth_status(_args: argparse.Namespace) -> Any:
 
 
 def _cmd_login_url(_args: argparse.Namespace) -> Any:
-    return {"url": build_login_url()}
+    # Single source of truth for every platform's embedded sign-in web view:
+    # load `url`, watch navigations, and when one starts with `success_prefix`,
+    # pass that full URL to `exchange-code`. Never re-implement this per UI.
+    return {"url": build_login_url(), "success_prefix": SUCCESS_PREFIX}
 
 
 def _cmd_exchange_code(args: argparse.Namespace) -> Any:

@@ -64,6 +64,7 @@ struct AuthStatusPayload: Decodable {
 
 struct LoginUrlPayload: Decodable {
     let url: String
+    let success_prefix: String
 }
 
 struct StoreMeta: Decodable {

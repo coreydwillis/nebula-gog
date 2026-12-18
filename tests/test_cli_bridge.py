@@ -33,6 +33,9 @@ class TestCliBridge(unittest.TestCase):
                 url_res = _call_bridge("login-url")
                 self.assertTrue(url_res["ok"])
                 self.assertTrue(url_res["data"]["url"].startswith("https://auth.gog.com/auth?"))
+                self.assertEqual(
+                    url_res["data"]["success_prefix"], "https://embed.gog.com/on_login_success"
+                )
             finally:
                 if old_cfg is None:
                     os.environ.pop("XDG_CONFIG_HOME", None)

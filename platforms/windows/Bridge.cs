@@ -74,6 +74,7 @@ public sealed class AuthStatusResponse
 public sealed class LoginUrlResponse
 {
     [JsonPropertyName("url")] public string Url { get; set; } = "";
+    [JsonPropertyName("success_prefix")] public string SuccessPrefix { get; set; } = "https://embed.gog.com/on_login_success";
 }
 
 public sealed class StoreMetaRecord

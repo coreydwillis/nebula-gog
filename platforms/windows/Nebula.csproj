@@ -10,4 +10,8 @@
     <Product>Nebula</Product>
     <Authors>Corey Willis</Authors>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Embedded GOG sign-in (same flow as Linux WebKit / macOS WKWebView). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
 </Project>
