@@ -2204,46 +2204,56 @@ struct ContentView: View {
             }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .automatic) {
+            ToolbarItem(placement: .principal) {
                 Picker("View", selection: $vm.viewMode) {
                     ForEach(ViewMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 245)
+            }
 
-                Button { vm.load(sync: true) } label: {
-                    Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
-                }
-
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button { vm.showDownloadsSheet = true } label: {
                     let active = vm.downloads.filter { !$0.isDone }.count
                     Label(active > 0 ? "Downloads (\(active))" : "Downloads", systemImage: "arrow.down.circle")
                 }
+                .help("Downloads Manager")
 
-                Button { vm.showPrefsSheet = true } label: {
-                    Label("Preferences", systemImage: "gearshape")
+                Button { vm.load(sync: true) } label: {
+                    Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
                 }
+                .help("Sync GOG Library")
 
-                if vm.signedIn {
-                    Menu {
-                        ForEach(vm.accounts) { acc in
-                            Button(acc.active ? "✓ \(acc.username)" : acc.username) {
-                                if !acc.active { vm.switchAccount(acc.user_id) }
+                Menu {
+                    if vm.signedIn {
+                        Section("Signed in as \(vm.username.isEmpty ? "GOG User" : vm.username)") {
+                            if vm.accounts.count > 1 {
+                                Menu("Switch Account") {
+                                    ForEach(vm.accounts) { acc in
+                                        Button(acc.active ? "✓ \(acc.username)" : acc.username) {
+                                            if !acc.active { vm.switchAccount(acc.user_id) }
+                                        }
+                                    }
+                                }
                             }
+                            Button("Add Another GOG Account…") { vm.showLoginSheet = true }
+                            Button("Sign Out", role: .destructive) { vm.signOut() }
                         }
                         Divider()
                         Button("Bulk Offline Backup…") {
                             vm.showBulkBackupSheet = true
                             vm.scanBulkInstallers()
                         }
-                        Button("Add Another GOG Account…") { vm.showLoginSheet = true }
-                        Button("Sign Out (\(vm.username))", role: .destructive) { vm.signOut() }
-                    } label: {
-                        Label(vm.username.isEmpty ? "Account" : vm.username, systemImage: "person.crop.circle")
+                    } else {
+                        Button("Sign In to GOG…") { vm.showLoginSheet = true }
                     }
-                } else {
-                    Button("Sign In to GOG") { vm.showLoginSheet = true }
+                    Divider()
+                    Button("Preferences…") { vm.showPrefsSheet = true }
+                    Button("Check for Updates") { vm.checkForUpdate(silent: false) }
+                } label: {
+                    Label("Menu", systemImage: "ellipsis.circle")
                 }
+                .help("Account, Backup & Preferences")
             }
         }
         if let chatFriend = vm.activeChatFriend {

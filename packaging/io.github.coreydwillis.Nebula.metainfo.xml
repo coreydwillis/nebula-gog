@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.5" date="2026-12-18">
+      <description>
+        <p>Declutters the macOS toolbar by centering the View switcher and consolidating Account, Backup, Preferences, and Updates into a single clean menu matching Linux and Windows.</p>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-12-18">
       <description>
         <p>Fixes macOS GOG library sync failing silently due to missing works_on_mac serialization in GameEntry, surfaces bridge errors instead of swallowing them, and adds a Reset Everything to Default option in Preferences across Linux, macOS, and Windows.</p>
