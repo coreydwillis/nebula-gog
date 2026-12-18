@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile check
+        run: python3 -m compileall -q nebula_app tests
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate AppStream and desktop metadata
+        run: |
+          sudo apt-get update && sudo apt-get install -y appstream desktop-file-utils
+          appstreamcli validate --no-net packaging/io.github.coreydwillis.Nebula.metainfo.xml
+          desktop-file-validate packaging/io.github.coreydwillis.Nebula.desktop
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run shared core tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Verify macOS SwiftUI build
+        run: chmod +x platforms/macos/build.sh && ./platforms/macos/build.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run shared core tests
+        run: python -m unittest discover -s tests -v
+      - name: Verify Windows WPF build
+        shell: pwsh
+        run: dotnet build platforms/windows/Nebula.csproj -c Release
