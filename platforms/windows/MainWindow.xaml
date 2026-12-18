@@ -6,7 +6,8 @@
         MinWidth="760" MinHeight="500"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBg}"
-        Foreground="{DynamicResource TextPrimary}">
+        Foreground="{DynamicResource TextPrimary}"
+        PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
         <SolidColorBrush x:Key="WindowBg" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="SidebarBg" Color="#F3F4F6"/>

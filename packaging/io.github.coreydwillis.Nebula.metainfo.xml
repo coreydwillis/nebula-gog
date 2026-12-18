@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.38" date="2026-12-18">
+      <description>
+        <p>Cross-OS UI polish: added desktop keyboard shortcuts across Linux, macOS, and Windows (Ctrl/Cmd+F search, Escape back/clear, Ctrl/Cmd+R or F5 sync, Ctrl/Cmd+, preferences) and refined GTK4 focus rings, hero banner elevation, card active feedback, and filter-chip transitions.</p>
+      </description>
+    </release>
     <release version="0.4.37" date="2026-12-18">
       <description>
         <p>Fixed macOS dyld @rpath/libinotify.0.dylib error when running Windows installers: switched Nebula's macOS Wine downloader from wrapper-only Sikarugir engines to self-contained Gcenx/macOS_Wine_builds Wine Staging builds, skipped broken Sikarugir bundles missing libinotify, and added Homebrew/lib64 fallback paths to DYLD_FALLBACK_LIBRARY_PATH.</p>

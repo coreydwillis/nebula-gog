@@ -1250,6 +1250,32 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        var ctrl = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
+        if (ctrl && e.Key == System.Windows.Input.Key.F)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == System.Windows.Input.Key.F5 || (ctrl && e.Key == System.Windows.Input.Key.R))
+        {
+            e.Handled = true;
+            await RefreshAsync(sync: true);
+        }
+        else if (ctrl && e.Key == System.Windows.Input.Key.OemComma)
+        {
+            e.Handled = true;
+            PrefsButton_Click(sender, new RoutedEventArgs());
+        }
+        else if (e.Key == System.Windows.Input.Key.Escape && !string.IsNullOrEmpty(SearchBox.Text))
+        {
+            SearchBox.Text = "";
+            e.Handled = true;
+        }
+    }
+
     private async void SyncButton_Click(object sender, RoutedEventArgs e) => await RefreshAsync(sync: true);
 
     private async void SaveViewButton_Click(object sender, RoutedEventArgs e)

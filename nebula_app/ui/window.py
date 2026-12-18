@@ -232,6 +232,37 @@ class LauncherWindow(Adw.ApplicationWindow):
         sw_act.connect("activate", lambda _a, param: self.switch_gog_account(param.get_string()))
         self.add_action(sw_act)
 
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect("key-pressed", self._on_window_key_pressed)
+        self.add_controller(key_ctrl)
+
+    def _on_window_key_pressed(self, _ctrl, keyval: int, _keycode: int, state: Gdk.ModifierType) -> bool:
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        if ctrl and keyval in (Gdk.KEY_f, Gdk.KEY_F):
+            if hasattr(self, "nav_view") and self.nav_view.get_visible_page() != self.library_nav_page:
+                self.nav_view.pop_to_page(self.library_nav_page)
+            if hasattr(self, "search_bar"):
+                self.search_bar.set_search_mode(True)
+                self.search_entry.grab_focus()
+                return True
+        elif ctrl and keyval in (Gdk.KEY_r, Gdk.KEY_R):
+            self.sync_gog_library(silent=False)
+            return True
+        elif keyval == Gdk.KEY_F5:
+            self.sync_gog_library(silent=False)
+            return True
+        elif ctrl and keyval == Gdk.KEY_comma:
+            self.open_preferences()
+            return True
+        elif keyval == Gdk.KEY_Escape:
+            if hasattr(self, "nav_view") and self.nav_view.get_visible_page() != self.library_nav_page:
+                self.nav_view.pop_to_page(self.library_nav_page)
+                return True
+            if hasattr(self, "search_bar") and self.search_bar.get_search_mode():
+                self.search_bar.set_search_mode(False)
+                return True
+        return False
+
     def _build_main_menu_model(self) -> Gio.Menu:
         tokens = load_tokens()
         accounts = list_accounts()

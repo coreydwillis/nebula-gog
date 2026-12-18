@@ -29,6 +29,15 @@
   box-shadow: 0 4px 12px alpha(black, 0.14);
 }
 
+.gog-card-btn:focus-visible .gog-card {
+  outline: 2px solid @accent_bg_color;
+  outline-offset: -2px;
+}
+
+.gog-card-btn:active .gog-card {
+  background-color: alpha(currentColor, 0.10);
+}
+
 .gog-tag-pill {
   font-size: 0.7em;
   font-weight: 500;
@@ -123,6 +132,11 @@
   outline-offset: -2px;
 }
 
+.gog-mosaic-btn:focus-visible .gog-mosaic-tile {
+  outline: 2px solid @accent_bg_color;
+  outline-offset: -2px;
+}
+
 .gog-mosaic-scrim {
   background: linear-gradient(
     to top,
@@ -181,6 +195,7 @@ button.gog-filter-chip {
   font-weight: 600;
   background: alpha(currentColor, 0.08);
   border: 1px solid alpha(currentColor, 0.12);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 button.gog-filter-chip:hover {
@@ -194,6 +209,9 @@ button.gog-filter-chip.suggested-action {
 .gog-hero-banner {
   border-radius: 14px;
   overflow: hidden;
+  outline: 1px solid alpha(currentColor, 0.10);
+  outline-offset: -1px;
+  box-shadow: 0 4px 16px alpha(black, 0.18);
 }
 
 .gog-hero-fade {

@@ -2991,7 +2991,8 @@ struct ContentView: View {
                 Button { vm.load(sync: true) } label: {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .help("Sync GOG Library")
+                .keyboardShortcut("r", modifiers: .command)
+                .help("Sync GOG Library (⌘R)")
 
                 Menu {
                     if vm.signedIn {
@@ -3018,6 +3019,7 @@ struct ContentView: View {
                     }
                     Divider()
                     Button("Preferences…") { vm.showPrefsSheet = true }
+                        .keyboardShortcut(",", modifiers: .command)
                     Button("Check for Updates") { vm.checkForUpdate(silent: false) }
                 } label: {
                     Label("Menu", systemImage: "ellipsis.circle")
