@@ -24,7 +24,7 @@ from .bulk_backup import compute_backup_space, scan_account_backup_items
 from .cloud_saves import auto_sync_cloud_saves, open_cloud_session, sync_cloud_saves
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
-from .config import load_config, nebula_downloads_dir, save_config
+from .config import ALL_DETAILS_COLUMNS, load_config, nebula_downloads_dir, save_config
 from .dlc_manager import (
     fetch_game_dlcs_and_languages,
     record_dlc_installed,
@@ -475,6 +475,10 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
         cfg["grid_thumb_size"] = max(120, min(360, int(args.grid_thumb_size)))
+    if getattr(args, "details_columns", None) is not None:
+        valid = {k for k, _ in ALL_DETAILS_COLUMNS}
+        raw_cols = [c.strip().lower() for c in str(args.details_columns).split(",") if c.strip()]
+        cfg["details_columns"] = [c for c in raw_cols if c in valid]
     save_config(cfg)
     return cfg
 
@@ -664,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
+    p_cfg.add_argument("--details-columns", default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
 
     p_bld = sub.add_parser("builds")

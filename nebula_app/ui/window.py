@@ -15,7 +15,13 @@ from .. import APP_NAME, VERSION  # noqa: E402
 from ..core.bulk_backup import BackupCandidate, compute_backup_space, scan_account_backup_items  # noqa: E402
 from ..core.comet import ensure_comet_ready_async  # noqa: E402
 from ..core.companions import launch_companion, should_launch_with_companion  # noqa: E402
-from ..core.config import default_downloads_dir, load_config, save_config  # noqa: E402
+from ..core.config import (  # noqa: E402
+    ALL_DETAILS_COLUMNS,
+    DEFAULT_DETAILS_COLUMNS,
+    default_downloads_dir,
+    load_config,
+    save_config,
+)
 from ..core.downloads import DownloadTask, get_download_manager  # noqa: E402
 from ..core.galaxy_social import (  # noqa: E402
     ChatMessage,
@@ -155,6 +161,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         self._search_timer_id = 0
         self._size_save_timer_id = 0
         self._grid_card_refs: list[tuple[Gtk.Box, Gtk.Widget, Gtk.Label]] = []
+        self._details_columns: dict[str, Gtk.ColumnViewColumn] = {}
         self._syncing = False
         self._menu_buttons: list[Gtk.MenuButton] = []
         self._texture_cache: dict[str, Gdk.Texture] = {}
@@ -688,6 +695,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         badge_sw.connect("notify::active", lambda sw, *_: self._set_display_opt("show_badges", sw.get_active()))
         badge_row.append(badge_sw)
         box.append(badge_row)
+
+        box.append(Gtk.Separator())
+
+        # Details View Columns toggle grid
+        cols_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        cols_box.append(Gtk.Label(label="Details Columns", xalign=0, css_classes=["caption-heading", "dim-label"]))
+        cols_grid = Gtk.Grid(column_spacing=12, row_spacing=4, column_homogeneous=True)
+        enabled_cols = self._get_details_columns()
+        for idx, (col_key, col_label) in enumerate(ALL_DETAILS_COLUMNS):
+            chk = Gtk.CheckButton(label=col_label, active=(col_key in enabled_cols))
+            chk.connect("toggled", lambda btn, k=col_key: self._toggle_details_column(k, btn.get_active()))
+            cols_grid.attach(chk, idx % 2, idx // 2, 1, 1)
+        cols_box.append(cols_grid)
+        box.append(cols_box)
 
         box.append(Gtk.Separator())
 
@@ -1551,6 +1572,25 @@ class LauncherWindow(Adw.ApplicationWindow):
         row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         return row
 
+    def _get_details_columns(self) -> set[str]:
+        raw = self.cfg.get("details_columns")
+        if isinstance(raw, list):
+            return {str(c).lower() for c in raw}
+        return set(DEFAULT_DETAILS_COLUMNS)
+
+    def _toggle_details_column(self, key: str, visible: bool) -> None:
+        cols = self._get_details_columns()
+        if visible:
+            cols.add(key)
+        else:
+            cols.discard(key)
+        ordered = [k for k, _ in ALL_DETAILS_COLUMNS if k in cols]
+        self.cfg["details_columns"] = ordered
+        save_config(self.cfg)
+        col = self._details_columns.get(key)
+        if col is not None:
+            col.set_visible(visible)
+
     def _build_details_column_view(self) -> Gtk.ColumnView:
         cv = Gtk.ColumnView(
             show_row_separators=True,
@@ -1573,8 +1613,10 @@ class LauncherWindow(Adw.ApplicationWindow):
             title: str,
             getter,
             *,
+            key: str = "",
             expand: bool = False,
             fixed_width: int = -1,
+            min_chars: int = -1,
             dim: bool = False,
             bold: bool = False,
         ) -> Gtk.ColumnViewColumn:
@@ -1589,6 +1631,8 @@ class LauncherWindow(Adw.ApplicationWindow):
                     margin_start=8,
                     margin_end=8,
                 )
+                if min_chars > 0:
+                    lbl.set_width_chars(min_chars)
                 if dim:
                     lbl.add_css_class("dim-label")
                 if bold:
@@ -1609,18 +1653,30 @@ class LauncherWindow(Adw.ApplicationWindow):
             if fixed_width > 0:
                 col.set_fixed_width(fixed_width)
             col.set_sorter(_cmp_str(getter))
+            if key:
+                self._details_columns[key] = col
+                col.set_visible(key in enabled_cols)
             cv.append_column(col)
             return col
 
-        title_col = _add_text_col("Title", lambda r: r.entry.title, expand=True, bold=True)
-        _add_text_col("Genre", lambda r: r.genre_text, fixed_width=125)
-        _add_text_col("Rating", lambda r: r.rating_text, fixed_width=95)
-        _add_text_col("Playtime", lambda r: r.playtime_text, fixed_width=95, dim=True)
-        _add_text_col("Tags", lambda r: r.tags_text, fixed_width=140)
-        _add_text_col("Platform", lambda r: r.platform_text, fixed_width=115)
-        _add_text_col("Status", lambda r: r.status_text, fixed_width=115)
-        _add_text_col("Version", lambda r: r.version_text, fixed_width=95, dim=True)
-        _add_text_col("Location", lambda r: r.location_text, fixed_width=190, dim=True)
+        enabled_cols = self._get_details_columns()
+        self._details_columns.clear()
+        title_col = _add_text_col(
+            "Title",
+            lambda r: r.entry.title,
+            expand=True,
+            fixed_width=240,
+            min_chars=24,
+            bold=True,
+        )
+        _add_text_col("Genre", lambda r: r.genre_text, key="genre", fixed_width=125)
+        _add_text_col("Platform", lambda r: r.platform_text, key="platform", fixed_width=115)
+        _add_text_col("Status", lambda r: r.status_text, key="status", fixed_width=115)
+        _add_text_col("Rating", lambda r: r.rating_text, key="rating", fixed_width=95)
+        _add_text_col("Playtime", lambda r: r.playtime_text, key="playtime", fixed_width=95, dim=True)
+        _add_text_col("Tags", lambda r: r.tags_text, key="tags", fixed_width=140)
+        _add_text_col("Version", lambda r: r.version_text, key="version", fixed_width=95, dim=True)
+        _add_text_col("Location", lambda r: r.location_text, key="location", fixed_width=190, dim=True)
 
         cv.sort_by_column(title_col, Gtk.SortType.ASCENDING)
         return cv

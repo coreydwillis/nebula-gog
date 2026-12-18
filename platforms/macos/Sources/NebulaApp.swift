@@ -31,6 +31,9 @@ final class NebulaViewModel: ObservableObject {
     @Published var selectedTagFilter: String? = nil
     @Published var viewMode: ViewMode = .grid
     @Published var thumbSize: Double = 220
+    @Published var detailsColumns: Set<String> = ["genre", "platform", "status"]
+    @Published var detailsSortKey: String = "title"
+    @Published var detailsSortAscending: Bool = true
     @Published var searchText = ""
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
@@ -174,6 +177,7 @@ final class NebulaViewModel: ObservableObject {
                     if let cfg = lib.config {
                         self.autoFetchBonusContent = cfg.auto_fetch_bonus_content ?? false
                         if let sz = cfg.grid_thumb_size { self.thumbSize = Double(sz) }
+                        if let cols = cfg.details_columns { self.detailsColumns = Set(cols) }
                     }
                     if let sel = self.selectedGame,
                        let updated = lib.games.first(where: { $0.key == sel.key }) {
@@ -762,6 +766,39 @@ final class NebulaViewModel: ObservableObject {
             ["config-set", "--grid-thumb-size", "\(Int(size))"],
             as: ConfigPayload.self
         )
+    }
+
+    func toggleDetailsColumn(_ key: String) {
+        if detailsColumns.contains(key) {
+            detailsColumns.remove(key)
+        } else {
+            detailsColumns.insert(key)
+        }
+        let ordered = ["genre", "platform", "status", "rating", "playtime", "tags", "version", "location"]
+            .filter { detailsColumns.contains($0) }
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--details-columns", ordered.joined(separator: ",")],
+            as: ConfigPayload.self
+        )
+    }
+
+    var sortedDetailsGames: [GameItem] {
+        filteredGames.sorted { a, b in
+            let lhs: String
+            let rhs: String
+            switch detailsSortKey {
+            case "genre": lhs = a.category; rhs = b.category
+            case "platform": lhs = a.platformText; rhs = b.platformText
+            case "status": lhs = a.statusText; rhs = b.statusText
+            case "rating": lhs = "\(a.rating)"; rhs = "\(b.rating)"
+            case "playtime": lhs = a.playtime_text; rhs = b.playtime_text
+            case "tags": lhs = a.tagsText; rhs = b.tagsText
+            case "version": lhs = a.version; rhs = b.version
+            default: lhs = a.title; rhs = b.title
+            }
+            let cmp = lhs.localizedCaseInsensitiveCompare(rhs)
+            return detailsSortAscending ? (cmp == .orderedAscending) : (cmp == .orderedDescending)
+        }
     }
 
     func exportBackupInteractive() {
@@ -1746,6 +1783,30 @@ struct ContentView: View {
                                 .frame(width: 130)
                                 Text("\(Int(vm.thumbSize)) px").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
+                        } else if vm.viewMode == .details {
+                            Menu {
+                                ForEach([
+                                    ("genre", "Genre"),
+                                    ("platform", "Platform"),
+                                    ("status", "Status"),
+                                    ("rating", "Rating"),
+                                    ("playtime", "Playtime"),
+                                    ("tags", "Tags"),
+                                    ("version", "Version"),
+                                    ("location", "Location"),
+                                ], id: \.0) { colKey, colTitle in
+                                    Button {
+                                        vm.toggleDetailsColumn(colKey)
+                                    } label: {
+                                        Label(colTitle, systemImage: vm.detailsColumns.contains(colKey) ? "checkmark" : "")
+                                    }
+                                }
+                            } label: {
+                                Label("Columns", systemImage: "line.3.horizontal.decrease.circle")
+                                    .font(.caption)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
@@ -1835,14 +1896,73 @@ struct ContentView: View {
                             .onTapGesture { vm.selectedGame = game }
                         }
                     case .details:
-                        Table(vm.filteredGames.sorted(using: sortOrder), selection: Binding(
-                            get: { vm.selectedGame?.id },
-                            set: { id in vm.selectedGame = vm.filteredGames.first { $0.id == id } }
-                        ), sortOrder: $sortOrder) {
-                            TableColumn("Title", value: \.title)
-                            TableColumn("Genre", value: \.category)
-                            TableColumn("Playtime", value: \.playtime_text)
-                            TableColumn("Version", value: \.version)
+                        VStack(spacing: 0) {
+                            HStack(spacing: 12) {
+                                detailsHeaderButton("Title", key: "title")
+                                    .frame(minWidth: 220, maxWidth: .infinity, alignment: .leading)
+                                if vm.detailsColumns.contains("genre") {
+                                    detailsHeaderButton("Genre", key: "genre").frame(width: 110, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("platform") {
+                                    detailsHeaderButton("Platform", key: "platform").frame(width: 105, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("status") {
+                                    detailsHeaderButton("Status", key: "status").frame(width: 95, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("rating") {
+                                    detailsHeaderButton("Rating", key: "rating").frame(width: 85, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("playtime") {
+                                    detailsHeaderButton("Playtime", key: "playtime").frame(width: 85, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("tags") {
+                                    detailsHeaderButton("Tags", key: "tags").frame(width: 120, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("version") {
+                                    detailsHeaderButton("Version", key: "version").frame(width: 85, alignment: .leading)
+                                }
+                                if vm.detailsColumns.contains("location") {
+                                    detailsHeaderButton("Location", key: "location").frame(width: 160, alignment: .leading)
+                                }
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.bar)
+                            Divider()
+                            List(vm.sortedDetailsGames) { game in
+                                HStack(spacing: 12) {
+                                    Text(game.title)
+                                        .font(.headline)
+                                        .lineLimit(1)
+                                        .frame(minWidth: 220, maxWidth: .infinity, alignment: .leading)
+                                    if vm.detailsColumns.contains("genre") {
+                                        Text(game.category.isEmpty ? "—" : game.category).lineLimit(1).frame(width: 110, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("platform") {
+                                        Text(game.platformText).lineLimit(1).frame(width: 105, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("status") {
+                                        Text(game.statusText).lineLimit(1).frame(width: 95, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("rating") {
+                                        Text(game.ratingText).lineLimit(1).frame(width: 85, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("playtime") {
+                                        Text(game.playtime_text.isEmpty ? "—" : game.playtime_text).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("tags") {
+                                        Text(game.tagsText).lineLimit(1).frame(width: 120, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("version") {
+                                        Text(game.version.isEmpty ? "—" : game.version).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
+                                    }
+                                    if vm.detailsColumns.contains("location") {
+                                        Text(game.install_dir.isEmpty ? "—" : game.install_dir).foregroundStyle(.secondary).lineLimit(1).frame(width: 160, alignment: .leading)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                                .onTapGesture { vm.selectedGame = game }
+                            }
                         }
                     }
                 }
@@ -1951,6 +2071,28 @@ struct ContentView: View {
             .frame(width: vm.chatPanelWidth)
         }
         }
+    }
+
+    @ViewBuilder
+    private func detailsHeaderButton(_ title: String, key: String) -> some View {
+        Button {
+            if vm.detailsSortKey == key {
+                vm.detailsSortAscending.toggle()
+            } else {
+                vm.detailsSortKey = key
+                vm.detailsSortAscending = true
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if vm.detailsSortKey == key {
+                    Image(systemName: vm.detailsSortAscending ? "chevron.up" : "chevron.down")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -32,6 +32,17 @@ struct GameItem: Identifiable, Decodable, Hashable {
     let last_played: Double
     let playtime_text: String
     let companions: [CompanionItem]
+
+    var platformText: String {
+        var parts: [String] = []
+        if works_on_mac { parts.append("macOS") }
+        if works_on_windows { parts.append("Windows") }
+        if works_on_linux { parts.append("Linux") }
+        return parts.isEmpty ? "—" : parts.joined(separator: ", ")
+    }
+    var statusText: String { installed ? "Installed" : "GOG Library" }
+    var ratingText: String { rating > 0 ? String(repeating: "★", count: rating) : "—" }
+    var tagsText: String { tags.isEmpty ? "—" : tags.joined(separator: ", ") }
 }
 
 struct SavedViewItem: Identifiable, Decodable, Hashable {
@@ -46,6 +57,7 @@ struct SavedViewItem: Identifiable, Decodable, Hashable {
 struct ConfigPayload: Decodable {
     let auto_fetch_bonus_content: Bool?
     let grid_thumb_size: Int?
+    let details_columns: [String]?
     let install_root: String?
     let default_backup_filename: String?
 }

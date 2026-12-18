@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private string _updateReleaseUrl = "";
     private readonly List<(Border Card, Border ImgBox)> _gridCardRefs = new();
     private CancellationTokenSource? _thumbSaveCts;
+    private HashSet<string> _detailsColumns = new(StringComparer.OrdinalIgnoreCase) { "genre", "platform", "status" };
 
     public MainWindow()
     {
@@ -71,6 +72,9 @@ public partial class MainWindow : Window
                 _autoFetchBonus = lib.Config.AutoFetchBonusContent;
                 ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 120, 360);
                 ThumbSizeLabel.Text = $"{(int)Math.Round(ThumbSlider.Value)} px";
+                if (lib.Config.DetailsColumns is not null)
+                    _detailsColumns = new HashSet<string>(lib.Config.DetailsColumns, StringComparer.OrdinalIgnoreCase);
+                ApplyDetailsColumnsVisibility();
             }
             SavedViewsList.ItemsSource = _savedViews;
             RebuildTagFilterBar();
@@ -280,6 +284,7 @@ public partial class MainWindow : Window
 
         StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
         ThumbSliderBox.Visibility = _viewMode == "grid" ? Visibility.Visible : Visibility.Collapsed;
+        DetailsColumnsBtn.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
 
         if (filtered.Count == 0)
         {
@@ -836,10 +841,63 @@ public partial class MainWindow : Window
             {
                 await Task.Delay(300, token);
                 if (!token.IsCancellationRequested)
-                    await NebulaBridge.RunAsync<Dictionary<string, object>>("config", "--grid-thumb-size", px.ToString());
+                    await NebulaBridge.RunAsync<Dictionary<string, object>>("config-set", "--grid-thumb-size", px.ToString());
             }
             catch { }
         }, token);
+    }
+
+    private void ApplyDetailsColumnsVisibility()
+    {
+        ColGenre.Visibility = _detailsColumns.Contains("genre") ? Visibility.Visible : Visibility.Collapsed;
+        ColPlatform.Visibility = _detailsColumns.Contains("platform") ? Visibility.Visible : Visibility.Collapsed;
+        ColStatus.Visibility = _detailsColumns.Contains("status") ? Visibility.Visible : Visibility.Collapsed;
+        ColRating.Visibility = _detailsColumns.Contains("rating") ? Visibility.Visible : Visibility.Collapsed;
+        ColPlaytime.Visibility = _detailsColumns.Contains("playtime") ? Visibility.Visible : Visibility.Collapsed;
+        ColTags.Visibility = _detailsColumns.Contains("tags") ? Visibility.Visible : Visibility.Collapsed;
+        ColVersion.Visibility = _detailsColumns.Contains("version") ? Visibility.Visible : Visibility.Collapsed;
+        ColLocation.Visibility = _detailsColumns.Contains("location") ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void DetailsColumnsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var cols = new (string Key, string Label)[]
+        {
+            ("genre", "Genre"),
+            ("platform", "Platform"),
+            ("status", "Status"),
+            ("rating", "Rating"),
+            ("playtime", "Playtime"),
+            ("tags", "Tags"),
+            ("version", "Version"),
+            ("location", "Location"),
+        };
+        foreach (var (key, label) in cols)
+        {
+            var mi = new MenuItem
+            {
+                Header = label,
+                IsCheckable = true,
+                IsChecked = _detailsColumns.Contains(key),
+                StaysOpenOnClick = true,
+            };
+            mi.Click += async (_, _) =>
+            {
+                if (mi.IsChecked) _detailsColumns.Add(key);
+                else _detailsColumns.Remove(key);
+                ApplyDetailsColumnsVisibility();
+                var ordered = cols.Where(c => _detailsColumns.Contains(c.Key)).Select(c => c.Key);
+                try
+                {
+                    await NebulaBridge.RunAsync<Dictionary<string, object>>("config-set", "--details-columns", string.Join(",", ordered));
+                }
+                catch { }
+            };
+            menu.Items.Add(mi);
+        }
+        menu.PlacementTarget = DetailsColumnsBtn;
+        menu.IsOpen = true;
     }
 
     private async void GamesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

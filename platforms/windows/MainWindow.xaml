@@ -109,6 +109,8 @@
                                 ValueChanged="ThumbSlider_ValueChanged"/>
                         <TextBlock x:Name="ThumbSizeLabel" Text="220 px" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#666" FontSize="11" Width="40"/>
                     </StackPanel>
+                    <Button x:Name="DetailsColumnsBtn" Content="Columns ▾" DockPanel.Dock="Right" Padding="10,3"
+                            Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
                     <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>
                 </DockPanel>
 
@@ -147,13 +149,15 @@
                           SelectionChanged="GamesDataGrid_SelectionChanged"
                           MouseDoubleClick="GamesDataGrid_MouseDoubleClick">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
-                        <DataGridTextColumn Header="Genre" Binding="{Binding Category}" Width="120"/>
-                        <DataGridTextColumn Header="Rating" Binding="{Binding RatingText}" Width="90"/>
-                        <DataGridTextColumn Header="Playtime" Binding="{Binding PlaytimeText}" Width="95"/>
-                        <DataGridTextColumn Header="Tags" Binding="{Binding TagsText}" Width="130"/>
-                        <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="95"/>
-                        <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="80"/>
+                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" MinWidth="200" Width="*"/>
+                        <DataGridTextColumn x:Name="ColGenre" Header="Genre" Binding="{Binding Category}" Width="120"/>
+                        <DataGridTextColumn x:Name="ColPlatform" Header="Platform" Binding="{Binding PlatformText}" Width="110"/>
+                        <DataGridTextColumn x:Name="ColStatus" Header="Status" Binding="{Binding StatusText}" Width="95"/>
+                        <DataGridTextColumn x:Name="ColRating" Header="Rating" Binding="{Binding RatingText}" Width="90" Visibility="Collapsed"/>
+                        <DataGridTextColumn x:Name="ColPlaytime" Header="Playtime" Binding="{Binding PlaytimeText}" Width="95" Visibility="Collapsed"/>
+                        <DataGridTextColumn x:Name="ColTags" Header="Tags" Binding="{Binding TagsText}" Width="130" Visibility="Collapsed"/>
+                        <DataGridTextColumn x:Name="ColVersion" Header="Version" Binding="{Binding Version}" Width="80" Visibility="Collapsed"/>
+                        <DataGridTextColumn x:Name="ColLocation" Header="Location" Binding="{Binding InstallDir}" Width="160" Visibility="Collapsed"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>

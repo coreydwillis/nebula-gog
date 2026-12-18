@@ -40,6 +40,17 @@ public sealed class GameRecord
     public string StatusText => Installed ? "Installed" : "GOG Library";
     public string TagsText => Tags.Count > 0 ? string.Join(", ", Tags) : "—";
     public string RatingText => Rating > 0 ? new string('★', Rating) + new string('☆', 5 - Rating) : "—";
+    public string PlatformText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (WorksOnWindows) parts.Add("Windows");
+            if (WorksOnLinux) parts.Add("Linux");
+            if (WorksOnMac) parts.Add("macOS");
+            return parts.Count > 0 ? string.Join(", ", parts) : "—";
+        }
+    }
 }
 
 public sealed class SavedViewRecord
@@ -55,6 +66,7 @@ public sealed class ConfigRecord
 {
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
     [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 220;
+    [JsonPropertyName("details_columns")] public List<string>? DetailsColumns { get; set; }
 }
 
 public sealed class LibraryResponse

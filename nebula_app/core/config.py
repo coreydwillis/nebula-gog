@@ -114,6 +114,18 @@ def _atomic_write_json(path: Path, payload: Any, mode: int | None = None) -> Non
         raise
 
 
+DEFAULT_DETAILS_COLUMNS: list[str] = ["genre", "platform", "status"]
+ALL_DETAILS_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("genre", "Genre"),
+    ("platform", "Platform"),
+    ("status", "Status"),
+    ("rating", "Rating"),
+    ("playtime", "Playtime"),
+    ("tags", "Tags"),
+    ("version", "Version"),
+    ("location", "Location"),
+)
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "install_root": str(default_install_root()),
     "library_dir": "",
@@ -132,6 +144,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "view_mode": "grid",
     "card_size": "medium",
     "thumbnail_size": 220,
+    "details_columns": list(DEFAULT_DETAILS_COLUMNS),
     "sort_by": "installed",
     "show_cover_art": True,
     "show_badges": True,
