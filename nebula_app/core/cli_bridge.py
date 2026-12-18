@@ -199,9 +199,22 @@ def _cmd_library(args: argparse.Namespace) -> Any:
 
 def _cmd_game_details(args: argparse.Namespace) -> Any:
     pid = int(args.product_id)
+    pinned = get_pinned_build(f"gog-{pid}") if pid else None
+    if getattr(args, "store_only", False):
+        meta = fetch_store_metadata(pid) if pid else None
+        return {
+            "store": asdict(meta) if meta else None,
+            "account": None,
+            "achievements": [],
+            "stats": [],
+            "leaderboards": [],
+            "reviews": None,
+            "builds": [],
+            "pinned_build": pinned,
+        }
+
     tok = ensure_valid_tokens()
     include_account = bool(args.include_account) or bool(load_config().get("auto_fetch_bonus_content", False))
-    pinned = get_pinned_build(f"gog-{pid}") if pid else None
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         f_meta = pool.submit(fetch_store_metadata, pid) if pid else None
@@ -670,6 +683,7 @@ def main(argv: list[str] | None = None) -> int:
     p_det = sub.add_parser("game-details")
     p_det.add_argument("product_id", type=int)
     p_det.add_argument("--include-account", action="store_true")
+    p_det.add_argument("--store-only", action="store_true")
     p_det.set_defaults(fn=_cmd_game_details)
 
     p_dl = sub.add_parser("download-installer")

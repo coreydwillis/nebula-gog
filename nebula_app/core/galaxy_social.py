@@ -215,6 +215,22 @@ def parse_friends_and_presence(
     return result
 
 
+def _sync_galaxy_user_id(tok: GogTokens) -> bool:
+    """Backfills or repairs tok.user_id with galaxyUserId from GOG userData."""
+    info = fetch_user_info(tok)
+    uid_val = str(info.get("galaxyUserId") or info.get("userId") or "")
+    changed = False
+    if uid_val and uid_val != tok.user_id:
+        tok.user_id = uid_val
+        changed = True
+    if info.get("username") and str(info["username"]) != tok.username:
+        tok.username = str(info["username"])
+        changed = True
+    if changed:
+        save_tokens(tok)
+    return changed
+
+
 def fetch_friends_with_presence(
     tokens: GogTokens | None = None,
     *,
@@ -225,13 +241,7 @@ def fetch_friends_with_presence(
         return []
     if not tok.user_id:
         try:
-            info = fetch_user_info(tok)
-            uid_val = str(info.get("userId") or "")
-            if uid_val:
-                tok.user_id = uid_val
-                if info.get("username"):
-                    tok.username = str(info["username"])
-                save_tokens(tok)
+            _sync_galaxy_user_id(tok)
         except Exception:
             if raise_on_error:
                 raise
@@ -244,6 +254,27 @@ def fetch_friends_with_presence(
             f"https://chat.gog.com/users/{uid}/friends",
             token=tok.access_token,
         )
+    except urllib.error.HTTPError as exc:
+        if exc.code == 403:
+            try:
+                if _sync_galaxy_user_id(tok):
+                    uid = urllib.parse.quote(tok.user_id)
+                    friends_raw = _http_json(
+                        f"https://chat.gog.com/users/{uid}/friends",
+                        token=tok.access_token,
+                    )
+                else:
+                    if raise_on_error:
+                        raise
+                    return []
+            except Exception:
+                if raise_on_error:
+                    raise
+                return []
+        else:
+            if raise_on_error:
+                raise
+            return []
     except Exception:
         if raise_on_error:
             raise

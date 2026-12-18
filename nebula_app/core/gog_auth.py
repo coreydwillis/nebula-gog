@@ -327,7 +327,7 @@ def exchange_code(code: str) -> GogTokens:
     try:
         info = fetch_user_info(tokens)
         tokens.username = info.get("username") or tokens.username
-        tokens.user_id = str(info.get("userId") or tokens.user_id)
+        tokens.user_id = str(info.get("galaxyUserId") or tokens.user_id or info.get("userId") or "")
     except GogAuthError:
         pass
     save_tokens(tokens)

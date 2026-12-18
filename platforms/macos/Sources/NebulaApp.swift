@@ -112,6 +112,9 @@ final class NebulaViewModel: ObservableObject {
     @Published var detailPayload: GameDetailsPayload? = nil
     @Published var detailStatus = ""
     private var detailCache: [Int: GameDetailsPayload] = [:]
+    private var dlcCache: [Int: GameDlcsPayload] = [:]
+    private var loadingDetailPid: Int? = nil
+    private var loadingDlcPid: Int? = nil
 
     var filteredGames: [GameItem] {
         games.filter { g in
@@ -353,12 +356,26 @@ final class NebulaViewModel: ObservableObject {
 
     func loadDlcs(for game: GameItem) {
         guard game.product_id > 0 else { dlcPayload = nil; return }
+        let pid = game.product_id
+        if let cached = dlcCache[pid] {
+            dlcPayload = cached
+            return
+        }
+        if loadingDlcPid == pid { return }
+        loadingDlcPid = pid
+        dlcPayload = nil
         Task.detached {
             let res = try? NebulaBridge.shared.run(
-                ["game-dlcs", "\(game.product_id)", "--install-dir", game.install_dir],
+                ["game-dlcs", "\(pid)", "--install-dir", game.install_dir],
                 as: GameDlcsPayload.self
             )
-            await MainActor.run { self.dlcPayload = res }
+            await MainActor.run {
+                if self.loadingDlcPid == pid { self.loadingDlcPid = nil }
+                if let res { self.dlcCache[pid] = res }
+                if self.selectedGame?.product_id == pid {
+                    self.dlcPayload = res
+                }
+            }
         }
     }
 
@@ -497,12 +514,35 @@ final class NebulaViewModel: ObservableObject {
             detailStatus = ""
             return
         }
+        if !includeAccount && loadingDetailPid == pid {
+            return
+        }
+        if !includeAccount {
+            loadingDetailPid = pid
+            detailPayload = nil
+        }
         detailLoading = true
         detailStatus = ""
+        if !includeAccount {
+            // Stage 1: fetch store metadata + pinned build immediately so description & screenshots render right away.
+            Task.detached {
+                let fastRes = try? NebulaBridge.shared.run(["game-details", "\(pid)", "--store-only"], as: GameDetailsPayload.self)
+                await MainActor.run {
+                    if self.selectedGame?.product_id == pid {
+                        if let fastRes, self.detailPayload == nil {
+                            self.detailPayload = fastRes
+                        }
+                        self.detailLoading = false
+                    }
+                }
+            }
+        }
+        // Stage 2: fetch full details (achievements, stats, reviews, builds, optional account files) in background.
         let args = includeAccount ? ["game-details", "\(pid)", "--include-account"] : ["game-details", "\(pid)"]
         Task.detached {
             let res = try? NebulaBridge.shared.run(args, as: GameDetailsPayload.self)
             await MainActor.run {
+                if self.loadingDetailPid == pid { self.loadingDetailPid = nil }
                 if let res {
                     self.detailCache[pid] = res
                 }
