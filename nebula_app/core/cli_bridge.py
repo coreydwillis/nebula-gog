@@ -111,7 +111,12 @@ from .metal_compat import (
     install_metal_compat_bundle,
     metal_compat_status,
 )
-from .runner import launch_installed_game, pick_default_runner, run_windows_installer
+from .runner import (
+    discover_windows_game_exe,
+    launch_installed_game,
+    pick_default_runner,
+    run_windows_installer,
+)
 from .selfupdate import apply_self_update, can_self_install, check_for_update, get_installed_tag
 from .tags import (
     SavedView,
@@ -512,9 +517,26 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
         tok = refresh_tokens(tok)
     cfg = load_config()
     dest_dir = str(Path(args.dest_dir or cfg.get("library_dir") or default_offline_installers_dir()))
+    companion_parts: list[dict[str, str]] = []
     if args.downlink:
         url = args.downlink
         title = args.title or f"GOG Download {args.product_id}"
+        # If this is Part 1 of a multi-part Windows installer, also return its sibling .bin parts
+        if int(args.product_id) > 0 and ("part 1 of" in title.lower() or "(1/" in title.lower()):
+            try:
+                details = fetch_game_account_details(tok, int(args.product_id))
+                matched = next((i for i in details.installers if i.downlink == url), None)
+                if matched:
+                    for sib in details.installers:
+                        if (
+                            sib.downlink != url
+                            and sib.os_name == matched.os_name
+                            and sib.language == matched.language
+                            and sib.version == matched.version
+                        ):
+                            companion_parts.append({"title": sib.name, "url": sib.downlink})
+            except Exception:
+                pass
     else:
         details = fetch_game_account_details(tok, int(args.product_id))
         chosen = pick_preferred_installer(details.installers)
@@ -522,12 +544,21 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
             raise RuntimeError("No downloadable installer found for this game.")
         url = chosen.downlink
         title = chosen.name or f"GOG Installer {args.product_id}"
+        for sib in details.installers:
+            if (
+                sib.downlink != url
+                and sib.os_name == chosen.os_name
+                and sib.language == chosen.language
+                and sib.version == chosen.version
+            ):
+                companion_parts.append({"title": sib.name, "url": sib.downlink})
     return {
         "title": title,
         "url": url,
         "auth_header": f"Bearer {tok.access_token}",
         "dest_dir": dest_dir,
         "product_id": int(args.product_id),
+        "companion_parts": companion_parts,
     }
 
 
@@ -723,15 +754,49 @@ def _cmd_install_metal_compat(args: argparse.Namespace) -> Any:
 
 
 def _cmd_install_windows_game(args: argparse.Namespace) -> Any:
+    from .config import load_installed_games, save_installed_games
+
     runner = pick_default_runner(args.runner_path or "")
     if not runner:
         raise RuntimeError(
             "No Wine or Proton runner found. Install Wine + Metal Compatibility tools in Preferences first."
         )
-    installer = Path(args.installer_path).expanduser()
-    install_dir = Path(args.install_dir).expanduser()
+    installer = Path(args.installer_path).expanduser().resolve()
+    if not installer.is_file():
+        raise RuntimeError(f"Installer file not found: {installer}")
+    install_dir = Path(args.install_dir).expanduser().resolve()
     run_windows_installer(runner, installer, install_dir)
-    return {"installed": True, "install_dir": str(install_dir), "runner": runner.name}
+
+    exe_path, effective_dir = discover_windows_game_exe(install_dir)
+    exe_relpath = ""
+    if exe_path:
+        try:
+            exe_relpath = str(exe_path.relative_to(effective_dir))
+        except ValueError:
+            exe_relpath = exe_path.name
+
+    pid = int(getattr(args, "product_id", 0) or 0)
+    title = (getattr(args, "title", "") or "").strip() or effective_dir.name
+    game_key = (getattr(args, "game_key", "") or "").strip() or (f"gog-{pid}" if pid else effective_dir.name.lower())
+
+    installed = load_installed_games()
+    installed[game_key] = {
+        "title": title,
+        "install_dir": str(effective_dir),
+        "product_id": pid,
+        "runner_kind": runner.kind,
+        "runner_path": runner.bin_path,
+        "exe_relpath": exe_relpath,
+    }
+    save_installed_games(installed)
+
+    return {
+        "installed": True,
+        "install_dir": str(effective_dir),
+        "runner": runner.name,
+        "exe_relpath": exe_relpath,
+        "message": f"Installed {title} via {runner.name}.",
+    }
 
 
 def _cmd_launch(args: argparse.Namespace) -> Any:
@@ -993,6 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
     p_iwg.add_argument("installer_path")
     p_iwg.add_argument("install_dir")
     p_iwg.add_argument("--runner-path", default="")
+    p_iwg.add_argument("--game-key", default="")
+    p_iwg.add_argument("--product-id", type=int, default=0)
+    p_iwg.add_argument("--title", default="")
     p_iwg.set_defaults(fn=_cmd_install_windows_game)
 
     p_run = sub.add_parser("launch")

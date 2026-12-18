@@ -295,7 +295,16 @@ def runner_env_overrides(runner: RunnerInfo, install_dir: Path) -> dict[str, str
             "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(Path.home() / ".local/share/Steam"),
         }
     env = {"WINEPREFIX": str(prefix)}
+    if "WINEDEBUG" not in os.environ:
+        env["WINEDEBUG"] = "-all"
     if platform.system() == "Darwin":
+        # Standalone Kegworks / Wineskin engines bundle dylibs in ../lib relative to bin/wine.
+        wine_lib = Path(runner.bin_path).resolve().parent.parent / "lib"
+        if wine_lib.is_dir():
+            existing_dyld = os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", "")
+            env["DYLD_FALLBACK_LIBRARY_PATH"] = (
+                f"{wine_lib}:{existing_dyld}" if existing_dyld else str(wine_lib)
+            )
         try:
             from .config import load_config
             from .metal_compat import prepare_metal_compat_prefix
@@ -319,6 +328,84 @@ def build_runner_env(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
     return env
 
 
+_SKIP_EXE_PREFIXES = (
+    "unins",
+    "setup",
+    "redist",
+    "vcredist",
+    "dxsetup",
+    "crashreporter",
+    "unitycrashhandler",
+    "ue4prereq",
+    "dotnetfx",
+    "gog",
+)
+
+
+def _exe_from_goggame_info(search_dir: Path) -> Path | None:
+    """Reads GOG's goggame-*.info playTasks to find the official primary game executable."""
+    import json
+
+    for info_file in sorted(search_dir.glob("goggame-*.info")):
+        try:
+            data = json.loads(info_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        tasks = data.get("playTasks") or []
+        ordered = sorted(tasks, key=lambda t: (0 if t.get("isPrimary") else 1))
+        for task in ordered:
+            if not isinstance(task, dict):
+                continue
+            rel = str(task.get("path") or "").replace("\\", "/").strip()
+            if rel.lower().endswith(".exe"):
+                cand = (search_dir / rel).resolve()
+                if cand.is_file():
+                    return cand
+    return None
+
+
+def discover_windows_game_exe(install_dir: Path) -> tuple[Path | None, Path]:
+    """Finds the best game executable for an installed Windows game.
+
+    Returns (exe_path, effective_install_dir). Also checks inside Wine prefix
+    drive_c/GOG Games in case Inno Setup installed into the default prefix path.
+    """
+    install_dir = Path(install_dir)
+    search_roots: list[Path] = [install_dir]
+    prefix_gog = install_dir / "prefix" / "drive_c" / "GOG Games"
+    if prefix_gog.is_dir():
+        for sub in sorted(prefix_gog.iterdir()):
+            if sub.is_dir():
+                search_roots.append(sub)
+
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        from_info = _exe_from_goggame_info(root)
+        if from_info:
+            return from_info, root
+
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        top_exes = sorted(
+            p for p in root.glob("*.exe")
+            if not p.name.lower().startswith(_SKIP_EXE_PREFIXES)
+        )
+        if top_exes:
+            return top_exes[0], root
+        deep_exes = sorted(
+            p for p in root.rglob("*.exe")
+            if "prefix" not in p.relative_to(root).parts
+            and "proton-prefix" not in p.relative_to(root).parts
+            and not p.name.lower().startswith(_SKIP_EXE_PREFIXES)
+        )
+        if deep_exes:
+            return deep_exes[0], root
+
+    return None, install_dir
+
+
 def run_windows_installer(
     runner: RunnerInfo,
     installer_exe: Path,
@@ -328,17 +415,34 @@ def run_windows_installer(
     cancel_event: threading.Event | None = None,
 ) -> None:
     """Runs a Windows GOG Inno Setup installer under Proton or Wine."""
-    install_dir = Path(install_dir)
+    installer_exe = Path(installer_exe).resolve()
+    install_dir = Path(install_dir).resolve()
     install_dir.mkdir(parents=True, exist_ok=True)
+
+    # Strip macOS quarantine attribute from downloaded .exe and sibling .bin parts
+    if platform.system() == "Darwin" and shutil.which("xattr"):
+        for candidate in [installer_exe, *installer_exe.parent.glob(f"{installer_exe.stem}*.bin")]:
+            try:
+                subprocess.run(
+                    ["xattr", "-d", "com.apple.quarantine", str(candidate)],
+                    check=False,
+                    capture_output=True,
+                )
+            except OSError:
+                pass
+
     overrides = runner_env_overrides(runner, install_dir)
     env = dict(os.environ, **overrides)
 
+    # Inno Setup expects Windows backslash paths for /DIR=Z:\...
+    win_dir = "Z:" + str(install_dir).replace("/", "\\")
     if runner.kind == "proton":
-        raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR=Z:{install_dir}"]
+        raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR={win_dir}"]
     else:
-        raw_cmd = [runner.bin_path, str(installer_exe), f"/DIR=Z:{install_dir}"]
+        raw_cmd = [runner.bin_path, str(installer_exe), f"/DIR={win_dir}"]
 
-    cmd = wrap_host_command(raw_cmd, cwd=install_dir, env_overrides=overrides)
+    installer_cwd = installer_exe.parent if installer_exe.parent.is_dir() else install_dir
+    cmd = wrap_host_command(raw_cmd, cwd=installer_cwd, env_overrides=overrides)
 
     if on_progress:
         on_progress(-1.0, f"Running Windows installer via {runner.name}…")
@@ -347,21 +451,30 @@ def run_windows_installer(
 
     proc = subprocess.Popen(
         cmd,
+        cwd=str(installer_cwd),
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
     assert proc.stdout is not None
+    tail: list[str] = []
     for line in proc.stdout:
         if cancel_event and cancel_event.is_set():
             proc.terminate()
             raise RuntimeError("Installation cancelled.")
+        stripped = line.rstrip()
+        if stripped:
+            tail.append(stripped)
+            if len(tail) > 25:
+                tail.pop(0)
         if on_log:
-            on_log(line.rstrip())
+            on_log(stripped)
     rc = proc.wait()
     if rc != 0:
-        raise RuntimeError(f"Windows installer exited with code {rc}.")
+        detail = "\n".join(tail[-8:])
+        suffix = f"\n{detail}" if detail else ""
+        raise RuntimeError(f"Windows installer exited with code {rc}.{suffix}")
     if on_progress:
         on_progress(1.0, "Installation complete")
 
@@ -443,23 +556,22 @@ def launch_installed_game(
             return subprocess.Popen(cmd, cwd=str(install_dir), env=env)
         raise RuntimeError(f"Could not find start.sh in {install_dir}")
 
-    if not exe_relpath:
-        # Find the first plausible .exe inside install_dir
-        exes = sorted(
-            p for p in install_dir.glob("*.exe")
-            if not p.name.lower().startswith(("unins", "setup"))
-        )
-        if not exes:
-            exes = sorted(
-                p for p in install_dir.rglob("*.exe")
-                if "prefix" not in p.parts and "proton-prefix" not in p.parts
-                and not p.name.lower().startswith(("unins", "setup"))
-            )
-        if not exes:
+    if not exe_relpath or not (install_dir / exe_relpath).is_file():
+        target_exe, _eff_dir = discover_windows_game_exe(install_dir)
+        if not target_exe:
             raise RuntimeError(f"No executable found in {install_dir}")
-        target_exe = exes[0]
     else:
         target_exe = install_dir / exe_relpath
+
+    if not runner_path or not Path(runner_path).exists():
+        fallback = pick_default_runner("")
+        if fallback:
+            runner_kind = fallback.kind
+            runner_path = fallback.bin_path
+        else:
+            raise RuntimeError(
+                "No Wine or Proton runner found. Install Wine + Metal Compatibility tools in Preferences."
+            )
 
     runner = RunnerInfo(kind=runner_kind, name=runner_kind, bin_path=runner_path)
     overrides = {**runner_env_overrides(runner, install_dir), **overrides}

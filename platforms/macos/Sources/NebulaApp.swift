@@ -79,6 +79,11 @@ final class NebulaViewModel: ObservableObject {
         var task: URLSessionDownloadTask? = nil
         var resumeData: Data? = nil
         var observation: NSKeyValueObservation? = nil
+        var productId: Int = 0
+        var gameTitle: String = ""
+        var batchGroupId: String = ""
+        var savedFileURL: URL? = nil
+        var didFail: Bool = false
 
         init(title: String, destDir: String = "", url: URL? = nil, authHeader: String = "", status: String = "Downloading…") {
             self.title = title
@@ -394,17 +399,22 @@ final class NebulaViewModel: ObservableObject {
         panel.prompt = "Run Windows Installer via Wine + Metal"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let destDir = game.install_dir.isEmpty
-            ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Games/\(game.title)").path
+            ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Games/GOG/\(game.title.replacingOccurrences(of: "/", with: "-"))").path
             : game.install_dir
-        detailStatus = "Running \(url.lastPathComponent) via Wine + Metal compatibility…"
+        runMacWindowsInstaller(exeURL: url, installDest: destDir, gameKey: game.key, productId: game.product_id, gameTitle: game.title)
+    }
+
+    private func runMacWindowsInstaller(exeURL: URL, installDest: String, gameKey: String, productId: Int, gameTitle: String) {
+        detailStatus = "Running \(exeURL.lastPathComponent) via Wine + Metal compatibility…"
         Task.detached {
             do {
-                _ = try NebulaBridge.shared.run(
-                    ["install-windows-game", url.path, destDir],
-                    as: [String: String].self
-                )
+                var args = ["install-windows-game", exeURL.path, installDest]
+                if !gameKey.isEmpty { args += ["--game-key", gameKey] }
+                if productId > 0 { args += ["--product-id", "\(productId)"] }
+                if !gameTitle.isEmpty { args += ["--title", gameTitle] }
+                let res = try NebulaBridge.shared.run(args, as: WindowsInstallResult.self)
                 await MainActor.run {
-                    self.detailStatus = "Installed \(game.title) into \(destDir)."
+                    self.detailStatus = res.message ?? "Installed \(gameTitle) into \(res.install_dir)."
                     self.load(sync: false)
                 }
             } catch {
@@ -949,9 +959,35 @@ final class NebulaViewModel: ObservableObject {
                 entry.destDir = resolved.dest_dir
                 entry.url = url
                 entry.authHeader = resolved.auth_header
+                entry.productId = resolved.product_id
+                entry.gameTitle = label
                 entry.status = "Downloading…"
+
+                let parts = resolved.companion_parts ?? []
+                if openWhenDone && !parts.isEmpty {
+                    let groupId = UUID().uuidString
+                    entry.batchGroupId = groupId
+                    for part in parts {
+                        guard let partUrl = URL(string: part.url) else { continue }
+                        let partEntry = ResumableDownloadEntry(
+                            title: part.title,
+                            destDir: resolved.dest_dir,
+                            url: partUrl,
+                            authHeader: resolved.auth_header,
+                            status: "Downloading…"
+                        )
+                        partEntry.productId = resolved.product_id
+                        partEntry.gameTitle = label
+                        partEntry.batchGroupId = groupId
+                        self.downloads.insert(partEntry, at: 0)
+                        self.startResumableDownload(partEntry, openWhenDone: true)
+                    }
+                }
+
                 self.startResumableDownload(entry, openWhenDone: openWhenDone)
-                self.detailStatus = "Downloading \(resolved.title)…"
+                self.detailStatus = parts.isEmpty
+                    ? "Downloading \(resolved.title)…"
+                    : "Downloading \(resolved.title) + \(parts.count) part(s)…"
                 self.objectWillChange.send()
             }
         } catch {
@@ -1026,42 +1062,60 @@ final class NebulaViewModel: ObservableObject {
             if entry.isPaused { return }
             if let moveError {
                 entry.status = "Failed: \(moveError.localizedDescription)"
+                entry.didFail = true
                 entry.isDone = true
                 self.objectWillChange.send()
                 return
             }
             guard let dest = movedDest else { return }
             entry.progress = 1.0
+            entry.savedFileURL = dest
             entry.status = "Completed (\(movedName))"
             entry.isDone = true
             self.detailStatus = "Downloaded \(movedName)"
             if openWhenDone {
-                if dest.pathExtension.lowercased() == "exe" {
-                    let safeFolder = entry.title
-                        .replacingOccurrences(of: "/", with: "-")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let installDest = FileManager.default.homeDirectoryForCurrentUser
-                        .appendingPathComponent("Games/GOG/\(safeFolder.isEmpty ? "Game" : safeFolder)").path
-                    self.detailStatus = "Running \(movedName) via Wine + Metal compatibility…"
-                    Task.detached {
-                        do {
-                            _ = try NebulaBridge.shared.run(
-                                ["install-windows-game", dest.path, installDest],
-                                as: [String: String].self
+                if !entry.batchGroupId.isEmpty {
+                    let siblings = self.downloads.filter { $0.batchGroupId == entry.batchGroupId }
+                    if siblings.allSatisfy({ $0.isDone }) && !siblings.contains(where: { $0.didFail }) {
+                        if let exeEntry = siblings.first(where: { $0.savedFileURL?.pathExtension.lowercased() == "exe" }),
+                           let exeURL = exeEntry.savedFileURL {
+                            let cleanTitle = (exeEntry.gameTitle.isEmpty ? exeEntry.title : exeEntry.gameTitle)
+                                .replacingOccurrences(of: "/", with: "-")
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            let installDest = FileManager.default.homeDirectoryForCurrentUser
+                                .appendingPathComponent("Games/GOG/\(cleanTitle.isEmpty ? "Game" : cleanTitle)").path
+                            let gKey = exeEntry.productId > 0 ? "gog-\(exeEntry.productId)" : ""
+                            self.runMacWindowsInstaller(
+                                exeURL: exeURL,
+                                installDest: installDest,
+                                gameKey: gKey,
+                                productId: exeEntry.productId,
+                                gameTitle: cleanTitle
                             )
-                            await MainActor.run {
-                                self.detailStatus = "Installed \(entry.title) into \(installDest)."
-                                self.load(sync: false)
-                            }
-                        } catch {
-                            await MainActor.run {
-                                self.detailStatus = error.localizedDescription
-                            }
                         }
+                    } else if !siblings.allSatisfy({ $0.isDone }) {
+                        self.detailStatus = "Downloaded \(movedName) — waiting for remaining installer parts…"
                     }
                 } else {
-                    self.pendingInstallerRefresh = true
-                    NSWorkspace.shared.open(dest)
+                    let ext = dest.pathExtension.lowercased()
+                    if ext == "exe" {
+                        let cleanTitle = (entry.gameTitle.isEmpty ? entry.title : entry.gameTitle)
+                            .replacingOccurrences(of: "/", with: "-")
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        let installDest = FileManager.default.homeDirectoryForCurrentUser
+                            .appendingPathComponent("Games/GOG/\(cleanTitle.isEmpty ? "Game" : cleanTitle)").path
+                        let gKey = entry.productId > 0 ? "gog-\(entry.productId)" : ""
+                        self.runMacWindowsInstaller(
+                            exeURL: dest,
+                            installDest: installDest,
+                            gameKey: gKey,
+                            productId: entry.productId,
+                            gameTitle: cleanTitle
+                        )
+                    } else if ext == "dmg" || ext == "pkg" || ext == "app" {
+                        self.pendingInstallerRefresh = true
+                        NSWorkspace.shared.open(dest)
+                    }
                 }
             }
             self.objectWillChange.send()

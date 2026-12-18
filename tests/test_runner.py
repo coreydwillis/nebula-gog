@@ -69,6 +69,110 @@ class TestRunner(unittest.TestCase):
             _chmod_rmtree(root)
             self.assertFalse(root.exists())
 
+    def test_discover_windows_game_exe_prefers_goggame_info_and_prefix_fallback(self) -> None:
+        import json
+        from nebula_app.core.runner import discover_windows_game_exe
+
+        with tempfile.TemporaryDirectory() as tmp:
+            game_dir = Path(tmp) / "ArmedAndDangerous"
+            game_dir.mkdir()
+            (game_dir / "unins000.exe").write_bytes(b"mz")
+            (game_dir / "Config.exe").write_bytes(b"mz")
+            (game_dir / "Armed.exe").write_bytes(b"mz")
+            (game_dir / "goggame-1234.info").write_text(
+                json.dumps({"playTasks": [{"path": "Armed.exe", "isPrimary": True}]}),
+                encoding="utf-8",
+            )
+            exe, eff_dir = discover_windows_game_exe(game_dir)
+            self.assertEqual(exe, (game_dir / "Armed.exe").resolve())
+            self.assertEqual(eff_dir, game_dir)
+
+            # Fallback when Inno Setup installed inside prefix/drive_c/GOG Games/<Game>
+            pref_root = Path(tmp) / "PrefixInstall"
+            inner = pref_root / "prefix" / "drive_c" / "GOG Games" / "CoolGame"
+            inner.mkdir(parents=True)
+            (inner / "CoolGame.exe").write_bytes(b"mz")
+            exe2, eff2 = discover_windows_game_exe(pref_root)
+            self.assertEqual(exe2, inner / "CoolGame.exe")
+            self.assertEqual(eff2, inner)
+
+    def test_run_windows_installer_uses_backslash_dir_and_installer_cwd(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from nebula_app.core.runner import RunnerInfo, run_windows_installer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl_dir = Path(tmp) / "Offline Installers"
+            dl_dir.mkdir()
+            setup_exe = dl_dir / "setup_game.exe"
+            setup_exe.write_bytes(b"mz")
+            dest_dir = Path(tmp) / "Games" / "GOG" / "TestGame"
+            runner = RunnerInfo(kind="wine", name="Kegworks Wine", bin_path="/opt/wine/bin/wine")
+
+            fake_proc = MagicMock()
+            fake_proc.stdout = iter(["Installing...\n"])
+            fake_proc.wait.return_value = 0
+
+            with patch("nebula_app.core.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                run_windows_installer(runner, setup_exe, dest_dir)
+
+            cmd_arg = mock_popen.call_args.args[0]
+            self.assertEqual(mock_popen.call_args.kwargs["cwd"], str(dl_dir.resolve()))
+            dir_flag = next(a for a in cmd_arg if a.startswith("/DIR="))
+            self.assertTrue(dir_flag.startswith("/DIR=Z:\\"))
+            self.assertNotIn("/", dir_flag[len("/DIR="):])
+
+    def test_cli_bridge_install_windows_game_registers_installed_entry(self) -> None:
+        import io as _io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from nebula_app.core.cli_bridge import main as bridge_main
+        from nebula_app.core.config import load_installed_games
+        from nebula_app.core.runner import RunnerInfo
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            old_data = os.environ.get("XDG_DATA_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            os.environ["XDG_DATA_HOME"] = tmp
+            try:
+                setup_exe = Path(tmp) / "setup_demo.exe"
+                setup_exe.write_bytes(b"mz")
+                dest_dir = Path(tmp) / "Games" / "Demo"
+
+                def _fake_install(_runner, _exe, target):
+                    target.mkdir(parents=True, exist_ok=True)
+                    (target / "DemoGame.exe").write_bytes(b"mz")
+
+                fake_runner = RunnerInfo(kind="wine", name="Kegworks Wine", bin_path="/opt/wine/bin/wine")
+                buf = _io.StringIO()
+                with patch("nebula_app.core.cli_bridge.pick_default_runner", return_value=fake_runner), \
+                     patch("nebula_app.core.cli_bridge.run_windows_installer", side_effect=_fake_install):
+                    with redirect_stdout(buf):
+                        rc = bridge_main([
+                            "install-windows-game",
+                            str(setup_exe),
+                            str(dest_dir),
+                            "--game-key", "gog-777",
+                            "--product-id", "777",
+                            "--title", "Demo Game",
+                        ])
+                self.assertEqual(rc, 0)
+                payload = json.loads(buf.getvalue())
+                self.assertTrue(payload["ok"])
+                self.assertTrue(payload["data"]["installed"])
+                self.assertEqual(payload["data"]["exe_relpath"], "DemoGame.exe")
+                reg = load_installed_games()
+                self.assertIn("gog-777", reg)
+                self.assertEqual(reg["gog-777"]["runner_kind"], "wine")
+                self.assertEqual(reg["gog-777"]["exe_relpath"], "DemoGame.exe")
+            finally:
+                for k, v in (("XDG_CONFIG_HOME", old_cfg), ("XDG_DATA_HOME", old_data)):
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

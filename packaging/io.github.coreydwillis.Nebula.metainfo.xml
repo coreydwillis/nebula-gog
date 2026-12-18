@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.33" date="2026-12-18">
+      <description>
+        <p>Refined Windows game installation on macOS: fixed the Swift JSON decode crash on install-windows-game, added automatic multi-part (.exe + .bin) download batching without opening .bin files in Archive Utility, converted Inno Setup /DIR= paths to Windows backslashes with installer-folder cwd, added DYLD_FALLBACK_LIBRARY_PATH and quarantine stripping for Kegworks Wine, and registered installed Windows games with goggame-*.info executable discovery so the Play button appears immediately.</p>
+      </description>
+    </release>
     <release version="0.4.32" date="2026-12-18">
       <description>
         <p>Security hardening release: added Zip Slip, Tar Slip, and symlink-escape guards to DOSBox Staging and macOS Metal/Wine extractors, enforced HTTPS on helper downloads, blocked remote path traversal in GOG Cloud Saves and local backups, scoped GOG Bearer auth headers strictly to GOG hosts in the Downloads Manager, and sanitized Steam shortcut LaunchOptions.</p>

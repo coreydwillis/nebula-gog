@@ -331,12 +331,26 @@ struct GalaxyBuildApplyPayload: Decodable {
     let error: String?
 }
 
+struct DownloadPartItem: Decodable {
+    let title: String
+    let url: String
+}
+
 struct ResolveDownloadPayload: Decodable {
     let title: String
     let url: String
     let auth_header: String
     let dest_dir: String
     let product_id: Int
+    let companion_parts: [DownloadPartItem]?
+}
+
+struct WindowsInstallResult: Decodable {
+    let installed: Bool
+    let install_dir: String
+    let runner: String
+    let exe_relpath: String?
+    let message: String?
 }
 
 struct BulkBackupItem: Identifiable, Decodable {
