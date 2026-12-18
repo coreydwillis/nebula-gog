@@ -469,7 +469,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         # Display & sort options popover
         self.view_opts_popover = self._build_view_options_popover()
-        self.view_opts_popover.connect("show", lambda *_: self._refresh_tag_filter_box())
+        self.view_opts_popover.connect("show", lambda *_: self._refresh_view_options_popover())
         view_opts_btn = Gtk.MenuButton(
             icon_name="view-more-symbolic",
             tooltip_text="Display, Tags & Saved Views",
@@ -687,54 +687,56 @@ class LauncherWindow(Adw.ApplicationWindow):
         sort_box.append(sort_dd)
         box.append(sort_box)
 
-        # Thumbnail Size slider (for Grid view)
-        size_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        # Thumbnail Size slider (for Grid & Mosaic views)
+        self._opt_size_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         size_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         size_hdr.append(Gtk.Label(label="Thumbnail Size", xalign=0, hexpand=True, css_classes=["caption-heading", "dim-label"]))
         cur_px = self._get_thumbnail_size()
         size_val_lbl = Gtk.Label(label=f"{cur_px} px", xalign=1, css_classes=["numeric", "dim-label", "caption"])
         size_hdr.append(size_val_lbl)
-        size_box.append(size_hdr)
+        self._opt_size_box.append(size_hdr)
 
         size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 120, 360, 4)
         size_scale.set_increments(4, 16)
         size_scale.set_draw_value(False)
         size_scale.set_value(cur_px)
         size_scale.connect("value-changed", self._on_thumbnail_slider_changed, size_val_lbl)
-        size_box.append(size_scale)
-        box.append(size_box)
+        self._opt_size_box.append(size_scale)
+        box.append(self._opt_size_box)
 
-        box.append(Gtk.Separator())
+        self._opt_art_sep = Gtk.Separator()
+        box.append(self._opt_art_sep)
 
-        # Show Cover Art toggle
-        art_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        art_row.append(Gtk.Label(label="Show Cover Art", xalign=0, hexpand=True))
+        # Show Cover Art toggle (Grid & List views)
+        self._opt_art_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._opt_art_row.append(Gtk.Label(label="Show Cover Art", xalign=0, hexpand=True))
         art_sw = Gtk.Switch(active=bool(self.cfg.get("show_cover_art", True)), valign=Gtk.Align.CENTER)
         art_sw.connect("notify::active", lambda sw, *_: self._set_display_opt("show_cover_art", sw.get_active()))
-        art_row.append(art_sw)
-        box.append(art_row)
+        self._opt_art_row.append(art_sw)
+        box.append(self._opt_art_row)
 
-        # Show Platform Badges toggle
-        badge_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        badge_row.append(Gtk.Label(label="Show Badges", xalign=0, hexpand=True))
+        # Show Platform / Status Badges toggle (Grid & Mosaic views)
+        self._opt_badge_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._opt_badge_row.append(Gtk.Label(label="Show Badges", xalign=0, hexpand=True))
         badge_sw = Gtk.Switch(active=bool(self.cfg.get("show_badges", True)), valign=Gtk.Align.CENTER)
         badge_sw.connect("notify::active", lambda sw, *_: self._set_display_opt("show_badges", sw.get_active()))
-        badge_row.append(badge_sw)
-        box.append(badge_row)
+        self._opt_badge_row.append(badge_sw)
+        box.append(self._opt_badge_row)
 
-        box.append(Gtk.Separator())
+        self._opt_cols_sep = Gtk.Separator()
+        box.append(self._opt_cols_sep)
 
-        # Details View Columns toggle grid
-        cols_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        cols_box.append(Gtk.Label(label="Details Columns", xalign=0, css_classes=["caption-heading", "dim-label"]))
+        # Details View Columns toggle grid (Details view only)
+        self._opt_cols_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._opt_cols_box.append(Gtk.Label(label="Details Columns", xalign=0, css_classes=["caption-heading", "dim-label"]))
         cols_grid = Gtk.Grid(column_spacing=12, row_spacing=4, column_homogeneous=True)
         enabled_cols = self._get_details_columns()
         for idx, (col_key, col_label) in enumerate(ALL_DETAILS_COLUMNS):
             chk = Gtk.CheckButton(label=col_label, active=(col_key in enabled_cols))
             chk.connect("toggled", lambda btn, k=col_key: self._toggle_details_column(k, btn.get_active()))
             cols_grid.attach(chk, idx % 2, idx // 2, 1, 1)
-        cols_box.append(cols_grid)
-        box.append(cols_box)
+        self._opt_cols_box.append(cols_grid)
+        box.append(self._opt_cols_box)
 
         box.append(Gtk.Separator())
 
@@ -763,7 +765,24 @@ class LauncherWindow(Adw.ApplicationWindow):
         box.append(save_view_btn)
 
         pop.set_child(box)
+        self._refresh_view_options_popover()
         return pop
+
+    def _refresh_view_options_popover(self) -> None:
+        mode = self.cfg.get("view_mode", "grid")
+        show_size = mode in ("grid", "mosaic")
+        show_art = mode in ("grid", "list")
+        show_badges = mode in ("grid", "mosaic")
+        show_cols = mode == "details"
+
+        self._opt_size_box.set_visible(show_size)
+        self._opt_art_row.set_visible(show_art)
+        self._opt_badge_row.set_visible(show_badges)
+        self._opt_art_sep.set_visible(show_art or show_badges)
+        self._opt_cols_box.set_visible(show_cols)
+        self._opt_cols_sep.set_visible(show_cols)
+        if hasattr(self, "tag_filter_box"):
+            self._refresh_tag_filter_box()
 
     def _refresh_tag_filter_box(self) -> None:
         self._clear_container(self.tag_filter_box)
@@ -1652,7 +1671,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         scrim.append(title)
         overlay.add_overlay(scrim)
 
-        if entry.installed:
+        if entry.installed and self.cfg.get("show_badges", True):
             dot = Gtk.Label(
                 label="Installed",
                 halign=Gtk.Align.END,
