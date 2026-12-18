@@ -146,6 +146,29 @@ public sealed class FriendsResponse
     [JsonPropertyName("friends")] public List<FriendRecord> Friends { get; set; } = new();
 }
 
+public sealed class GalaxyBuildRecord
+{
+    [JsonPropertyName("build_id")] public string BuildId { get; set; } = "";
+    [JsonPropertyName("version_name")] public string VersionName { get; set; } = "";
+    [JsonPropertyName("branch")] public string Branch { get; set; } = "";
+    [JsonPropertyName("date_published")] public string DatePublished { get; set; } = "";
+    [JsonPropertyName("display_label")] public string DisplayLabel { get; set; } = "";
+}
+
+public sealed class PinnedBuildRecord
+{
+    [JsonPropertyName("build_id")] public string BuildId { get; set; } = "";
+    [JsonPropertyName("version_name")] public string VersionName { get; set; } = "";
+}
+
+public sealed class CometStatusResponse
+{
+    [JsonPropertyName("installed")] public bool Installed { get; set; }
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+    [JsonPropertyName("running")] public bool Running { get; set; }
+}
+
 public sealed class GameDetailsResponse
 {
     [JsonPropertyName("store")] public StoreMetaRecord? Store { get; set; }
@@ -154,6 +177,8 @@ public sealed class GameDetailsResponse
     [JsonPropertyName("stats")] public List<GameStatRecord> Stats { get; set; } = new();
     [JsonPropertyName("leaderboards")] public List<LeaderboardRecord> Leaderboards { get; set; } = new();
     [JsonPropertyName("reviews")] public ReviewsSummaryRecord? Reviews { get; set; }
+    [JsonPropertyName("builds")] public List<GalaxyBuildRecord> Builds { get; set; } = new();
+    [JsonPropertyName("pinned_build")] public PinnedBuildRecord? PinnedBuild { get; set; }
 }
 
 public sealed class CloudSyncResponse

@@ -33,6 +33,13 @@ from ..core.companions import (  # noqa: E402
     should_launch_with_companion,
 )
 from ..core.config import load_config, nebula_downloads_dir  # noqa: E402
+from ..core.galaxy_builds import (  # noqa: E402
+    GalaxyBuild,
+    check_build_update,
+    fetch_game_builds,
+    get_pinned_build,
+    set_pinned_build,
+)
 from ..core.galaxy_social import (  # noqa: E402
     GameReviewsSummary,
     GameStat,
@@ -267,11 +274,14 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.body.append(self.achievements_box)
         self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.stats_box)
+        self.builds_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.body.append(self.builds_box)
         self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.body.append(self.reviews_box)
         if entry.product_id:
             self._load_achievements_async(entry.product_id, gen)
             self._load_stats_and_reviews_async(entry.product_id, gen)
+            self._load_builds_async(entry.product_id, entry.key, entry.version, gen)
 
         # ---- Local installers group ----
         if entry.local_installers:
@@ -501,6 +511,78 @@ class GameDetailView(Gtk.ScrolledWindow):
             exp.add_row(action_row(header, f"{badge}{body_preview}"))
         self.reviews_box.append(group("GOG Community Reviews", "", exp))
         return False
+
+    def _load_builds_async(
+        self, product_id: int, game_key: str, installed_version: str, gen: int
+    ) -> None:
+        def worker() -> None:
+            try:
+                builds = fetch_game_builds(product_id)
+                if builds:
+                    GLib.idle_add(self._render_builds, builds, game_key, installed_version, gen)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_builds(
+        self,
+        builds: list[GalaxyBuild],
+        game_key: str,
+        installed_version: str,
+        gen: int,
+    ) -> bool:
+        if gen != self._load_gen:
+            return False
+        self._clear_box(self.builds_box)
+        pinned = get_pinned_build(game_key)
+        update = check_build_update(installed_version, builds) if not pinned else None
+
+        if pinned:
+            status_sub = f"Pinned to {pinned.get('version_name') or pinned.get('build_id')}"
+        elif update:
+            status_sub = f"Update available: {update.version_name} (installed {installed_version})"
+        else:
+            status_sub = f"{len(builds)} published GOG Galaxy builds"
+
+        exp = Adw.ExpanderRow(title=esc("Versions & Rollback"), subtitle=esc(status_sub))
+        if pinned:
+            clear_btn = button(
+                "Use Latest",
+                lambda k=game_key, b=builds, iv=installed_version, g=gen: self._pin_build(k, None, b, iv, g),
+                styles=("flat",),
+            )
+            exp.add_row(action_row("Pinned Build", status_sub, clear_btn))
+
+        for b in builds[:12]:
+            is_pinned = bool(pinned and pinned.get("build_id") == b.build_id)
+            pin_btn = button(
+                "Pinned" if is_pinned else "Pin Version",
+                lambda k=game_key, item=b, all_b=builds, iv=installed_version, g=gen: self._pin_build(k, item, all_b, iv, g),
+                styles=("suggested-action",) if is_pinned else ("flat",),
+            )
+            sub = f"Build {b.build_id} • {b.os_name.title()} • {b.date_published}"
+            if b.branch:
+                sub = f"Branch: {b.branch} • {sub}"
+            exp.add_row(action_row(b.version_name or f"Build {b.build_id}", sub, pin_btn))
+
+        self.builds_box.append(group("GOG Galaxy Builds", "", exp))
+        return False
+
+    def _pin_build(
+        self,
+        game_key: str,
+        build: GalaxyBuild | None,
+        builds: list[GalaxyBuild],
+        installed_version: str,
+        gen: int,
+    ) -> None:
+        set_pinned_build(game_key, build)
+        if build is None:
+            self.on_toast("Cleared version pin — tracking latest build.")
+        else:
+            self.on_toast(f"Pinned to {build.version_name or build.build_id}")
+        self._render_builds(builds, game_key, installed_version, gen)
 
     # ---- User Tags ----
 

@@ -45,6 +45,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var hasLoaded = false
     @Published var dismissedOnboarding = false
     @Published var autoFetchBonusContent = false
+    @Published var cometStatus: CometStatusPayload? = nil
     @Published var updateInfo: UpdateCheckPayload? = nil
     @Published var isUpdating = false
 
@@ -139,6 +140,48 @@ final class NebulaViewModel: ObservableObject {
                 self.hasLoaded = true
             }
         }
+    }
+
+    func loadCometStatus() {
+        Task.detached {
+            let st = try? NebulaBridge.shared.run(["comet-status"], as: CometStatusPayload.self)
+            await MainActor.run { self.cometStatus = st }
+        }
+    }
+
+    func setCometEnabled(_ enabled: Bool) {
+        _ = try? NebulaBridge.shared.run(
+            ["config-set", "--enable-comet", enabled ? "true" : "false"],
+            as: ConfigPayload.self
+        )
+        loadCometStatus()
+    }
+
+    func installComet() {
+        statusMessage = "Downloading Comet Galaxy SDK daemon…"
+        Task.detached {
+            do {
+                _ = try NebulaBridge.shared.run(["comet-install"], as: [String: String].self)
+                await MainActor.run {
+                    self.statusMessage = "Installed Comet."
+                    self.loadCometStatus()
+                }
+            } catch {
+                await MainActor.run { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func pinBuild(_ game: GameItem, build: GalaxyBuildItem?) {
+        var args = ["pin-build", game.key, "\(game.product_id)"]
+        if let build {
+            args += ["--build-id", build.build_id, "--version-name", build.version_name]
+        } else {
+            args += ["--clear"]
+        }
+        _ = try? NebulaBridge.shared.run(args, as: [String: PinnedBuildItem?].self)
+        detailStatus = build == nil ? "Tracking latest build." : "Pinned to \(build?.version_name ?? build?.build_id ?? "")."
+        loadGameDetails(game)
     }
 
     func loadFriends() {
@@ -737,6 +780,32 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // GOG Galaxy Builds & Rollback
+                if let builds = vm.detailPayload?.builds, !builds.isEmpty {
+                    GroupBox("Versions & Rollback") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let pinned = vm.detailPayload?.pinned_build, let pver = pinned.version_name ?? pinned.build_id {
+                                HStack {
+                                    Text("Pinned to \(pver)").font(.caption.bold())
+                                    Spacer()
+                                    Button("Use Latest") { vm.pinBuild(game, build: nil) }.controlSize(.small)
+                                }
+                            }
+                            ForEach(builds.prefix(6)) { b in
+                                HStack {
+                                    Text(b.display_label).font(.caption).lineLimit(1)
+                                    Spacer()
+                                    Button(vm.detailPayload?.pinned_build?.build_id == b.build_id ? "Pinned" : "Pin") {
+                                        vm.pinBuild(game, build: b)
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+
                 // Other Downloads (CD Key, DLCs, Bonus Extras)
                 if game.product_id > 0 {
                     GroupBox("Other Downloads") {
@@ -850,6 +919,21 @@ struct ContentView: View {
                             set: { vm.saveAutoFetchBonus($0) }
                         ))
                     }
+                    Section("In-Game Galaxy SDK (Comet)") {
+                        Toggle("Enable Comet Galaxy SDK Bridge", isOn: Binding(
+                            get: { vm.cometStatus?.enabled ?? false },
+                            set: { vm.setCometEnabled($0) }
+                        ))
+                        HStack {
+                            Text(vm.cometStatus?.installed == true ? "Comet \(vm.cometStatus?.version ?? "") installed" : "Comet not installed")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(vm.cometStatus?.installed == true ? "Update Comet" : "Download Comet") {
+                                vm.installComet()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                     Section("Backup & Restore") {
                         HStack {
                             Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
@@ -922,7 +1006,7 @@ struct ContentView: View {
             .padding(20)
             .frame(width: 340)
         }
-        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true) }
+        .onAppear { vm.load(sync: false); vm.checkForUpdate(silent: true); vm.loadCometStatus() }
     }
 
     private var librarySplitView: some View {

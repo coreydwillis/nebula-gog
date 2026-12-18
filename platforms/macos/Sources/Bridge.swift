@@ -163,6 +163,28 @@ struct FriendsPayload: Decodable {
     let friends: [FriendItem]
 }
 
+struct GalaxyBuildItem: Identifiable, Decodable {
+    var id: String { build_id }
+    let build_id: String
+    let os_name: String
+    let version_name: String
+    let branch: String
+    let date_published: String
+    let display_label: String
+}
+
+struct PinnedBuildItem: Decodable {
+    let build_id: String?
+    let version_name: String?
+}
+
+struct CometStatusPayload: Decodable {
+    let installed: Bool
+    let version: String
+    let enabled: Bool
+    let running: Bool
+}
+
 struct GameDetailsPayload: Decodable {
     let store: StoreMeta?
     let account: AccountDetails?
@@ -170,6 +192,8 @@ struct GameDetailsPayload: Decodable {
     let stats: [GameStatItem]?
     let leaderboards: [LeaderboardItem]?
     let reviews: ReviewsSummaryPayload?
+    let builds: [GalaxyBuildItem]?
+    let pinned_build: PinnedBuildItem?
 }
 
 struct CloudSyncResult: Decodable {

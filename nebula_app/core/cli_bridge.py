@@ -18,8 +18,10 @@ from typing import Any
 from .achievements import fetch_game_achievements
 from .backup import default_backup_filename, export_backup, import_backup
 from .cloud_saves import open_cloud_session, sync_cloud_saves
+from .comet import comet_status, download_comet, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
 from .config import load_config, nebula_downloads_dir, save_config
+from .galaxy_builds import GalaxyBuild, check_build_update, fetch_game_builds, get_pinned_build, set_pinned_build
 from .galaxy_social import (
     fetch_cloud_playtime,
     fetch_friends_with_presence,
@@ -144,6 +146,8 @@ def _cmd_game_details(args: argparse.Namespace) -> Any:
     achs = fetch_game_achievements(pid, tok) if (tok and pid) else []
     stats, leaderboards = fetch_game_stats_and_leaderboards(pid, tok) if (tok and pid) else ([], [])
     reviews = fetch_game_reviews(pid) if pid else None
+    builds = fetch_game_builds(pid) if pid else []
+    pinned = get_pinned_build(f"gog-{pid}") if pid else None
     return {
         "store": asdict(meta) if meta else None,
         "account": asdict(account) if account else None,
@@ -151,7 +155,49 @@ def _cmd_game_details(args: argparse.Namespace) -> Any:
         "stats": [asdict(s) for s in stats],
         "leaderboards": [asdict(lb) for lb in leaderboards],
         "reviews": asdict(reviews) if reviews else None,
+        "builds": [b.to_dict() for b in builds[:15]],
+        "pinned_build": pinned,
     }
+
+
+def _cmd_builds(args: argparse.Namespace) -> Any:
+    pid = int(args.product_id)
+    builds = fetch_game_builds(pid)
+    pinned = get_pinned_build(args.game_key or f"gog-{pid}")
+    return {
+        "builds": [b.to_dict() for b in builds[:20]],
+        "pinned_build": pinned,
+    }
+
+
+def _cmd_pin_build(args: argparse.Namespace) -> Any:
+    if args.clear or not args.build_id:
+        set_pinned_build(args.game_key, None)
+        return {"pinned_build": None}
+    builds = fetch_game_builds(int(args.product_id))
+    chosen = next((b for b in builds if b.build_id == args.build_id), None)
+    if not chosen:
+        chosen = GalaxyBuild(
+            build_id=args.build_id,
+            product_id=int(args.product_id),
+            os_name="windows",
+            version_name=args.version_name or args.build_id,
+            branch="",
+            date_published="",
+            generation=2,
+            link="",
+        )
+    set_pinned_build(args.game_key, chosen)
+    return {"pinned_build": get_pinned_build(args.game_key)}
+
+
+def _cmd_comet_status(_args: argparse.Namespace) -> Any:
+    return comet_status()
+
+
+def _cmd_comet_install(_args: argparse.Namespace) -> Any:
+    tag, path = download_comet()
+    return {"version": tag, "binary_path": str(path), "installed": True}
 
 
 def _cmd_profile(_args: argparse.Namespace) -> Any:
@@ -207,6 +253,15 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     cfg = load_config()
     if args.auto_fetch_bonus_content is not None:
         cfg["auto_fetch_bonus_content"] = args.auto_fetch_bonus_content.lower() in ("1", "true", "yes")
+    if args.enable_comet is not None:
+        enabled = args.enable_comet.lower() in ("1", "true", "yes")
+        cfg["enable_comet"] = enabled
+        save_config(cfg)
+        if enabled:
+            ensure_comet_running()
+        else:
+            stop_comet()
+        return cfg
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
@@ -343,9 +398,26 @@ def main(argv: list[str] | None = None) -> int:
 
     p_cfg = sub.add_parser("config-set")
     p_cfg.add_argument("--auto-fetch-bonus-content", default=None)
+    p_cfg.add_argument("--enable-comet", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
+
+    p_bld = sub.add_parser("builds")
+    p_bld.add_argument("product_id", type=int)
+    p_bld.add_argument("--game-key", default="")
+    p_bld.set_defaults(fn=_cmd_builds)
+
+    p_pin = sub.add_parser("pin-build")
+    p_pin.add_argument("game_key")
+    p_pin.add_argument("product_id", type=int)
+    p_pin.add_argument("--build-id", default="")
+    p_pin.add_argument("--version-name", default="")
+    p_pin.add_argument("--clear", action="store_true")
+    p_pin.set_defaults(fn=_cmd_pin_build)
+
+    sub.add_parser("comet-status").set_defaults(fn=_cmd_comet_status)
+    sub.add_parser("comet-install").set_defaults(fn=_cmd_comet_install)
 
     sub.add_parser("check-update").set_defaults(fn=_cmd_check_update)
     sub.add_parser("apply-update").set_defaults(fn=_cmd_apply_update)

@@ -457,6 +457,31 @@ public partial class MainWindow : Window
                         extraHost.Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
                     }
                 }
+                if (det.Builds.Count > 0)
+                {
+                    extraHost.Children.Add(new TextBlock { Text = "Versions & Rollback", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                    if (det.PinnedBuild is not null && !string.IsNullOrEmpty(det.PinnedBuild.BuildId))
+                    {
+                        var unpinBtn = new Button { Content = $"Pinned: {det.PinnedBuild.VersionName} (Use Latest)", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
+                        unpinBtn.Click += async (_, _) =>
+                        {
+                            await NebulaBridge.RunAsync<Dictionary<string, object>>("pin-build", game.Key, game.ProductId.ToString(), "--clear");
+                            await ShowGameDetailAsync(game, includeAccount);
+                        };
+                        extraHost.Children.Add(unpinBtn);
+                    }
+                    foreach (var b in det.Builds.Take(5))
+                    {
+                        var build = b;
+                        var pBtn = new Button { Content = $"Pin {build.DisplayLabel}", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 0, 3), HorizontalAlignment = HorizontalAlignment.Left };
+                        pBtn.Click += async (_, _) =>
+                        {
+                            await NebulaBridge.RunAsync<Dictionary<string, object>>("pin-build", game.Key, game.ProductId.ToString(), "--build-id", build.BuildId, "--version-name", build.VersionName);
+                            await ShowGameDetailAsync(game, includeAccount);
+                        };
+                        extraHost.Children.Add(pBtn);
+                    }
+                }
                 if (det.Account is not null)
                 {
                     if (!string.IsNullOrEmpty(det.Account.CdKey))
@@ -641,13 +666,43 @@ public partial class MainWindow : Window
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(18) };
-        var bonusCheck = new CheckBox { Content = "Always Download Bonus Content with games", IsChecked = _autoFetchBonus, Margin = new Thickness(0, 0, 0, 14) };
+        var bonusCheck = new CheckBox { Content = "Always Download Bonus Content with games", IsChecked = _autoFetchBonus, Margin = new Thickness(0, 0, 0, 10) };
         bonusCheck.Click += async (_, _) =>
         {
             _autoFetchBonus = bonusCheck.IsChecked == true;
             await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-fetch-bonus-content", _autoFetchBonus ? "true" : "false");
         };
         sp.Children.Add(bonusCheck);
+
+        var cometCheck = new CheckBox { Content = "Enable Comet In-Game GOG Galaxy SDK Bridge", Margin = new Thickness(0, 0, 0, 6) };
+        var cometBtn = new Button { Content = "Download Comet", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        dlg.Loaded += async (_, _) =>
+        {
+            try
+            {
+                var st = await NebulaBridge.RunAsync<CometStatusResponse>("comet-status");
+                cometCheck.IsChecked = st.Enabled;
+                cometBtn.Content = st.Installed ? $"Update Comet ({st.Version})" : "Download Comet";
+            }
+            catch { }
+        };
+        cometCheck.Click += async (_, _) =>
+        {
+            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--enable-comet", cometCheck.IsChecked == true ? "true" : "false");
+        };
+        cometBtn.Click += async (_, _) =>
+        {
+            cometBtn.IsEnabled = false;
+            try
+            {
+                await NebulaBridge.RunAsync<Dictionary<string, object>>("comet-install");
+                cometBtn.Content = "Comet Installed";
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Comet Download Failed", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            cometBtn.IsEnabled = true;
+        };
+        sp.Children.Add(cometCheck);
+        sp.Children.Add(cometBtn);
 
         var backupRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         var expBtn = new Button { Content = "Export Backup (.zip)…", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };

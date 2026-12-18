@@ -337,6 +337,12 @@ def launch_installed_game(
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.Popen:
     """Launches an installed native Linux or Windows game."""
+    try:
+        from .comet import ensure_comet_running
+
+        ensure_comet_running()
+    except Exception:
+        pass
     install_dir = Path(install_dir)
     parsed_args = shlex.split(extra_args.strip()) if extra_args.strip() else []
     overrides = dict(extra_env or {})

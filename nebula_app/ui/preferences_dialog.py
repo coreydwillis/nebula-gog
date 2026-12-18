@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
+from ..core.comet import comet_status, download_comet, ensure_comet_running, stop_comet  # noqa: E402
 from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
 from ..core.gog_auth import clear_tokens, ensure_valid_tokens, fetch_wishlist_ids, load_tokens  # noqa: E402
 from ..core.runner import discover_runners, download_ge_proton  # noqa: E402
@@ -115,6 +116,50 @@ class PreferencesDialog(Adw.PreferencesDialog):
         runners_group.add(self.ge_progress)
         runners_group.add(self.ge_error_lbl)
         page.add(runners_group)
+
+        # ---- In-Game GOG Galaxy SDK (Comet) ----
+        cs = comet_status()
+        self.comet_switch = Adw.SwitchRow(
+            title="Enable Comet Galaxy SDK Bridge",
+            subtitle="Lets games unlock GOG achievements, record stats, and use Galaxy multiplayer while running.",
+            active=bool(cs.get("enabled")),
+        )
+        self.comet_switch.connect("notify::active", self._on_comet_toggled)
+
+        comet_sub = (
+            f"Installed ({cs['version']})" if cs.get("installed") and cs.get("version")
+            else ("Installed" if cs.get("installed") else "Not installed")
+        )
+        self.comet_btn = button(
+            "Update Comet" if cs.get("installed") else "Download Comet",
+            self._on_download_comet,
+            icon="folder-download-symbolic",
+            styles=("suggested-action",),
+        )
+        self.comet_row = action_row("Comet Daemon (imLinguin/comet)", comet_sub, self.comet_btn)
+        self.comet_progress = Gtk.ProgressBar(
+            show_text=True,
+            ellipsize=Pango.EllipsizeMode.END,
+            visible=False,
+            margin_top=6,
+        )
+        self.comet_error_lbl = Gtk.Label(
+            label="",
+            xalign=0,
+            wrap=True,
+            css_classes=["error", "caption"],
+            visible=False,
+            margin_top=6,
+        )
+        comet_group = group(
+            "In-Game GOG Galaxy SDK (Comet)",
+            "Open-source GOG Galaxy Communication Service daemon.",
+            self.comet_switch,
+            self.comet_row,
+        )
+        comet_group.add(self.comet_progress)
+        comet_group.add(self.comet_error_lbl)
+        page.add(comet_group)
 
         # ---- Appearance ----
         theme_row = Adw.ComboRow(
@@ -300,4 +345,51 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.ge_progress.set_text(f"Installed {name}")
             runners = discover_runners()
             self.runners_row.set_subtitle(esc(", ".join(r.name for r in runners[:4])))
+        return False
+
+    def _on_comet_toggled(self, row: Adw.SwitchRow, _param) -> None:
+        enabled = row.get_active()
+        self.cfg["enable_comet"] = enabled
+        save_config(self.cfg)
+        if enabled:
+            ensure_comet_running()
+        else:
+            stop_comet()
+
+    def _on_download_comet(self) -> None:
+        self.comet_btn.set_sensitive(False)
+        self.comet_error_lbl.set_visible(False)
+        self.comet_progress.set_visible(True)
+        self.comet_progress.set_fraction(0.0)
+        self.comet_progress.set_text("Checking latest Comet release…")
+
+        def on_prog(frac: float, msg: str) -> None:
+            GLib.idle_add(self._set_comet_prog, frac, msg)
+
+        def worker() -> None:
+            try:
+                tag, _path = download_comet(on_progress=on_prog)
+                if self.cfg.get("enable_comet"):
+                    ensure_comet_running()
+                GLib.idle_add(self._on_comet_done, tag, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_comet_done, "", str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_comet_prog(self, frac: float, msg: str) -> bool:
+        self.comet_progress.set_fraction(max(0.0, min(1.0, frac)))
+        self.comet_progress.set_text(msg)
+        return False
+
+    def _on_comet_done(self, tag: str, err: str) -> bool:
+        self.comet_btn.set_sensitive(True)
+        if err:
+            self.comet_progress.set_visible(False)
+            self.comet_error_lbl.set_label(f"Download failed: {err}")
+            self.comet_error_lbl.set_visible(True)
+        else:
+            self.comet_error_lbl.set_visible(False)
+            self.comet_progress.set_text(f"Installed Comet {tag}")
+            self.comet_row.set_subtitle(esc(f"Installed ({tag})"))
         return False
