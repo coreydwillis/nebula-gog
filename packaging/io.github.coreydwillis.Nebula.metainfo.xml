@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.34" date="2026-12-18">
+      <description>
+        <p>Smoothed out Linux Proton Windows game installation: added automatic multi-part (.exe + .bin) download batching, an Unattended Install (Inno Setup /VERYSILENT) option enabled by default, clean game titles and install folder names, smooth progress bar pulsing during Proton installs, Steam client path auto-detection for Proton prefixes, and automatic goggame-*.info / proton-prefix executable discovery.</p>
+      </description>
+    </release>
     <release version="0.4.33" date="2026-12-18">
       <description>
         <p>Refined Windows game installation on macOS: fixed the Swift JSON decode crash on install-windows-game, added automatic multi-part (.exe + .bin) download batching without opening .bin files in Archive Utility, converted Inno Setup /DIR= paths to Windows backslashes with installer-folder cwd, added DYLD_FALLBACK_LIBRARY_PATH and quarantine stripping for Kegworks Wine, and registered installed Windows games with goggame-*.info executable discovery so the Play button appears immediately.</p>

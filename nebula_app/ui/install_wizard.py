@@ -18,10 +18,11 @@ from ..core.companions import (  # noqa: E402
     launch_companion,
 )
 from ..core.config import load_config  # noqa: E402
-from ..core.library import save_install_record  # noqa: E402
+from ..core.library import _pretty_title, save_install_record  # noqa: E402
 from ..core.runner import (  # noqa: E402
     RunnerInfo,
     discover_runners,
+    discover_windows_game_exe,
     launch_installed_game,
     pick_default_runner,
     run_windows_installer,
@@ -53,6 +54,7 @@ class InstallWizard(Adw.Window):
         installer_path: Path,
         product_id: int = 0,
         on_installed: Callable[[], None] | None = None,
+        game_title: str = "",
     ):
         super().__init__(
             transient_for=parent,
@@ -65,6 +67,7 @@ class InstallWizard(Adw.Window):
         self.installer_path = Path(installer_path)
         self.is_linux_sh = self.installer_path.suffix.lower() == ".sh"
         self.product_id = product_id
+        self.game_title_hint = (game_title or "").strip()
         self.on_installed = on_installed
         self.cfg = load_config()
 
@@ -72,7 +75,10 @@ class InstallWizard(Adw.Window):
         self.runners: list[RunnerInfo] = []
         self.companion: CompanionSpec | None = None
         self.companion_installed = False
-        self.install_dir: Path = Path(self.cfg["install_root"]) / self.installer_path.stem
+        clean_title = self.game_title_hint or _pretty_title(self.installer_path.stem)
+        safe_leaf = "".join(c for c in clean_title if c not in '<>:"/\\|?*').strip(" .") or self.installer_path.stem
+        self.install_dir: Path = Path(self.cfg["install_root"]) / safe_leaf
+        self._exe_relpath: str = ""
         self.cancel_event = threading.Event()
         self.installing = False
         self.installed_key = ""
@@ -219,12 +225,20 @@ class InstallWizard(Adw.Window):
             visible=not self.is_linux_sh,
         )
 
+        self.silent_row = Adw.SwitchRow(
+            title="Unattended Install (skip Windows wizard)",
+            subtitle="Installs automatically via Inno Setup without Wine popup windows.",
+            active=True,
+            visible=not self.is_linux_sh,
+        )
+
         self.options_group = group(
             "Installation Options",
             "",
             self.dest_row,
             self.space_row,
             self.runner_row,
+            self.silent_row,
             self.shortcut_row,
         )
         box.append(self.options_group)
@@ -406,13 +420,21 @@ class InstallWizard(Adw.Window):
             else:
                 self.stack.set_visible_child_name("options")
         else:
-            title = self.installer_path.stem.replace("_", " ").title()
+            title = self.game_title_hint or _pretty_title(self.installer_path.stem)
             self.header_title.set_title(title)
-            self.header_title.set_subtitle("Windows Installer (Wine / Proton)")
+            self.header_title.set_subtitle("Windows Installer (Proton / Wine)")
             self.title_label.set_text(title)
+            bin_parts = sorted(self.installer_path.parent.glob(f"{self.installer_path.stem}*.bin"))
             size = self.installer_path.stat().st_size if self.installer_path.is_file() else 0
-            self.meta_label.set_text(f"Windows Installer • {format_bytes(size)}")
-            self.install_dir = root / self.installer_path.stem
+            for bp in bin_parts:
+                try:
+                    size += bp.stat().st_size
+                except OSError:
+                    pass
+            parts_note = f" • {1 + len(bin_parts)} parts" if bin_parts else ""
+            self.meta_label.set_text(f"Windows Installer{parts_note} • {format_bytes(size)}")
+            safe_leaf = "".join(c for c in title if c not in '<>:"/\\|?*').strip(" .") or self.installer_path.stem
+            self.install_dir = root / safe_leaf
             self._refresh_dest_info()
             self._configure_companion(title)
 
@@ -501,7 +523,7 @@ class InstallWizard(Adw.Window):
     def _start_install(self) -> None:
         self.installing = True
         self.cancel_event.clear()
-        title = self.info.title if self.info else self.installer_path.stem
+        title = self.info.title if self.info else (self.game_title_hint or _pretty_title(self.installer_path.stem))
         self.prog_title.set_text(f"Installing {title}…")
         self.prog_bar.set_fraction(0.0)
         self.prog_bar.set_text("Starting…")
@@ -510,6 +532,7 @@ class InstallWizard(Adw.Window):
         self.stack.set_visible_child_name("progress")
 
         create_menu_entry = self.shortcut_row.get_active()
+        silent_install = bool(self.silent_row.get_active()) if not self.is_linux_sh else False
         wanted_companions = [
             spec for spec, row in self.companion_rows if row.get_active()
         ]
@@ -519,6 +542,15 @@ class InstallWizard(Adw.Window):
             if 0 <= idx < len(self.runners):
                 chosen_runner = self.runners[idx]
 
+        if not self.is_linux_sh:
+            def _pulse_while_running() -> bool:
+                if not self.installing:
+                    return False
+                self.prog_bar.pulse()
+                return True
+
+            GLib.timeout_add(160, _pulse_while_running)
+
         def on_progress(frac: float, msg: str) -> None:
             GLib.idle_add(self._update_progress, frac, msg)
 
@@ -527,6 +559,7 @@ class InstallWizard(Adw.Window):
 
         def worker() -> None:
             try:
+                exe_relpath = ""
                 if self.is_linux_sh:
                     installed_info = install_sh_game(
                         self.installer_path,
@@ -551,12 +584,22 @@ class InstallWizard(Adw.Window):
                         on_progress=on_progress,
                         on_log=on_log,
                         cancel_event=self.cancel_event,
+                        silent=silent_install,
                     )
-                    game_title = self.installer_path.stem.replace("_", " ").title()
+                    exe_path, effective_dir = discover_windows_game_exe(self.install_dir)
+                    self.install_dir = effective_dir
+                    if exe_path:
+                        try:
+                            exe_relpath = str(exe_path.relative_to(effective_dir))
+                        except ValueError:
+                            exe_relpath = exe_path.name
+                        on_log(f"Detected game executable: {exe_relpath}")
+                    game_title = self.game_title_hint or _pretty_title(self.installer_path.stem)
                     version = ""
                     pid = self.product_id
                     runner_kind, runner_path = chosen_runner.kind, chosen_runner.bin_path
 
+                self._exe_relpath = exe_relpath
                 key = save_install_record(
                     title=game_title,
                     install_dir=self.install_dir,
@@ -564,6 +607,7 @@ class InstallWizard(Adw.Window):
                     product_id=pid,
                     runner_kind=runner_kind,
                     runner_path=runner_path,
+                    exe_relpath=exe_relpath,
                 )
                 if create_menu_entry:
                     create_shortcut(key, game_title, self.install_dir)
@@ -676,7 +720,12 @@ class InstallWizard(Adw.Window):
                 pass
         kind, path = getattr(self, "_installed_runner", ("native", ""))
         try:
-            launch_installed_game(self.install_dir, runner_kind=kind, runner_path=path)
+            launch_installed_game(
+                self.install_dir,
+                runner_kind=kind,
+                runner_path=path,
+                exe_relpath=self._exe_relpath,
+            )
             self.close()
         except Exception as exc:
             self._show_error("Could Not Launch Game", str(exc))

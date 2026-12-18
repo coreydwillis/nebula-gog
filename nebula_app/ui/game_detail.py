@@ -2055,6 +2055,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
 
         # Offline Installers (+ update indicator if installed version differs)
+        self._remote_installers = list(details.installers or [])
         if details.installers:
             ordered = sorted(
                 details.installers, key=lambda i: (0 if i.os_name == "linux" else 1, i.name)
@@ -2062,13 +2063,33 @@ class GameDetailView(Gtk.ScrolledWindow):
             installed_ver = self.entry.version if (self.entry and self.entry.installed) else ""
             rows = []
             for inst in ordered:
+                siblings = [
+                    s for s in ordered
+                    if s.os_name == inst.os_name
+                    and s.language == inst.language
+                    and s.version == inst.version
+                ]
                 subtitle = f"{inst.os_name.title()} • {inst.language} • {inst.size_text}"
                 if inst.version:
                     subtitle = f"v{inst.version} • {subtitle}"
                     if installed_ver and inst.version != installed_ver and inst.os_name == "linux":
                         subtitle = f"Update available (installed v{installed_ver}) • {subtitle}"
+                is_secondary_part = (
+                    inst.os_name == "windows"
+                    and len(siblings) > 1
+                    and "part 1 of" not in (inst.name or "").lower()
+                    and "(1/" not in (inst.name or "").lower()
+                    and ("part " in (inst.name or "").lower() or ".bin" in (inst.name or "").lower())
+                )
+                if is_secondary_part:
+                    continue
+                btn_label = (
+                    f"Download & Install ({len(siblings)} Parts)"
+                    if inst.os_name == "windows" and len(siblings) > 1
+                    else "Download & Install"
+                )
                 dl_btn = button(
-                    "Download & Install",
+                    btn_label,
                     lambda item=inst: self._download_and_install(item),
                     icon="folder-download-symbolic",
                     styles=("suggested-action",),
@@ -2197,22 +2218,68 @@ class GameDetailView(Gtk.ScrolledWindow):
         if not self.entry:
             return
         pid = self.entry.product_id
+        game_title = self.entry.title
         cfg = load_config()
         dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
-        self.on_toast(f"Downloading {inst.name}…")
 
-        def _done(path: Path) -> None:
-            GLib.idle_add(self._on_dl_done_path, path, pid)
+        all_insts = getattr(self, "_remote_installers", None) or [inst]
+        siblings = [
+            s for s in all_insts
+            if s.os_name == inst.os_name
+            and s.language == inst.language
+            and s.version == inst.version
+        ]
+        parts_to_fetch = siblings if (inst.os_name == "windows" and len(siblings) > 1) else [inst]
 
-        task = get_download_manager().enqueue(
-            title=inst.name or self.entry.title,
-            url=inst.downlink,
-            dest_dir=dest_dir,
-            product_id=pid,
-            kind="installer",
-            on_complete=_done,
-        )
-        self._render_hero_download(task)
+        dm = get_download_manager()
+        if len(parts_to_fetch) == 1:
+            self.on_toast(f"Downloading {inst.name}…")
+
+            def _done(path: Path) -> None:
+                GLib.idle_add(self._on_dl_done_path, path, pid, game_title)
+
+            task = dm.enqueue(
+                title=inst.name or game_title,
+                url=inst.downlink,
+                dest_dir=dest_dir,
+                product_id=pid,
+                kind="installer",
+                on_complete=_done,
+            )
+            self._render_hero_download(task)
+            return
+
+        # Multi-part Windows installer: download all parts into dest_dir, then open InstallWizard on the .exe
+        self.on_toast(f"Downloading {game_title} ({len(parts_to_fetch)} installer parts)…")
+        lock = threading.Lock()
+        remaining = [len(parts_to_fetch)]
+        downloaded_paths: list[Path] = []
+
+        def _part_done(path: Path) -> None:
+            with lock:
+                downloaded_paths.append(path)
+                remaining[0] -= 1
+                left = remaining[0]
+            if left == 0:
+                exe_path = next((p for p in downloaded_paths if p.suffix.lower() == ".exe"), downloaded_paths[0])
+                GLib.idle_add(self._on_dl_done_path, exe_path, pid, game_title)
+            else:
+                GLib.idle_add(self.on_toast, f"Downloaded {path.name} ({left} part(s) remaining)…")
+
+        first_task = None
+        for part in parts_to_fetch:
+            t = dm.enqueue(
+                title=part.name or game_title,
+                url=part.downlink,
+                dest_dir=dest_dir,
+                product_id=pid,
+                kind="installer",
+                on_complete=_part_done,
+            )
+            if first_task is None:
+                first_task = t
+        if first_task:
+            self._render_hero_download(first_task)
 
     def _download_extra(self, extra: RemoteExtra) -> None:
         if not self.entry:
@@ -2235,9 +2302,14 @@ class GameDetailView(Gtk.ScrolledWindow):
         )
         self._render_hero_download(task)
 
-    def _on_dl_done_path(self, path: Path, pid: int) -> bool:
+    def _on_dl_done_path(self, path: Path, pid: int, game_title: str = "") -> bool:
         self.on_toast(f"Downloaded {path.name}")
-        self.on_install_file(path, pid)
+        if path.suffix.lower() == ".bin":
+            return False
+        try:
+            self.on_install_file(path, pid, game_title)
+        except TypeError:
+            self.on_install_file(path, pid)
         return False
 
     def _on_extra_done_path(self, path: Path) -> bool:

@@ -96,6 +96,15 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(exe2, inner / "CoolGame.exe")
             self.assertEqual(eff2, inner)
 
+            # Fallback when Proton Inno Setup installed inside proton-prefix/pfx/drive_c/GOG Games/<Game>
+            proton_root = Path(tmp) / "ProtonInstall"
+            p_inner = proton_root / "proton-prefix" / "pfx" / "drive_c" / "GOG Games" / "ProtonGame"
+            p_inner.mkdir(parents=True)
+            (p_inner / "ProtonGame.exe").write_bytes(b"mz")
+            exe3, eff3 = discover_windows_game_exe(proton_root)
+            self.assertEqual(exe3, p_inner / "ProtonGame.exe")
+            self.assertEqual(eff3, p_inner)
+
     def test_run_windows_installer_uses_backslash_dir_and_installer_cwd(self) -> None:
         from unittest.mock import MagicMock, patch
         from nebula_app.core.runner import RunnerInfo, run_windows_installer
@@ -114,7 +123,7 @@ class TestRunner(unittest.TestCase):
 
             with patch("nebula_app.core.runner.subprocess.run"), \
                  patch("nebula_app.core.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
-                run_windows_installer(runner, setup_exe, dest_dir)
+                run_windows_installer(runner, setup_exe, dest_dir, silent=True)
 
             cmd_arg = mock_popen.call_args.args[0]
             self.assertEqual(mock_popen.call_args.kwargs["cwd"], str(dl_dir.resolve()))
@@ -124,6 +133,10 @@ class TestRunner(unittest.TestCase):
             else:
                 self.assertTrue(dir_flag.startswith("/DIR=Z:\\"))
             self.assertNotIn("/", dir_flag[len("/DIR="):])
+            self.assertIn("/VERYSILENT", cmd_arg)
+            self.assertIn("/SUPPRESSMSGBOXES", cmd_arg)
+            self.assertIn("/NORESTART", cmd_arg)
+            self.assertIn("/SP-", cmd_arg)
 
     def test_cli_bridge_install_windows_game_registers_installed_entry(self) -> None:
         import io as _io

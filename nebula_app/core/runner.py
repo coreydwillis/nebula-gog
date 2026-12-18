@@ -286,13 +286,25 @@ def prefix_dir_for_install(kind: str, install_dir: Path) -> Path:
     return install_dir / ("proton-prefix" if kind == "proton" else "prefix")
 
 
+def _detect_steam_client_path(fallback: Path) -> str:
+    for candidate in (
+        Path.home() / ".local/share/Steam",
+        Path.home() / ".steam/steam",
+        Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    ):
+        if candidate.is_dir():
+            return str(candidate)
+    return str(fallback)
+
+
 def runner_env_overrides(runner: RunnerInfo, install_dir: Path) -> dict[str, str]:
     prefix = prefix_dir_for_install(runner.kind, install_dir)
     prefix.mkdir(parents=True, exist_ok=True)
     if runner.kind == "proton":
+        (prefix / "pfx").mkdir(parents=True, exist_ok=True)
         return {
             "STEAM_COMPAT_DATA_PATH": str(prefix),
-            "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(Path.home() / ".local/share/Steam"),
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH": _detect_steam_client_path(prefix),
         }
     env = {"WINEPREFIX": str(prefix)}
     if "WINEDEBUG" not in os.environ:
@@ -372,11 +384,14 @@ def discover_windows_game_exe(install_dir: Path) -> tuple[Path | None, Path]:
     """
     install_dir = Path(install_dir)
     search_roots: list[Path] = [install_dir]
-    prefix_gog = install_dir / "prefix" / "drive_c" / "GOG Games"
-    if prefix_gog.is_dir():
-        for sub in sorted(prefix_gog.iterdir()):
-            if sub.is_dir():
-                search_roots.append(sub)
+    for gog_games_dir in (
+        install_dir / "prefix" / "drive_c" / "GOG Games",
+        install_dir / "proton-prefix" / "pfx" / "drive_c" / "GOG Games",
+    ):
+        if gog_games_dir.is_dir():
+            for sub in sorted(gog_games_dir.iterdir()):
+                if sub.is_dir():
+                    search_roots.append(sub)
 
     for root in search_roots:
         if not root.is_dir():
@@ -413,6 +428,7 @@ def run_windows_installer(
     on_progress: Callable[[float, str], None] | None = None,
     on_log: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
+    silent: bool = False,
 ) -> None:
     """Runs a Windows GOG Inno Setup installer under Proton or Wine."""
     installer_exe = Path(installer_exe).resolve()
@@ -436,10 +452,13 @@ def run_windows_installer(
 
     # Inno Setup expects Windows backslash paths for /DIR= (Z:\... under Wine/Proton)
     win_dir = str(install_dir) if os.name == "nt" else ("Z:" + str(install_dir).replace("/", "\\"))
+    inno_args = [f"/DIR={win_dir}"]
+    if silent:
+        inno_args.extend(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
     if runner.kind == "proton":
-        raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), f"/DIR={win_dir}"]
+        raw_cmd = [str(Path(runner.bin_path) / "proton"), "run", str(installer_exe), *inno_args]
     else:
-        raw_cmd = [runner.bin_path, str(installer_exe), f"/DIR={win_dir}"]
+        raw_cmd = [runner.bin_path, str(installer_exe), *inno_args]
 
     installer_cwd = installer_exe.parent if installer_exe.parent.is_dir() else install_dir
     cmd = wrap_host_command(raw_cmd, cwd=installer_cwd, env_overrides=overrides)

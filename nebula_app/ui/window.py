@@ -2116,12 +2116,13 @@ class LauncherWindow(Adw.ApplicationWindow):
 
         dialog.open(self, None, on_done)
 
-    def open_install_wizard(self, path: Path, product_id: int = 0) -> bool:
+    def open_install_wizard(self, path: Path, product_id: int = 0, game_title: str = "") -> bool:
         wiz = InstallWizard(
             self,
             installer_path=path,
             product_id=product_id,
             on_installed=self.reload_library,
+            game_title=game_title,
         )
         wiz.present()
         return False

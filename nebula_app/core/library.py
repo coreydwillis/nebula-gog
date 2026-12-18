@@ -336,6 +336,7 @@ def save_install_record(
     product_id: int = 0,
     runner_kind: str = "native",
     runner_path: str = "",
+    exe_relpath: str = "",
 ) -> str:
     key = make_game_key(title, product_id)
     record_installed_game(
@@ -347,6 +348,7 @@ def save_install_record(
             "install_dir": str(install_dir),
             "runner_kind": runner_kind,
             "runner_path": runner_path,
+            "exe_relpath": exe_relpath,
         },
     )
     return key
