@@ -102,8 +102,58 @@ def extract_auth_code(url_or_code: str) -> str | None:
     return text
 
 
+@dataclass
+class AccountSummary:
+    user_id: str
+    username: str
+    active: bool = False
+
+
 def tokens_path() -> Path:
     return config_dir() / "tokens.json"
+
+
+def accounts_path() -> Path:
+    return config_dir() / "accounts.json"
+
+
+def _account_key(tokens: GogTokens) -> str:
+    return (tokens.user_id or tokens.username or "default").strip()
+
+
+def _load_accounts_store() -> dict[str, Any]:
+    p = accounts_path()
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("accounts"), dict):
+                return raw
+        except (OSError, ValueError):
+            pass
+    # Transparently migrate legacy single-account tokens.json if present
+    legacy = _load_single_tokens_file(tokens_path())
+    if legacy:
+        key = _account_key(legacy)
+        return {"active_user_id": key, "accounts": {key: legacy.to_dict()}}
+    return {"active_user_id": "", "accounts": {}}
+
+
+def _save_accounts_store(store: dict[str, Any]) -> None:
+    _atomic_write_json(accounts_path(), store, mode=0o600)
+
+
+def _load_single_tokens_file(path: Path) -> GogTokens | None:
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(raw, dict):
+        if GALAXY_CLIENT_ID in raw and isinstance(raw[GALAXY_CLIENT_ID], dict):
+            raw = raw[GALAXY_CLIENT_ID]
+        return GogTokens.from_dict(raw)
+    return None
 
 
 def lgogdownloader_tokens_path() -> Path:
@@ -112,32 +162,126 @@ def lgogdownloader_tokens_path() -> Path:
 
 
 def load_tokens() -> GogTokens | None:
-    """Loads saved tokens, falling back to an existing lgogdownloader session."""
+    """Loads the active account's saved tokens, falling back to tokens.json or lgogdownloader."""
+    store = _load_accounts_store()
+    active_id = str(store.get("active_user_id") or "")
+    accounts = store.get("accounts") or {}
+    if active_id and active_id in accounts:
+        tok = GogTokens.from_dict(accounts[active_id])
+        if tok:
+            return tok
     for path in (tokens_path(), lgogdownloader_tokens_path()):
-        if not path.is_file():
-            continue
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(raw, dict):
-            # lgogdownloader stores tokens either top-level or under client_id
-            if GALAXY_CLIENT_ID in raw and isinstance(raw[GALAXY_CLIENT_ID], dict):
-                raw = raw[GALAXY_CLIENT_ID]
-            tokens = GogTokens.from_dict(raw)
-            if tokens:
-                return tokens
+        tok = _load_single_tokens_file(path)
+        if tok:
+            return tok
     return None
 
 
+def list_accounts() -> list[AccountSummary]:
+    """Returns all connected GOG accounts with the active account marked."""
+    store = _load_accounts_store()
+    active_id = str(store.get("active_user_id") or "")
+    accounts = store.get("accounts") or {}
+    out: list[AccountSummary] = []
+    for key, raw in accounts.items():
+        if not isinstance(raw, dict):
+            continue
+        out.append(
+            AccountSummary(
+                user_id=str(raw.get("user_id") or key),
+                username=str(raw.get("username") or raw.get("user_id") or key),
+                active=(key == active_id),
+            )
+        )
+    out.sort(key=lambda a: (not a.active, a.username.lower()))
+    return out
+
+
 def save_tokens(tokens: GogTokens) -> None:
+    store = _load_accounts_store()
+    key = _account_key(tokens)
+    store.setdefault("accounts", {})[key] = tokens.to_dict()
+    store["active_user_id"] = key
+    _save_accounts_store(store)
     _atomic_write_json(tokens_path(), tokens.to_dict(), mode=0o600)
 
 
+def switch_account(user_id: str) -> GogTokens:
+    """Switches the active GOG account to user_id and updates tokens.json."""
+    store = _load_accounts_store()
+    accounts = store.get("accounts") or {}
+    target_key = ""
+    if user_id in accounts:
+        target_key = user_id
+    else:
+        for k, raw in accounts.items():
+            if isinstance(raw, dict) and str(raw.get("user_id") or "") == user_id:
+                target_key = k
+                break
+    if not target_key:
+        raise GogAuthError(f"Account '{user_id}' is not signed in.")
+    tok = GogTokens.from_dict(accounts[target_key])
+    if not tok:
+        raise GogAuthError(f"Saved session for '{user_id}' is invalid.")
+    store["active_user_id"] = target_key
+    _save_accounts_store(store)
+    _atomic_write_json(tokens_path(), tok.to_dict(), mode=0o600)
+    try:
+        from .comet import ensure_comet_ready_async, stop_comet
+
+        stop_comet()
+        ensure_comet_ready_async(tok)
+    except Exception:
+        pass
+    return tok
+
+
+def remove_account(user_id: str | None = None) -> GogTokens | None:
+    """Signs out user_id (or active account). Returns the newly active account if any remain."""
+    store = _load_accounts_store()
+    accounts = store.get("accounts") or {}
+    active_id = str(store.get("active_user_id") or "")
+    target = user_id or active_id
+    removed_key = ""
+    if target in accounts:
+        removed_key = target
+    else:
+        for k, raw in list(accounts.items()):
+            if isinstance(raw, dict) and str(raw.get("user_id") or "") == target:
+                removed_key = k
+                break
+    if removed_key:
+        accounts.pop(removed_key, None)
+
+    remaining_keys = list(accounts.keys())
+    if not remaining_keys:
+        store["active_user_id"] = ""
+        store["accounts"] = {}
+        if accounts_path().exists():
+            accounts_path().unlink()
+        if tokens_path().exists():
+            tokens_path().unlink()
+        return None
+
+    next_key = active_id if active_id in accounts else remaining_keys[0]
+    store["active_user_id"] = next_key
+    _save_accounts_store(store)
+    next_tok = GogTokens.from_dict(accounts[next_key])
+    if next_tok:
+        _atomic_write_json(tokens_path(), next_tok.to_dict(), mode=0o600)
+    return next_tok
+
+
 def clear_tokens() -> None:
-    path = tokens_path()
-    if path.exists():
-        path.unlink()
+    """Signs out the active GOG account (switching to another signed-in account if one exists)."""
+    remove_account(None)
+
+
+def clear_all_accounts() -> None:
+    """Signs out all connected GOG accounts."""
+    for p in (accounts_path(), tokens_path()):
+        if p.exists():
+            p.unlink()
 
 
 def _http_json(

@@ -67,7 +67,10 @@ class LoginDialog(Adw.Window):
     def _build_webkit_page(self) -> None:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
-        self.web_view = WebKit.WebView()
+        if hasattr(WebKit, "NetworkSession") and hasattr(WebKit.NetworkSession, "new_ephemeral"):
+            self.web_view = WebKit.WebView(network_session=WebKit.NetworkSession.new_ephemeral())
+        else:
+            self.web_view = WebKit.WebView()
         self.web_view.set_vexpand(True)
         self.web_view.set_hexpand(True)
         self.web_view.connect("notify::uri", self._on_web_uri_changed)

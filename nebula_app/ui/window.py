@@ -20,7 +20,15 @@ from ..core.galaxy_social import (  # noqa: E402
     fetch_cloud_playtime,
     fetch_friends_with_presence,
 )
-from ..core.gog_auth import RemoteGame, clear_tokens, ensure_valid_tokens, fetch_owned_games, load_tokens  # noqa: E402
+from ..core.gog_auth import (  # noqa: E402
+    RemoteGame,
+    clear_tokens,
+    ensure_valid_tokens,
+    fetch_owned_games,
+    list_accounts,
+    load_tokens,
+    switch_account,
+)
 from ..core.library import (  # noqa: E402
     GameEntry,
     build_library,
@@ -194,14 +202,28 @@ class LauncherWindow(Adw.ApplicationWindow):
             act.connect("activate", cb)
             self.add_action(act)
 
+        sw_act = Gio.SimpleAction.new("switch-account", GLib.VariantType.new("s"))
+        sw_act.connect("activate", lambda _a, param: self.switch_gog_account(param.get_string()))
+        self.add_action(sw_act)
+
     def _build_main_menu_model(self) -> Gio.Menu:
         tokens = load_tokens()
+        accounts = list_accounts()
         menu = Gio.Menu()
         s1 = Gio.Menu()
         s1.append("Install Local File…", "win.install-file")
         if tokens:
             label = f"Sign Out ({tokens.username})" if tokens.username else "Sign Out of GOG"
             s1.append(label, "win.sign-out")
+            s1.append("Add Another GOG Account…", "win.sign-in")
+            if len(accounts) > 1:
+                sub = Gio.Menu()
+                for acc in accounts:
+                    title = f"✓ {acc.username}" if acc.active else acc.username
+                    item = Gio.MenuItem.new(title, None)
+                    item.set_action_and_target_value("win.switch-account", GLib.Variant.new_string(acc.user_id))
+                    sub.append_item(item)
+                s1.append_submenu("Switch Account", sub)
             s1.append("GOG Friends…", "win.friends")
             s1.append("Sync GOG Library", "win.sync")
         else:
@@ -1270,13 +1292,27 @@ class LauncherWindow(Adw.ApplicationWindow):
         dlg = LoginDialog(self, on_success=on_success)
         dlg.present()
 
+    def switch_gog_account(self, user_id: str) -> None:
+        try:
+            tok = switch_account(user_id)
+            self.remote_games = load_cached_remote_games()
+            self._refresh_menu()
+            self.reload_library()
+            self.show_toast(f"Switched to {tok.username or tok.user_id}")
+            self.sync_gog_library(silent=True)
+        except Exception as exc:
+            self.show_toast(str(exc))
+
     def sign_out(self) -> None:
         clear_tokens()
-        clear_cached_remote_games()
-        self.remote_games = []
+        self.remote_games = load_cached_remote_games() if load_tokens() else []
         self._refresh_menu()
         self.reload_library()
-        self.show_toast("Signed out of GOG")
+        tok = load_tokens()
+        if tok:
+            self.show_toast(f"Switched to {tok.username or tok.user_id}")
+        else:
+            self.show_toast("Signed out of GOG")
 
     def sync_gog_library(self, silent: bool = False) -> None:
         if self._syncing:

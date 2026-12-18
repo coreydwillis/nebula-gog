@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private List<GameRecord> _allGames = new();
     private List<string> _knownTags = new();
     private List<SavedViewRecord> _savedViews = new();
+    private List<AccountRecord> _accounts = new();
     private bool _signedIn;
     private bool _dismissedOnboarding;
     private bool _autoFetchBonus;
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
             StatusText.Text = sync ? "Syncing GOG library…" : "Loading library…";
             var auth = await NebulaBridge.RunAsync<AuthStatusResponse>("auth-status");
             _signedIn = auth.SignedIn;
+            _accounts = auth.Accounts;
             AuthButton.Content = _signedIn ? $"Sign Out ({auth.Username})" : "Sign In to GOG…";
 
             var lib = sync
@@ -692,13 +694,50 @@ public partial class MainWindow : Window
         var dlg = new Window
         {
             Title = "Preferences",
-            Width = 440,
-            Height = 300,
+            Width = 460,
+            Height = 440,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Owner = this,
         };
         var sp = new StackPanel { Margin = new Thickness(18) };
+
+        sp.Children.Add(new TextBlock { Text = "GOG Accounts", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+        foreach (var acc in _accounts)
+        {
+            var a = acc;
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var rmBtn = new Button { Content = a.Active ? "Sign Out" : "Remove", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(4, 0, 0, 0) };
+            DockPanel.SetDock(rmBtn, Dock.Right);
+            rmBtn.Click += async (_, _) =>
+            {
+                await NebulaBridge.RunAsync<AuthStatusResponse>("account-remove", a.UserId);
+                dlg.Close();
+                await RefreshAsync(sync: false);
+            };
+            row.Children.Add(rmBtn);
+            if (!a.Active)
+            {
+                var swBtn = new Button { Content = "Switch", Padding = new Thickness(8, 2, 8, 2) };
+                DockPanel.SetDock(swBtn, Dock.Right);
+                swBtn.Click += async (_, _) =>
+                {
+                    await NebulaBridge.RunAsync<Dictionary<string, object>>("account-switch", a.UserId);
+                    dlg.Close();
+                    await RefreshAsync(sync: true);
+                };
+                row.Children.Add(swBtn);
+            }
+            row.Children.Add(new TextBlock { Text = a.Active ? $"{a.Username} (Active)" : a.Username, VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(row);
+        }
+        var addAccBtn = new Button { Content = _accounts.Count > 0 ? "Add Another GOG Account…" : "Sign In to GOG…", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 12) };
+        addAccBtn.Click += async (_, _) =>
+        {
+            dlg.Close();
+            await SignInNewAccountAsync();
+        };
+        sp.Children.Add(addAccBtn);
         var bonusCheck = new CheckBox { Content = "Always Download Bonus Content with games", IsChecked = _autoFetchBonus, Margin = new Thickness(0, 0, 0, 10) };
         bonusCheck.Click += async (_, _) =>
         {
@@ -781,6 +820,11 @@ public partial class MainWindow : Window
             await RefreshAsync(sync: false);
             return;
         }
+        await SignInNewAccountAsync();
+    }
+
+    private async Task SignInNewAccountAsync()
+    {
         try
         {
             var login = await NebulaBridge.RunAsync<LoginUrlResponse>("login-url");

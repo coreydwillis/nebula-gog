@@ -39,8 +39,11 @@ from .gog_auth import (
     extract_auth_code,
     fetch_game_account_details,
     fetch_owned_games,
+    list_accounts,
     load_tokens,
     pick_preferred_installer,
+    remove_account,
+    switch_account,
 )
 from .gog_metadata import fetch_store_metadata
 from .library import (
@@ -78,6 +81,30 @@ def _cmd_auth_status(_args: argparse.Namespace) -> Any:
         "signed_in": tok is not None,
         "username": tok.username if tok else "",
         "user_id": tok.user_id if tok else "",
+        "accounts": [asdict(a) for a in list_accounts()],
+    }
+
+
+def _cmd_accounts_list(_args: argparse.Namespace) -> Any:
+    return {"accounts": [asdict(a) for a in list_accounts()]}
+
+
+def _cmd_account_switch(args: argparse.Namespace) -> Any:
+    tok = switch_account(args.user_id)
+    return {
+        "username": tok.username,
+        "user_id": tok.user_id,
+        "accounts": [asdict(a) for a in list_accounts()],
+    }
+
+
+def _cmd_account_remove(args: argparse.Namespace) -> Any:
+    next_tok = remove_account(args.user_id or None)
+    return {
+        "signed_in": next_tok is not None,
+        "username": next_tok.username if next_tok else "",
+        "user_id": next_tok.user_id if next_tok else "",
+        "accounts": [asdict(a) for a in list_accounts()],
     }
 
 
@@ -380,6 +407,15 @@ def main(argv: list[str] | None = None) -> int:
     p_ex.add_argument("url_or_code")
     p_ex.set_defaults(fn=_cmd_exchange_code)
     sub.add_parser("sign-out").set_defaults(fn=_cmd_sign_out)
+    sub.add_parser("accounts-list").set_defaults(fn=_cmd_accounts_list)
+
+    p_sw = sub.add_parser("account-switch")
+    p_sw.add_argument("user_id")
+    p_sw.set_defaults(fn=_cmd_account_switch)
+
+    p_rm = sub.add_parser("account-remove")
+    p_rm.add_argument("user_id", nargs="?", default="")
+    p_rm.set_defaults(fn=_cmd_account_remove)
 
     p_lib = sub.add_parser("library")
     p_lib.add_argument("--sync", action="store_true")

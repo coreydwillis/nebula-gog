@@ -1,13 +1,21 @@
 """Unit tests for GOG OAuth2 URL building and authorization code parsing."""
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 
 from nebula_app.core.gog_auth import (
+    GogTokens,
     RemoteInstaller,
     build_login_url,
     extract_auth_code,
+    list_accounts,
+    load_tokens,
     pick_preferred_installer,
+    remove_account,
+    save_tokens,
+    switch_account,
 )
 
 
@@ -43,6 +51,41 @@ class TestGogAuth(unittest.TestCase):
         # Linux falls back to Windows English when no Linux installer exists
         win_only = installers[:2]
         self.assertEqual(pick_preferred_installer(win_only, target_os="linux").downlink, "/en-win")
+
+    def test_multi_account_add_switch_and_remove(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                t1 = GogTokens("a1", "r1", 9999999999.0, user_id="101", username="alice")
+                t2 = GogTokens("a2", "r2", 9999999999.0, user_id="202", username="bob")
+                save_tokens(t1)
+                save_tokens(t2)
+
+                accs = list_accounts()
+                self.assertEqual(len(accs), 2)
+                self.assertEqual(load_tokens().username, "bob")
+
+                switch_account("101")
+                self.assertEqual(load_tokens().username, "alice")
+                self.assertTrue(next(a for a in list_accounts() if a.user_id == "101").active)
+
+                # Removing active account falls back cleanly to remaining account
+                next_tok = remove_account("101")
+                self.assertIsNotNone(next_tok)
+                assert next_tok is not None
+                self.assertEqual(next_tok.username, "bob")
+                self.assertEqual(len(list_accounts()), 1)
+
+                # Removing last account signs out completely
+                self.assertIsNone(remove_account("202"))
+                self.assertIsNone(load_tokens())
+                self.assertEqual(list_accounts(), [])
+            finally:
+                if old_cfg is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old_cfg
 
 
 if __name__ == "__main__":

@@ -14,7 +14,15 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 from ..core.backup import default_backup_filename, export_backup, import_backup  # noqa: E402
 from ..core.comet import comet_status, download_comet, ensure_comet_running, stop_comet  # noqa: E402
 from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
-from ..core.gog_auth import clear_tokens, ensure_valid_tokens, fetch_wishlist_ids, load_tokens  # noqa: E402
+from ..core.gog_auth import (  # noqa: E402
+    clear_tokens,
+    ensure_valid_tokens,
+    fetch_wishlist_ids,
+    list_accounts,
+    load_tokens,
+    remove_account,
+    switch_account,
+)
 from ..core.runner import discover_runners, download_ge_proton  # noqa: E402
 from .widgets import action_row, button, esc, group  # noqa: E402
 
@@ -35,17 +43,14 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page = Adw.PreferencesPage(title="General", icon_name="preferences-system-symbolic")
         self.add(page)
 
-        # ---- GOG Account ----
-        tokens = load_tokens()
-        if tokens:
-            who = tokens.username or "Connected"
-            acc_btn = button("Sign Out", self._on_sign_out, styles=("destructive-action",))
-            self.account_row = action_row("GOG Account", f"Signed in as {who}", acc_btn)
-            self._load_wishlist_count(who)
-        else:
-            acc_btn = button("Sign In…", self._on_sign_in_clicked, styles=("suggested-action",))
-            self.account_row = action_row("GOG Account", "Not signed in", acc_btn)
-        page.add(group("Account", "Connect your GOG account to browse and download games.", self.account_row))
+        # ---- GOG Accounts (multi-account support) ----
+        self.accounts_group = group(
+            "GOG Accounts",
+            "Connect one or more GOG accounts and switch between libraries anytime.",
+        )
+        self._account_rows: list[Gtk.Widget] = []
+        self._rebuild_accounts_group()
+        page.add(self.accounts_group)
 
         # ---- Folders ----
         self.install_row = action_row(
@@ -212,13 +217,79 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _rebuild_accounts_group(self) -> None:
+        for row in self._account_rows:
+            self.accounts_group.remove(row)
+        self._account_rows.clear()
+        self.account_row = None
+
+        accounts = list_accounts()
+        for acc in accounts:
+            btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+            if acc.active:
+                btns.append(
+                    button(
+                        "Sign Out",
+                        lambda uid=acc.user_id: self._on_remove_account(uid),
+                        styles=("destructive-action",),
+                    )
+                )
+                row = action_row(acc.username, "Active GOG account", btns)
+                self.account_row = row
+                self._load_wishlist_count(acc.username)
+            else:
+                btns.append(
+                    button(
+                        "Switch",
+                        lambda uid=acc.user_id: self._on_switch_account(uid),
+                        styles=("suggested-action",),
+                    )
+                )
+                btns.append(
+                    button(
+                        "Remove",
+                        lambda uid=acc.user_id: self._on_remove_account(uid),
+                        styles=("flat",),
+                    )
+                )
+                row = action_row(acc.username, "Signed in", btns)
+            self.accounts_group.add(row)
+            self._account_rows.append(row)
+
+        add_btn = button(
+            "Add Another Account…" if accounts else "Sign In to GOG…",
+            self._on_sign_in_clicked,
+            icon="list-add-symbolic",
+            styles=("flat",) if accounts else ("suggested-action",),
+        )
+        add_row = action_row(
+            "Add GOG Account" if accounts else "GOG Account",
+            "Sign in with another GOG account to switch libraries." if accounts else "Not signed in",
+            add_btn,
+        )
+        self.accounts_group.add(add_row)
+        self._account_rows.append(add_row)
+
+    def _on_switch_account(self, user_id: str) -> None:
+        try:
+            switch_account(user_id)
+            self._rebuild_accounts_group()
+            self.on_changed()
+        except Exception:
+            pass
+
+    def _on_remove_account(self, user_id: str) -> None:
+        remove_account(user_id)
+        self._rebuild_accounts_group()
+        self.on_changed()
+
     def _on_sign_in_clicked(self) -> None:
         self.close()
         self.on_sign_in()
 
     def _on_sign_out(self) -> None:
         clear_tokens()
-        self.account_row.set_subtitle("Signed out")
+        self._rebuild_accounts_group()
         self.on_changed()
 
     def _pick_folder(self, key: str, row: Adw.ActionRow) -> None:

@@ -25,6 +25,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var savedViews: [SavedViewItem] = []
     @Published var signedIn = false
     @Published var username = ""
+    @Published var accounts: [AccountItem] = []
     @Published var selectedSection: SidebarSection = .all
     @Published var selectedGame: GameItem?
     @Published var selectedTagFilter: String? = nil
@@ -122,6 +123,7 @@ final class NebulaViewModel: ObservableObject {
                 if let auth {
                     self.signedIn = auth.signed_in
                     self.username = auth.username
+                    self.accounts = auth.accounts ?? []
                 }
                 if let lib {
                     self.games = lib.games
@@ -303,6 +305,20 @@ final class NebulaViewModel: ObservableObject {
 
     func signOut() {
         _ = try? NebulaBridge.shared.run(["sign-out"], as: [String: Bool].self)
+        selectedGame = nil
+        detailPayload = nil
+        load(sync: false)
+    }
+
+    func switchAccount(_ userId: String) {
+        _ = try? NebulaBridge.shared.run(["account-switch", userId], as: [String: String].self)
+        selectedGame = nil
+        detailPayload = nil
+        load(sync: true)
+    }
+
+    func removeAccount(_ userId: String) {
+        _ = try? NebulaBridge.shared.run(["account-remove", userId], as: AuthStatusPayload.self)
         selectedGame = nil
         detailPayload = nil
         load(sync: false)
@@ -963,15 +979,21 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Preferences").font(.title2.bold())
                 Form {
-                    Section("GOG Account") {
-                        HStack {
-                            Text(vm.signedIn ? "Signed in as \(vm.username)" : "Not signed in")
-                            Spacer()
-                            if vm.signedIn {
-                                Button("Sign Out") { vm.signOut() }
-                            } else {
-                                Button("Sign In…") { vm.showPrefsSheet = false; vm.showLoginSheet = true }
+                    Section("GOG Accounts") {
+                        ForEach(vm.accounts) { acc in
+                            HStack {
+                                Text(acc.active ? "\(acc.username) (Active)" : acc.username)
+                                Spacer()
+                                if !acc.active {
+                                    Button("Switch") { vm.switchAccount(acc.user_id) }.controlSize(.small)
+                                }
+                                Button(acc.active ? "Sign Out" : "Remove") { vm.removeAccount(acc.user_id) }
+                                    .controlSize(.small)
                             }
+                        }
+                        Button(vm.accounts.isEmpty ? "Sign In to GOG…" : "Add Another GOG Account…") {
+                            vm.showPrefsSheet = false
+                            vm.showLoginSheet = true
                         }
                     }
                     Section("Downloads") {
@@ -1207,7 +1229,18 @@ struct ContentView: View {
                 }
 
                 if vm.signedIn {
-                    Button("Sign Out (\(vm.username))") { vm.signOut() }
+                    Menu {
+                        ForEach(vm.accounts) { acc in
+                            Button(acc.active ? "✓ \(acc.username)" : acc.username) {
+                                if !acc.active { vm.switchAccount(acc.user_id) }
+                            }
+                        }
+                        Divider()
+                        Button("Add Another GOG Account…") { vm.showLoginSheet = true }
+                        Button("Sign Out (\(vm.username))", role: .destructive) { vm.signOut() }
+                    } label: {
+                        Label(vm.username.isEmpty ? "Account" : vm.username, systemImage: "person.crop.circle")
+                    }
                 } else {
                     Button("Sign In to GOG") { vm.showLoginSheet = true }
                 }

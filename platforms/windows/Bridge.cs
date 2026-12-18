@@ -65,10 +65,18 @@ public sealed class LibraryResponse
     [JsonPropertyName("config")] public ConfigRecord? Config { get; set; }
 }
 
+public sealed class AccountRecord
+{
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("active")] public bool Active { get; set; }
+}
+
 public sealed class AuthStatusResponse
 {
     [JsonPropertyName("signed_in")] public bool SignedIn { get; set; }
     [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("accounts")] public List<AccountRecord> Accounts { get; set; } = new();
 }
 
 public sealed class LoginUrlResponse

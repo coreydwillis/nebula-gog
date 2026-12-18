@@ -57,9 +57,17 @@ struct LibraryPayload: Decodable {
     let config: ConfigPayload?
 }
 
+struct AccountItem: Identifiable, Decodable, Hashable {
+    var id: String { user_id }
+    let user_id: String
+    let username: String
+    let active: Bool
+}
+
 struct AuthStatusPayload: Decodable {
     let signed_in: Bool
     let username: String
+    let accounts: [AccountItem]?
 }
 
 struct LoginUrlPayload: Decodable {

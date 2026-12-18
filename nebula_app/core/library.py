@@ -209,6 +209,13 @@ def uninstall_game(entry: GameEntry) -> None:
 
 
 def library_cache_path() -> Path:
+    from .gog_auth import load_tokens
+
+    tok = load_tokens()
+    if tok and tok.user_id:
+        safe_uid = re.sub(r"[^a-zA-Z0-9_-]+", "", tok.user_id)
+        if safe_uid:
+            return cache_dir() / f"library_cache_{safe_uid}.json"
     return cache_dir() / "library_cache.json"
 
 
