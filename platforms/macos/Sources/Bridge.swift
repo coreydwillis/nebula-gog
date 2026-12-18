@@ -212,6 +212,20 @@ struct FriendItem: Identifiable, Decodable {
     let status: String
     let game_title: String
     let presence_text: String?
+
+    enum CodingKeys: String, CodingKey {
+        case user_id, username, avatar_url, status, game_title, presence_text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        user_id = try c.decode(String.self, forKey: .user_id)
+        username = try c.decodeIfPresent(String.self, forKey: .username) ?? user_id
+        avatar_url = try c.decodeIfPresent(String.self, forKey: .avatar_url) ?? ""
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "offline"
+        game_title = try c.decodeIfPresent(String.self, forKey: .game_title) ?? ""
+        presence_text = try c.decodeIfPresent(String.self, forKey: .presence_text)
+    }
 }
 
 struct FriendsPayload: Decodable {

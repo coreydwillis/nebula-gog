@@ -72,6 +72,7 @@ final class NebulaViewModel: ObservableObject {
     }
     @Published var friends: [FriendItem] = []
     @Published var showFriendsPopover: Bool = false
+    @Published var friendsError: String = ""
     @Published var friendInvitations: [FriendInvitationItem] = []
     @Published var userStatus: String = "online"
     @Published var friendSearchQuery: String = ""
@@ -273,12 +274,26 @@ final class NebulaViewModel: ObservableObject {
 
     func loadFriends() {
         Task.detached {
-            let res = try? NebulaBridge.shared.run(["friends"], as: FriendsPayload.self)
-            let inv = try? NebulaBridge.shared.run(["friend-invitations"], as: FriendInvitationsPayload.self)
+            var errMsg = ""
+            var res: FriendsPayload? = nil
+            var inv: FriendInvitationsPayload? = nil
+            do {
+                res = try NebulaBridge.shared.run(["friends"], as: FriendsPayload.self)
+            } catch {
+                errMsg = error.localizedDescription
+            }
+            inv = try? NebulaBridge.shared.run(["friend-invitations"], as: FriendInvitationsPayload.self)
             await MainActor.run {
-                self.friends = res?.friends ?? []
-                self.userStatus = res?.user_status ?? "online"
-                self.friendInvitations = inv?.invitations ?? []
+                if let res {
+                    self.friends = res.friends
+                    self.userStatus = res.user_status ?? "online"
+                    self.friendsError = ""
+                } else if !errMsg.isEmpty {
+                    self.friendsError = errMsg
+                }
+                if let inv {
+                    self.friendInvitations = inv.invitations
+                }
             }
         }
     }
@@ -1755,43 +1770,42 @@ struct ContentView: View {
     private var librarySplitView: some View {
         HStack(spacing: 0) {
         NavigationSplitView {
-            List(selection: $vm.selectedSection) {
-                Section("Library") {
-                    Label("All Games", systemImage: "square.grid.2x2").tag(SidebarSection.all)
-                    Label("Recently Played", systemImage: "clock").tag(SidebarSection.recent)
-                    Label("Installed", systemImage: "checkmark.circle").tag(SidebarSection.installed)
-                    Label("macOS Native", systemImage: "desktopcomputer").tag(SidebarSection.mac)
-                    Label("Windows", systemImage: "window.ceiling").tag(SidebarSection.windows)
-                    Label("Hidden", systemImage: "eye.slash").tag(SidebarSection.hidden)
-                }
-                Section("Saved Views") {
-                    ForEach(vm.savedViews) { sv in
-                        Label(sv.name, systemImage: "star")
-                            .tag(SidebarSection.savedView(sv))
-                            .contextMenu {
-                                Button("Delete View", role: .destructive) { vm.deleteSavedView(sv) }
-                            }
+            VStack(spacing: 0) {
+                List(selection: $vm.selectedSection) {
+                    Section("Library") {
+                        Label("All Games", systemImage: "square.grid.2x2").tag(SidebarSection.all)
+                        Label("Recently Played", systemImage: "clock").tag(SidebarSection.recent)
+                        Label("Installed", systemImage: "checkmark.circle").tag(SidebarSection.installed)
+                        Label("macOS Native", systemImage: "desktopcomputer").tag(SidebarSection.mac)
+                        Label("Windows", systemImage: "window.ceiling").tag(SidebarSection.windows)
+                        Label("Hidden", systemImage: "eye.slash").tag(SidebarSection.hidden)
                     }
-                    Button { vm.showSaveViewSheet = true } label: {
-                        Label("Save Current View…", systemImage: "plus")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Nebula")
-            .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
-            .onChange(of: vm.selectedSection) { _, _ in
-                vm.selectedGame = nil
-            }
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    if vm.selectedGame != nil {
-                        vm.selectedGame = nil
+                    Section("Saved Views") {
+                        ForEach(vm.savedViews) { sv in
+                            Label(sv.name, systemImage: "star")
+                                .tag(SidebarSection.savedView(sv))
+                                .contextMenu {
+                                    Button("Delete View", role: .destructive) { vm.deleteSavedView(sv) }
+                                }
+                        }
+                        Button { vm.showSaveViewSheet = true } label: {
+                            Label("Save Current View…", systemImage: "plus")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
                     }
                 }
-            )
-            .safeAreaInset(edge: .bottom) {
+                .onChange(of: vm.selectedSection) { _, _ in
+                    vm.selectedGame = nil
+                }
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if vm.selectedGame != nil {
+                            vm.selectedGame = nil
+                        }
+                    }
+                )
+
                 if vm.signedIn {
                     let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count
                     VStack(spacing: 0) {
@@ -1829,7 +1843,12 @@ struct ContentView: View {
                                     }
                                 }
 
-                                if vm.friends.isEmpty {
+                                if !vm.friendsError.isEmpty {
+                                    Text(vm.friendsError)
+                                        .font(.caption2)
+                                        .foregroundStyle(.red)
+                                        .lineLimit(3)
+                                } else if vm.friends.isEmpty {
                                     Text("No friends yet.").font(.caption).foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .center)
                                         .padding(.vertical, 8)
@@ -1859,7 +1878,7 @@ struct ContentView: View {
                                             }
                                         }
                                     }
-                                    .frame(maxHeight: 220)
+                                    .frame(height: min(220, CGFloat(max(1, vm.friends.count)) * 38))
                                 }
                             }
                             .padding(.horizontal, 12)
@@ -1869,6 +1888,9 @@ struct ContentView: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.16)) {
                                 vm.showFriendsPopover.toggle()
+                            }
+                            if vm.showFriendsPopover {
+                                vm.loadFriends()
                             }
                         } label: {
                             HStack(spacing: 8) {
@@ -1889,6 +1911,8 @@ struct ContentView: View {
                     .background(.bar)
                 }
             }
+            .navigationTitle("Nebula")
+            .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
         } detail: {
             if let game = vm.selectedGame {
                 VStack(spacing: 0) {
