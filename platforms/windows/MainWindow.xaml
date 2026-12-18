@@ -45,8 +45,30 @@
             <DockPanel Grid.Column="0" Background="#F3F3F3" LastChildFill="True">
                 <TextBlock DockPanel.Dock="Top" Text="Nebula" FontSize="20" FontWeight="SemiBold" Margin="16,16,16,8"/>
                 <StackPanel DockPanel.Dock="Bottom" Margin="12">
+                    <Button x:Name="FriendsPopupBtn" Content="Friends ▲" Padding="10,7" Margin="0,0,0,6"
+                            Visibility="Collapsed" HorizontalContentAlignment="Left" Click="FriendsPopupBtn_Click"/>
+                    <Popup x:Name="FriendsPopup" PlacementTarget="{Binding ElementName=FriendsPopupBtn}"
+                           Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                        <Border Width="250" Background="White" BorderBrush="#D0D0D0" BorderThickness="1"
+                                CornerRadius="10" Padding="10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button Content="+" ToolTip="Add Friend &amp; Manage" Padding="7,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="FriendsButton_Click"/>
+                                    <Button Content="↻" ToolTip="Refresh Friends" Padding="7,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RefreshSidebarFriends_Click"/>
+                                    <TextBlock Text="GOG Friends" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <ComboBox x:Name="SidebarStatusCombo" SelectedIndex="0" Margin="0,0,0,8" SelectionChanged="SidebarStatusCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Online" Tag="online"/>
+                                    <ComboBoxItem Content="Away" Tag="away"/>
+                                    <ComboBoxItem Content="Invisible" Tag="invisible"/>
+                                </ComboBox>
+                                <StackPanel x:Name="SidebarInvitesPanel" Margin="0,0,0,4"/>
+                                <ListBox x:Name="SidebarFriendsList" BorderThickness="0" Background="Transparent"
+                                         MaxHeight="240" SelectionChanged="SidebarFriendsList_SelectionChanged"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     <Button x:Name="DownloadsButton" Content="Downloads" Padding="10,6" Click="DownloadsButton_Click"/>
-                    <Button Content="GOG Friends…" Padding="10,6" Margin="0,6,0,0" Click="FriendsButton_Click"/>
                     <Button Content="Preferences…" Padding="10,6" Margin="0,6,0,0" Click="PreferencesButton_Click"/>
                     <Button Content="Sync GOG Library" Padding="10,6" Margin="0,6,0,0" Click="SyncButton_Click"/>
                     <Button x:Name="AuthButton" Content="Sign In to GOG…" Padding="10,6" Margin="0,6,0,0" Click="AuthButton_Click"/>
@@ -67,22 +89,6 @@
                         <Button Content="+ Save Current View…" Padding="8,5" Margin="8,6,8,0"
                                 Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
                                 Foreground="#555" Click="SaveViewButton_Click"/>
-                        <Expander x:Name="FriendsExpander" Header="Friends" IsExpanded="True" Margin="6,12,6,4" Visibility="Collapsed">
-                            <StackPanel Margin="2,4,2,2">
-                                <DockPanel Margin="0,0,0,6">
-                                    <Button Content="+" ToolTip="Add Friend &amp; Manage" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="FriendsButton_Click"/>
-                                    <Button Content="↻" ToolTip="Refresh Friends" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RefreshSidebarFriends_Click"/>
-                                    <ComboBox x:Name="SidebarStatusCombo" SelectedIndex="0" SelectionChanged="SidebarStatusCombo_SelectionChanged">
-                                        <ComboBoxItem Content="Online" Tag="online"/>
-                                        <ComboBoxItem Content="Away" Tag="away"/>
-                                        <ComboBoxItem Content="Invisible" Tag="invisible"/>
-                                    </ComboBox>
-                                </DockPanel>
-                                <StackPanel x:Name="SidebarInvitesPanel" Margin="0,0,0,4"/>
-                                <ListBox x:Name="SidebarFriendsList" BorderThickness="0" Background="Transparent"
-                                         MaxHeight="220" SelectionChanged="SidebarFriendsList_SelectionChanged"/>
-                            </StackPanel>
-                        </Expander>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>

@@ -491,6 +491,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     def _on_pick_sync_folder(self) -> None:
         dlg = Gtk.FileDialog(title="Select Cross-Device Sync Folder")
+        cur = self.cfg.get("sync_folder")
+        if cur and Path(cur).is_dir():
+            dlg.set_initial_folder(Gio.File.new_for_path(cur))
 
         def done(d: Gtk.FileDialog, res) -> None:
             try:
@@ -503,7 +506,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 self.sync_folder_row.set_subtitle(esc(folder.get_path()))
                 self._on_sync_folder_now()
 
-        dlg.select_folder(self.parent_win, None, done)
+        dlg.select_folder(self.parent_window, None, done)
 
     def _on_sync_folder_now(self) -> None:
         if not self.cfg.get("sync_folder"):

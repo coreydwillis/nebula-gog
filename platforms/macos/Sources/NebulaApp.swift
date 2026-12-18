@@ -70,7 +70,7 @@ final class NebulaViewModel: ObservableObject {
         }
     }
     @Published var friends: [FriendItem] = []
-    @Published var friendsExpanded: Bool = true
+    @Published var showFriendsPopover: Bool = false
     @Published var friendInvitations: [FriendInvitationItem] = []
     @Published var userStatus: String = "online"
     @Published var friendSearchQuery: String = ""
@@ -170,6 +170,9 @@ final class NebulaViewModel: ObservableObject {
                     self.signedIn = auth.signed_in
                     self.username = auth.username
                     self.accounts = auth.accounts ?? []
+                    if auth.signed_in {
+                        self.dismissedOnboarding = true
+                    }
                 }
                 if let lib {
                     self.games = lib.games
@@ -187,6 +190,9 @@ final class NebulaViewModel: ObservableObject {
                 }
                 if sync { self.statusMessage = "" }
                 self.hasLoaded = true
+                if self.signedIn {
+                    self.loadFriends()
+                }
             }
         }
     }
@@ -484,6 +490,9 @@ final class NebulaViewModel: ObservableObject {
                     self.isExchangingCode = false
                     self.showLoginSheet = false
                     self.loginRedirectInput = ""
+                    self.signedIn = true
+                    self.dismissedOnboarding = true
+                    self.hasLoaded = true
                     self.load(sync: true)
                 }
             } catch {
@@ -1679,61 +1688,108 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                 }
-                if vm.signedIn {
-                    let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count
-                    DisclosureGroup(isExpanded: $vm.friendsExpanded) {
-                        Picker("Status", selection: Binding(get: { vm.userStatus }, set: { vm.setStatus($0) })) {
-                            Text("Online").tag("online")
-                            Text("Away").tag("away")
-                            Text("Invisible").tag("invisible")
-                        }
-                        .pickerStyle(.menu)
-                        .controlSize(.small)
-
-                        ForEach(vm.friendInvitations.filter { $0.direction == "incoming" }) { inv in
-                            HStack(spacing: 4) {
-                                Text(inv.username).font(.caption).lineLimit(1)
-                                Spacer()
-                                Button("✓") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.mini)
-                                Button("✕") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.mini)
-                            }
-                        }
-
-                        if vm.friends.isEmpty {
-                            Text("No friends online").font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(vm.friends.prefix(20)) { f in
-                                Button {
-                                    vm.openChat(with: f)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Circle()
-                                            .fill(!f.game_title.isEmpty ? Color.blue : (f.status == "online" ? Color.green : (f.status == "away" ? Color.orange : Color.gray)))
-                                            .frame(width: 7, height: 7)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(f.username).font(.caption.bold()).lineLimit(1)
-                                            Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : (f.presence_text ?? f.status.capitalized))
-                                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        HStack {
-                            Button("Add / Manage…") { vm.showFriendsSheet = true }.font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
-                            Spacer()
-                            Button { vm.loadFriends() } label: { Image(systemName: "arrow.clockwise").font(.caption) }.buttonStyle(.plain)
-                        }
-                    } label: {
-                        Label("Friends (\(onlineCount))", systemImage: "person.2")
-                            .font(.caption.bold())
-                    }
-                }
             }
             .navigationTitle("Nebula")
             .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
+            .safeAreaInset(edge: .bottom) {
+                if vm.signedIn {
+                    let onlineCount = vm.friends.filter { $0.status == "online" || !$0.game_title.isEmpty }.count
+                    VStack(spacing: 0) {
+                        Divider()
+                        Button {
+                            vm.showFriendsPopover.toggle()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "person.2.fill")
+                                Text(vm.friends.isEmpty ? "Friends" : "Friends (\(onlineCount) online)")
+                                    .font(.callout.weight(.semibold))
+                                Spacer()
+                                Image(systemName: "chevron.up")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .popover(isPresented: $vm.showFriendsPopover, arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text("GOG Friends").font(.headline)
+                                    Spacer()
+                                    Button {
+                                        vm.showFriendsPopover = false
+                                        vm.showFriendsSheet = true
+                                    } label: {
+                                        Image(systemName: "person.badge.plus")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Add Friend & Manage Requests")
+                                    Button { vm.loadFriends() } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Refresh Friends")
+                                }
+                                Picker("Status", selection: Binding(get: { vm.userStatus }, set: { vm.setStatus($0) })) {
+                                    Text("Online").tag("online")
+                                    Text("Away").tag("away")
+                                    Text("Invisible").tag("invisible")
+                                }
+                                .pickerStyle(.segmented)
+                                .controlSize(.small)
+
+                                ForEach(vm.friendInvitations.filter { $0.direction == "incoming" }) { inv in
+                                    HStack(spacing: 6) {
+                                        Text("Request: \(inv.username)").font(.caption).lineLimit(1)
+                                        Spacer()
+                                        Button("✓") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.mini)
+                                        Button("✕") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.mini)
+                                    }
+                                }
+
+                                if vm.friends.isEmpty {
+                                    Text("No friends yet.").font(.caption).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                        .padding(.vertical, 12)
+                                } else {
+                                    ScrollView {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            ForEach(vm.friends.prefix(30)) { f in
+                                                Button {
+                                                    vm.showFriendsPopover = false
+                                                    vm.openChat(with: f)
+                                                } label: {
+                                                    HStack(spacing: 8) {
+                                                        Circle()
+                                                            .fill(!f.game_title.isEmpty ? Color.blue : (f.status == "online" ? Color.green : (f.status == "away" ? Color.orange : Color.gray)))
+                                                            .frame(width: 8, height: 8)
+                                                        VStack(alignment: .leading, spacing: 1) {
+                                                            Text(f.username).font(.callout.weight(.medium)).lineLimit(1)
+                                                            Text(!f.game_title.isEmpty ? "Playing \(f.game_title)" : (f.presence_text ?? f.status.capitalized))
+                                                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                                        }
+                                                        Spacer()
+                                                    }
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 4)
+                                                    .contentShape(Rectangle())
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                    }
+                                    .frame(maxHeight: 260)
+                                }
+                            }
+                            .padding(14)
+                            .frame(width: 275)
+                        }
+                    }
+                    .background(.bar)
+                }
+            }
         } detail: {
             if let game = vm.selectedGame {
                 VStack(spacing: 0) {
@@ -2106,12 +2162,28 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if vm.chatMessages.isEmpty {
-                            Text("No messages yet. Say hello!").font(.caption).foregroundStyle(.secondary)
+                            VStack(spacing: 8) {
+                                Image(systemName: "bubble.left.and.bubble.right")
+                                    .font(.title2)
+                                    .foregroundStyle(.secondary)
+                                Text("No messages yet. Say hello!")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
                         } else {
                             ForEach(vm.chatMessages) { m in
                                 VStack(alignment: m.is_mine ? .trailing : .leading, spacing: 2) {
                                     Text(m.sender_name).font(.caption2).foregroundStyle(.secondary)
-                                    Text(m.body).font(.callout)
+                                    Text(m.body)
+                                        .font(.callout)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .fill(m.is_mine ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14))
+                                        )
                                 }
                                 .frame(maxWidth: .infinity, alignment: m.is_mine ? .trailing : .leading)
                             }

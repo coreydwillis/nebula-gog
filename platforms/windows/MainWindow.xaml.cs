@@ -88,7 +88,7 @@ public partial class MainWindow : Window
             if (_signedIn)
                 _ = RefreshSidebarFriendsAsync();
             else
-                FriendsExpander.Visibility = Visibility.Collapsed;
+                FriendsPopupBtn.Visibility = Visibility.Collapsed;
             if (_selectedGame is not null)
             {
                 var refreshed = _allGames.FirstOrDefault(g => g.Key == _selectedGame.Key);
@@ -109,12 +109,12 @@ public partial class MainWindow : Window
     {
         try
         {
-            FriendsExpander.Visibility = Visibility.Visible;
+            FriendsPopupBtn.Visibility = Visibility.Visible;
             var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
             var invs = await NebulaBridge.RunAsync<FriendInvitationsResponse>("friend-invitations");
-            _sidebarFriends = res.Friends.Take(20).ToList();
+            _sidebarFriends = res.Friends.Take(30).ToList();
             int online = res.Friends.Count(f => f.Status == "online" || !string.IsNullOrEmpty(f.GameTitle));
-            FriendsExpander.Header = res.Friends.Count > 0 ? $"Friends ({online} online)" : "Friends";
+            FriendsPopupBtn.Content = res.Friends.Count > 0 ? $"Friends ({online} online) ▲" : "Friends ▲";
             SidebarFriendsList.ItemsSource = _sidebarFriends.Select(f =>
                 string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} • {f.GameTitle}"
             ).ToList();
@@ -149,12 +149,18 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private void FriendsPopupBtn_Click(object sender, RoutedEventArgs e)
+    {
+        FriendsPopup.IsOpen = !FriendsPopup.IsOpen;
+    }
+
     private async void SidebarFriendsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SidebarFriendsList.SelectedIndex >= 0 && SidebarFriendsList.SelectedIndex < _sidebarFriends.Count)
         {
             var friend = _sidebarFriends[SidebarFriendsList.SelectedIndex];
             SidebarFriendsList.SelectedIndex = -1;
+            FriendsPopup.IsOpen = false;
             await OpenDockedChatAsync(friend);
         }
     }

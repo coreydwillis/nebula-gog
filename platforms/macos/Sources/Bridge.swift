@@ -422,13 +422,26 @@ final class NebulaBridge {
         }
         proc.environment = env
 
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
         try proc.run()
+
+        // Drain stdout/stderr before waitUntilExit() to prevent a 64 KB pipe buffer deadlock
+        // on large payloads like the full GOG library JSON.
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        if data.isEmpty {
+            let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw NSError(
+                domain: "NebulaBridge",
+                code: Int(proc.terminationStatus),
+                userInfo: [NSLocalizedDescriptionKey: (errText?.isEmpty == false ? errText! : "Empty response from Nebula bridge")]
+            )
+        }
         let decoded = try JSONDecoder().decode(BridgeEnvelope<T>.self, from: data)
         if decoded.ok, let value = decoded.data {
             return value
