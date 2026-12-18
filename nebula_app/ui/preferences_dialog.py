@@ -151,10 +151,11 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         self.auto_cloud_switch.connect("notify::active", self._on_auto_cloud_toggled)
 
-        comet_sub = (
-            f"Installed ({cs['version']})" if cs.get("installed") and cs.get("version")
-            else ("Installed" if cs.get("installed") else "Not installed")
-        )
+        if cs.get("installed"):
+            mp_tag = " • Multiplayer Ready" if cs.get("dummy_service_installed") else ""
+            comet_sub = f"Installed ({cs['version']}){mp_tag}" if cs.get("version") else f"Installed{mp_tag}"
+        else:
+            comet_sub = "Not installed"
         self.comet_btn = button(
             "Update Comet" if cs.get("installed") else "Download Comet",
             self._on_download_comet,

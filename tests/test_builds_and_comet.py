@@ -136,6 +136,36 @@ class TestBuildsAndComet(unittest.TestCase):
                 else:
                     os.environ["XDG_CONFIG_HOME"] = old_cfg
 
+    def test_galaxy_dummy_service_prefix_install_and_sdk_detection(self) -> None:
+        from unittest.mock import patch
+        from nebula_app.core.comet import detect_galaxy_sdk, ensure_galaxy_dummy_service_in_prefix
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_exe = root / "GalaxyCommunication.exe"
+            fake_exe.write_bytes(b"MZ_FAKE_DUMMY")
+
+            pfx = root / "pfx"
+            (pfx / "drive_c").mkdir(parents=True)
+            sys_reg = pfx / "system.reg"
+            sys_reg.write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+
+            with patch("nebula_app.core.comet.dummy_service_exe_path", return_value=fake_exe):
+                self.assertTrue(ensure_galaxy_dummy_service_in_prefix(pfx))
+                installed = pfx / "drive_c" / "ProgramData" / "GOG.com" / "Galaxy" / "redists" / "GalaxyCommunication.exe"
+                self.assertTrue(installed.is_file())
+                reg_text = sys_reg.read_text(encoding="utf-8")
+                self.assertEqual(reg_text.count("Services\\\\GalaxyCommunication"), 1)
+                # Idempotent on second launch
+                self.assertTrue(ensure_galaxy_dummy_service_in_prefix(pfx))
+                self.assertEqual(sys_reg.read_text(encoding="utf-8").count("Services\\\\GalaxyCommunication"), 1)
+
+            game_dir = root / "game"
+            game_dir.mkdir()
+            self.assertFalse(detect_galaxy_sdk(game_dir))
+            (game_dir / "Galaxy64.dll").write_bytes(b"dll")
+            self.assertTrue(detect_galaxy_sdk(game_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.6" date="2026-12-17">
+      <description>
+        <p>Adds automatic Comet GalaxyCommunication.exe dummy-service installation and Wine/Proton prefix registration so GOG Galaxy multiplayer, matchmaking, lobbies, and achievements work reliably for Windows games on Linux as well as native games, plus automatic Comet account-switch restarts.</p>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-12-17">
       <description>
         <p>Replaces modal friend chat with a non-blocking docked Chat Panel on the right side of the window across Linux, macOS, and Windows so you can chat with GOG friends while browsing your library, viewing game pages, or installing games.</p>

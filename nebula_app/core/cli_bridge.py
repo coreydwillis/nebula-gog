@@ -109,6 +109,12 @@ def _cmd_accounts_list(_args: argparse.Namespace) -> Any:
 
 def _cmd_account_switch(args: argparse.Namespace) -> Any:
     tok = switch_account(args.user_id)
+    try:
+        from .comet import restart_comet
+
+        restart_comet(tok)
+    except Exception:
+        pass
     return {
         "username": tok.username,
         "user_id": tok.user_id,

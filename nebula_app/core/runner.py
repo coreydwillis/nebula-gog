@@ -414,6 +414,17 @@ def launch_installed_game(
 
     runner = RunnerInfo(kind=runner_kind, name=runner_kind, bin_path=runner_path)
     overrides = {**runner_env_overrides(runner, install_dir), **overrides}
+    # Register Comet's GalaxyCommunication.exe dummy service inside the Wine/Proton prefix
+    # so Windows GOG Galaxy multiplayer, matchmaking, and achievements connect to Comet.
+    try:
+        from .comet import ensure_galaxy_dummy_service_in_prefix
+
+        if runner_kind == "proton" and overrides.get("STEAM_COMPAT_DATA_PATH"):
+            ensure_galaxy_dummy_service_in_prefix(Path(overrides["STEAM_COMPAT_DATA_PATH"]) / "pfx")
+        elif overrides.get("WINEPREFIX"):
+            ensure_galaxy_dummy_service_in_prefix(Path(overrides["WINEPREFIX"]))
+    except Exception:
+        pass
     env = dict(os.environ, **overrides)
     if runner_kind == "proton":
         raw_cmd = [str(Path(runner_path) / "proton"), "run", str(target_exe), *parsed_args]

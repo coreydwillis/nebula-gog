@@ -12,9 +12,11 @@ import atexit
 import json
 import os
 import platform
+import shutil
 import subprocess
 import threading
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Callable
 
@@ -60,6 +62,31 @@ def comet_binary_path() -> Path:
     return comet_tools_dir() / name
 
 
+def dummy_service_exe_path() -> Path:
+    return comet_tools_dir() / "dummy-service" / "GalaxyCommunication.exe"
+
+
+def is_dummy_service_installed() -> bool:
+    return dummy_service_exe_path().is_file()
+
+
+def detect_galaxy_sdk(install_dir: str | Path) -> bool:
+    """Returns True if an installed game ships GOG Galaxy SDK libraries for multiplayer/achievements."""
+    if not install_dir:
+        return False
+    root = Path(install_dir)
+    if not root.is_dir():
+        return False
+    sdk_names = {"galaxy64.dll", "galaxy.dll", "libgalaxy64.so", "libgalaxy.so", "libgalaxy.dylib"}
+    try:
+        for p in root.rglob("*"):
+            if p.name.lower() in sdk_names and p.is_file():
+                return True
+    except OSError:
+        pass
+    return False
+
+
 def _comet_state_path() -> Path:
     return data_dir() / "comet_state.json"
 
@@ -89,6 +116,7 @@ def comet_status() -> dict[str, object]:
     cfg = load_config()
     return {
         "installed": is_comet_installed(),
+        "dummy_service_installed": is_dummy_service_installed(),
         "version": get_comet_version(),
         "enabled": bool(cfg.get("enable_comet", True)),
         "running": is_comet_running(),
@@ -100,6 +128,14 @@ def fetch_latest_comet_release(
     target_os: str | None = None, arch: str | None = None
 ) -> tuple[str, str]:
     """Returns (tag_name, download_url) for the newest imLinguin/comet binary."""
+    tag, bin_url, _ = _fetch_latest_comet_assets(target_os, arch)
+    return tag, bin_url
+
+
+def _fetch_latest_comet_assets(
+    target_os: str | None = None, arch: str | None = None
+) -> tuple[str, str, str]:
+    """Returns (tag_name, binary_url, dummy_service_zip_url) for the newest Comet release."""
     want = comet_asset_name(target_os, arch)
     req = urllib.request.Request(
         COMET_RELEASES_URL,
@@ -111,19 +147,98 @@ def fetch_latest_comet_release(
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
         tag = str(rel.get("tag_name") or "")
+        bin_url = ""
+        dummy_url = ""
         for asset in rel.get("assets") or []:
-            if str(asset.get("name") or "") == want and asset.get("browser_download_url"):
-                return tag, str(asset["browser_download_url"])
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if name == want and url:
+                bin_url = url
+            elif name == "dummy-service.zip" and url:
+                dummy_url = url
+        if bin_url:
+            return tag, bin_url, dummy_url
     raise RuntimeError(f"Could not find Comet release asset '{want}' on GitHub.")
+
+
+def _download_dummy_service(dummy_url: str) -> bool:
+    """Downloads and safely extracts GalaxyCommunication.exe from imLinguin/comet dummy-service.zip."""
+    if not dummy_url or not dummy_url.startswith("https://"):
+        return False
+    dest_dir = comet_tools_dir() / "dummy-service"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    zip_tmp = dest_dir / "dummy-service.zip.tmp"
+    try:
+        req = urllib.request.Request(dummy_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            zip_tmp.write_bytes(resp.read())
+        root = dest_dir.resolve()
+        with zipfile.ZipFile(zip_tmp) as zf:
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                target = (root / Path(member.filename).name).resolve()
+                target.relative_to(root)
+                with zf.open(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+        return is_dummy_service_installed()
+    except Exception:
+        return False
+    finally:
+        zip_tmp.unlink(missing_ok=True)
+
+
+def ensure_galaxy_dummy_service_in_prefix(prefix_dir: str | Path) -> bool:
+    """Installs & registers Comet's GalaxyCommunication.exe inside a Wine/Proton prefix.
+
+    Required by many GOG Galaxy multiplayer, matchmaking, and achievement titles
+    running under Wine/Proton so Galaxy64.dll connects to Comet on localhost:9977.
+    """
+    exe = dummy_service_exe_path()
+    if not exe.is_file() or not prefix_dir:
+        return False
+    pfx = Path(prefix_dir)
+    drive_c = pfx / "drive_c"
+    if not drive_c.is_dir():
+        return False
+    redists = drive_c / "ProgramData" / "GOG.com" / "Galaxy" / "redists"
+    redists.mkdir(parents=True, exist_ok=True)
+    target_exe = redists / "GalaxyCommunication.exe"
+    try:
+        if not target_exe.is_file() or target_exe.stat().st_size != exe.stat().st_size:
+            shutil.copy2(exe, target_exe)
+    except OSError:
+        return False
+
+    # Register the Windows service in Wine's system.reg if not already registered
+    sys_reg = pfx / "system.reg"
+    if sys_reg.is_file():
+        try:
+            content = sys_reg.read_text(encoding="utf-8", errors="replace")
+            if "Services\\\\GalaxyCommunication" not in content:
+                entry = (
+                    "\n[System\\\\CurrentControlSet\\\\Services\\\\GalaxyCommunication] 1700000000\n"
+                    '"DisplayName"="GOG Galaxy Communication Service"\n'
+                    '"ErrorControl"=dword:00000001\n'
+                    '"ImagePath"="C:\\\\ProgramData\\\\GOG.com\\\\Galaxy\\\\redists\\\\GalaxyCommunication.exe"\n'
+                    '"ObjectName"="LocalSystem"\n'
+                    '"Start"=dword:00000003\n'
+                    '"Type"=dword:00000010\n'
+                )
+                with open(sys_reg, "a", encoding="utf-8") as fh:
+                    fh.write(entry)
+        except OSError:
+            pass
+    return True
 
 
 def download_comet(
     on_progress: Callable[[float, str], None] | None = None,
 ) -> tuple[str, Path]:
-    """Downloads the latest native Comet binary into comet_tools_dir()."""
+    """Downloads the latest native Comet binary (and Wine/Proton dummy service) into comet_tools_dir()."""
     if on_progress:
         on_progress(0.05, "Checking latest Comet release…")
-    tag, url = fetch_latest_comet_release()
+    tag, url, dummy_url = _fetch_latest_comet_assets()
     if not url.startswith("https://"):
         raise RuntimeError("Refusing to download Comet over non-HTTPS URL.")
     dest = comet_binary_path()
@@ -141,11 +256,15 @@ def download_comet(
                 out.write(chunk)
                 done += len(chunk)
                 if on_progress and total > 0:
-                    on_progress(0.1 + 0.85 * (done / total), f"Downloading Comet {tag}…")
+                    on_progress(0.1 + 0.8 * (done / total), f"Downloading Comet {tag}…")
 
     if current_os() != "windows":
         os.chmod(tmp, 0o755)
     os.replace(tmp, dest)
+    if dummy_url:
+        if on_progress:
+            on_progress(0.93, "Installing Galaxy multiplayer dummy service…")
+        _download_dummy_service(dummy_url)
     _atomic_write_json(_comet_state_path(), {"version": tag})
     if on_progress:
         on_progress(1.0, f"Installed Comet {tag}")
@@ -221,7 +340,7 @@ def ensure_comet_ready_async(
         ok = False
         msg = ""
         try:
-            if not is_comet_installed():
+            if not is_comet_installed() or not is_dummy_service_installed():
                 tag, _ = download_comet()
                 msg = f"Installed Comet {tag}"
             tok = tokens or ensure_valid_tokens()
@@ -253,6 +372,12 @@ def stop_comet() -> None:
                 except Exception:
                     pass
         _comet_proc = None
+
+
+def restart_comet(tokens: GogTokens | None = None) -> None:
+    """Restarts Comet with the active GOG account's tokens (e.g., after switching accounts)."""
+    stop_comet()
+    ensure_comet_ready_async(tokens)
 
 
 atexit.register(stop_comet)
