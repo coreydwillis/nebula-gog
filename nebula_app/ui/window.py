@@ -1765,7 +1765,7 @@ class LauncherWindow(Adw.ApplicationWindow):
         cv = Gtk.ColumnView(
             show_row_separators=True,
             show_column_separators=True,
-            single_click_activate=False,
+            single_click_activate=True,
         )
         sort_model = Gtk.SortListModel(model=self.details_store, sorter=cv.get_sorter())
         self.details_selection = Gtk.SingleSelection(model=sort_model, autoselect=False)
@@ -1865,9 +1865,15 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def _open_detail(self, entry: GameEntry) -> None:
         self.detail_title.set_title(entry.title)
-        self.detail_view.show_game(entry)
+        try:
+            self.detail_view.show_game(entry)
+        except Exception as exc:
+            self.show_toast(f"Could not render full game page: {exc}")
         if self.nav_view.get_visible_page() != self.detail_nav_page:
-            self.nav_view.push(self.detail_nav_page)
+            try:
+                self.nav_view.push(self.detail_nav_page)
+            except Exception:
+                self.nav_view.replace([self.library_nav_page, self.detail_nav_page])
 
     def _on_game_changed(self) -> None:
         self._texture_cache.clear()
