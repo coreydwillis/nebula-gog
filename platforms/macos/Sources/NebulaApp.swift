@@ -924,7 +924,7 @@ final class NebulaViewModel: ObservableObject {
         guard !items.isEmpty else { return }
         var pairs: [(ResumableDownloadEntry, BulkBackupItem)] = []
         for it in items {
-            let label = "\(it.game_title) — \(it.item_name)"
+            let label = "\(it.game_title) - \(it.item_name)"
             let entry = ResumableDownloadEntry(title: label, status: "Queued")
             downloads.insert(entry, at: 0)
             pairs.append((entry, it))
@@ -941,7 +941,7 @@ final class NebulaViewModel: ObservableObject {
                 await self.resolveAndStartEntry(
                     entry,
                     productId: it.product_id,
-                    label: "\(it.game_title) — \(it.item_name)",
+                    label: "\(it.game_title) - \(it.item_name)",
                     downlink: it.downlink,
                     destDirOverride: "",
                     openWhenDone: false
@@ -1112,7 +1112,7 @@ final class NebulaViewModel: ObservableObject {
                             )
                         }
                     } else if !siblings.allSatisfy({ $0.isDone }) {
-                        self.detailStatus = "Downloaded \(movedName) — waiting for remaining installer parts…"
+                        self.detailStatus = "Downloaded \(movedName) - waiting for remaining installer parts…"
                     }
                 } else {
                     let ext = dest.pathExtension.lowercased()
@@ -1616,7 +1616,7 @@ struct GameDetailPane: View {
                                          : "Set up Wine + DXVK (DX9→Metal) & DXMT (DX11→Metal) to run this Windows game")
                                         .font(.caption.weight(.medium))
                                     if let runner = mc?.wine_runners.first {
-                                        Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "—") • DXMT \(mc?.dxmt_version ?? "—")")
+                                        Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "-") • DXMT \(mc?.dxmt_version ?? "-")")
                                             .font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
@@ -2937,7 +2937,7 @@ struct ContentView: View {
                                         .lineLimit(1)
                                         .frame(minWidth: 220, maxWidth: .infinity, alignment: .leading)
                                     if vm.detailsColumns.contains("genre") {
-                                        Text(game.category.isEmpty ? "—" : game.category).lineLimit(1).frame(width: 110, alignment: .leading)
+                                        Text(game.category.isEmpty ? "-" : game.category).lineLimit(1).frame(width: 110, alignment: .leading)
                                     }
                                     if vm.detailsColumns.contains("platform") {
                                         Text(game.platformText).lineLimit(1).frame(width: 105, alignment: .leading)
@@ -2949,16 +2949,16 @@ struct ContentView: View {
                                         Text(game.ratingText).lineLimit(1).frame(width: 85, alignment: .leading)
                                     }
                                     if vm.detailsColumns.contains("playtime") {
-                                        Text(game.playtime_text.isEmpty ? "—" : game.playtime_text).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
+                                        Text(game.playtime_text.isEmpty ? "-" : game.playtime_text).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
                                     }
                                     if vm.detailsColumns.contains("tags") {
                                         Text(game.tagsText).lineLimit(1).frame(width: 120, alignment: .leading)
                                     }
                                     if vm.detailsColumns.contains("version") {
-                                        Text(game.version.isEmpty ? "—" : game.version).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
+                                        Text(game.version.isEmpty ? "-" : game.version).foregroundStyle(.secondary).lineLimit(1).frame(width: 85, alignment: .leading)
                                     }
                                     if vm.detailsColumns.contains("location") {
-                                        Text(game.install_dir.isEmpty ? "—" : game.install_dir).foregroundStyle(.secondary).lineLimit(1).frame(width: 160, alignment: .leading)
+                                        Text(game.install_dir.isEmpty ? "-" : game.install_dir).foregroundStyle(.secondary).lineLimit(1).frame(width: 160, alignment: .leading)
                                     }
                                 }
                                 .padding(.vertical, 2)

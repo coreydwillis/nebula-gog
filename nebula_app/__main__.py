@@ -11,7 +11,7 @@ from . import APP_ID, APP_NAME
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="nebula",
-        description=f"{APP_NAME} — Clean GOG companion and installer for Linux.",
+        description=f"{APP_NAME} - Clean GOG companion and installer for Linux.",
     )
     parser.add_argument(
         "installer",

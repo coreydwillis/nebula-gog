@@ -413,7 +413,7 @@ class InstallWizard(Adw.Window):
             self._configure_companion(info.title)
 
             if info.eula_text:
-                self.eula_heading.set_text(f"{info.title} — License Agreement")
+                self.eula_heading.set_text(f"{info.title} - License Agreement")
                 self.eula_view.get_buffer().set_text(info.eula_text)
                 self.back_eula_btn.set_visible(True)
                 self.stack.set_visible_child_name("eula")

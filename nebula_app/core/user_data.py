@@ -118,6 +118,6 @@ def parse_env_vars(raw: str) -> dict[str, str]:
 
 def format_stars(rating: int) -> str:
     if rating <= 0:
-        return "—"
+        return "-"
     r = max(1, min(5, int(rating)))
     return "★" * r + "☆" * (5 - r)

@@ -880,7 +880,7 @@ public partial class MainWindow : Window
                                 entriesHost.Children.Add(new TextBlock { Text = "No entries found for this scope.", FontSize = 11, Foreground = Brushes.Gray });
                             else
                                 foreach (var e in items.Take(8))
-                                    entriesHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} — {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
+                                    entriesHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} - {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
                         }
                         if (!string.IsNullOrEmpty(board.LeaderboardId))
                         {
@@ -1002,7 +1002,7 @@ public partial class MainWindow : Window
                             if (fr.Friends.Count == 0) { StatusText.Text = "No friends found to compare."; return; }
                             var f = fr.Friends[0];
                             var cmp = await NebulaBridge.RunAsync<CompareAchievementsResponse>("compare-achievements", game.ProductId.ToString(), f.UserId);
-                            StatusText.Text = $"Achievements — You: {cmp.MineUnlocked}/{cmp.Total} • {f.Username}: {cmp.FriendUnlocked}/{cmp.Total}";
+                            StatusText.Text = $"Achievements - You: {cmp.MineUnlocked}/{cmp.Total} • {f.Username}: {cmp.FriendUnlocked}/{cmp.Total}";
                         }
                         catch (Exception ex) { StatusText.Text = ex.Message; }
                     };
@@ -1489,7 +1489,7 @@ public partial class MainWindow : Window
             };
             foreach (var it in seq)
             {
-                var cb = new CheckBox { Content = $"{it.GameTitle} — {it.ItemName} ({it.SizeText})", IsChecked = selectedIds.Contains(it.Id), Margin = new Thickness(0, 2, 0, 2) };
+                var cb = new CheckBox { Content = $"{it.GameTitle} - {it.ItemName} ({it.SizeText})", IsChecked = selectedIds.Contains(it.Id), Margin = new Thickness(0, 2, 0, 2) };
                 cb.Checked += (_, _) => { selectedIds.Add(it.Id); startBtn.IsEnabled = selectedIds.Count > 0; };
                 cb.Unchecked += (_, _) => { selectedIds.Remove(it.Id); startBtn.IsEnabled = selectedIds.Count > 0; };
                 checks.Add((cb, it));
@@ -1521,7 +1521,7 @@ public partial class MainWindow : Window
             var chosen = allItems.Where(it => selectedIds.Contains(it.Id)).ToList();
             dlg.Close();
             foreach (var it in chosen)
-                await StartResumableDownloadAsync(it.ProductId, $"{it.GameTitle} — {it.ItemName}", it.Downlink);
+                await StartResumableDownloadAsync(it.ProductId, $"{it.GameTitle} - {it.ItemName}", it.Downlink);
         };
 
         sp.Children.Add(summary);
@@ -1588,7 +1588,7 @@ public partial class MainWindow : Window
             loadedFriends = res.Friends;
             status.Text = res.Friends.Count == 0 ? "No friends found." : $"{res.Friends.Count} friends • {invs.Invitations.Count} pending requests";
             list.ItemsSource = res.Friends.Select(f =>
-                string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} — Playing {f.GameTitle}"
+                string.IsNullOrEmpty(f.GameTitle) ? $"{f.Username} ({f.Status})" : $"{f.Username} - Playing {f.GameTitle}"
             ).ToList();
             invHost.Children.Clear();
             foreach (var inv in invs.Invitations.Where(i => i.Direction == "incoming"))

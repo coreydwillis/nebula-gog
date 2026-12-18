@@ -123,6 +123,21 @@ class TestPlatformParity(unittest.TestCase):
                             broken.append(f"{path.name}:{node.lineno} -> {mod_name}.{alias.name}")
         self.assertEqual(broken, [], f"Broken core imports found: {broken}")
 
+    def test_no_em_dashes_in_app_or_docs(self) -> None:
+        offenders: list[str] = []
+        roots = [ROOT / "nebula_app", ROOT / "platforms", ROOT / "packaging", ROOT / "docs"]
+        targets: list[Path] = list(ROOT.glob("*.md"))
+        for r in roots:
+            if r.is_dir():
+                targets.extend(p for p in r.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+        for path in sorted(targets):
+            if path.suffix not in (".py", ".swift", ".cs", ".xaml", ".md", ".xml", ".json", ".css", ".sh", ".ps1", ".in", ".desktop"):
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "\u2014" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], f"Em dashes found in: {offenders}")
+
 
 if __name__ == "__main__":
     unittest.main()

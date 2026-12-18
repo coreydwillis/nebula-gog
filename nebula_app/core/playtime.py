@@ -154,7 +154,7 @@ def track_process_playtime(
                         from .notifications import send_desktop_notification
 
                         send_desktop_notification(
-                            f"{game_title} — Cloud Saves Synced",
+                            f"{game_title} - Cloud Saves Synced",
                             f"Uploaded {up}, downloaded {down} save file(s) to GOG Cloud.",
                         )
             except Exception:

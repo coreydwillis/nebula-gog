@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.40" date="2026-12-18">
+      <description>
+        <p>Removed all em dashes across Linux, macOS, and Windows UI code, core strings, and documentation, and added a regression test enforcing zero em dashes repo-wide.</p>
+      </description>
+    </release>
     <release version="0.4.39" date="2026-12-18">
       <description>
         <p>Fixed hero Install button and multi-part Windows GOG installer (.exe + .bin) detection across Linux, macOS, and Windows: added find_installer_parts() to match Part 2+ .bin files even when GOG omits the version string on .bin parts, and passed all installer parts from the hero Install flow so Inno Setup never prompts for missing .bin files.</p>

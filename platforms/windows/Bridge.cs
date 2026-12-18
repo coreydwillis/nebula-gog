@@ -40,8 +40,8 @@ public sealed class GameRecord
     [JsonPropertyName("companions")] public List<CompanionRecord> Companions { get; set; } = new();
 
     public string StatusText => Installed ? "Installed" : "GOG Library";
-    public string TagsText => Tags.Count > 0 ? string.Join(", ", Tags) : "—";
-    public string RatingText => Rating > 0 ? new string('★', Rating) + new string('☆', 5 - Rating) : "—";
+    public string TagsText => Tags.Count > 0 ? string.Join(", ", Tags) : "-";
+    public string RatingText => Rating > 0 ? new string('★', Rating) + new string('☆', 5 - Rating) : "-";
     public string PlatformText
     {
         get
@@ -50,7 +50,7 @@ public sealed class GameRecord
             if (WorksOnWindows) parts.Add("Windows");
             if (WorksOnLinux) parts.Add("Linux");
             if (WorksOnMac) parts.Add("macOS");
-            return parts.Count > 0 ? string.Join(", ", parts) : "—";
+            return parts.Count > 0 ? string.Join(", ", parts) : "-";
         }
     }
 }

@@ -1,7 +1,7 @@
 """Native GOG Linux .sh (Makeself + MojoSetup + ZIP) inspector and installer.
 
 Reads metadata, EULA text, icon/splash art, and game payloads directly from the
-appended ZIP archive inside GOG .sh installers—no chmod +x, no GTK2/MojoSetup,
+appended ZIP archive inside GOG .sh installers: no chmod +x, no GTK2/MojoSetup,
 no terminal EULA 'y' spam, and native handling of GOG split_files without yad.
 """
 from __future__ import annotations

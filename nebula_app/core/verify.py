@@ -26,7 +26,7 @@ class VerifyReport:
                 parts.append(f"repaired {self.repaired_files}")
             if self.fixed_permissions:
                 parts.append(f"fixed {self.fixed_permissions} permissions")
-            return " • ".join(parts) + " — all good!"
+            return " • ".join(parts) + " - all good!"
         return "; ".join(self.issues)
 
 

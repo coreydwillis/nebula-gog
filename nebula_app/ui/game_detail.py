@@ -831,8 +831,8 @@ class GameDetailView(Gtk.ScrolledWindow):
             summary = f"You: {res['mine_unlocked']}/{res['total']}  •  {friend_name}: {res['friend_unlocked']}/{res['total']}"
             c_rows = []
             for it in items[:50]:
-                m_str = "You ✓" if it["mine_unlocked"] else "You —"
-                f_str = f"{friend_name} ✓" if it["friend_unlocked"] else f"{friend_name} —"
+                m_str = "You ✓" if it["mine_unlocked"] else "You -"
+                f_str = f"{friend_name} ✓" if it["friend_unlocked"] else f"{friend_name} -"
                 c_rows.append(action_row(it["name"], f"{m_str}  •  {f_str}"))
             body.append(group(summary, "", *c_rows))
             return False
@@ -948,7 +948,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             badge = "Verified Owner • " if rev.verified_owner else ""
             header = f"{rev.author} ({rev.rating:.1f}★)"
             if rev.title:
-                header = f"{rev.title} — {header}"
+                header = f"{rev.title} - {header}"
             body_preview = (rev.body[:240] + "…") if len(rev.body) > 240 else rev.body
             exp.add_row(action_row(header, f"{badge}{body_preview}"))
         self.reviews_box.append(group("GOG Community Reviews", "", exp))
@@ -1100,7 +1100,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     ) -> None:
         set_pinned_build(game_key, build)
         if build is None:
-            self.on_toast("Cleared version pin — tracking latest build.")
+            self.on_toast("Cleared version pin - tracking latest build.")
         else:
             self.on_toast(f"Pinned to {build.version_name or build.build_id}")
         self._render_builds(builds, game_key, installed_version, gen)
@@ -1135,7 +1135,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                 chips_flow.append(chip)
         else:
             chips_flow.append(
-                Gtk.Label(label="No tags yet — add tags below to organize and filter your library.", css_classes=["dim-label", "caption"], xalign=0)
+                Gtk.Label(label="No tags yet - add tags below to organize and filter your library.", css_classes=["dim-label", "caption"], xalign=0)
             )
 
         tags_row = Adw.PreferencesRow(activatable=False, child=chips_flow)

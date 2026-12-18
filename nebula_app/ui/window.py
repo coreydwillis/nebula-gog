@@ -100,7 +100,7 @@ class _GameRow(GObject.Object):
 
     @property
     def genre_text(self) -> str:
-        return self.entry.category or "—"
+        return self.entry.category or "-"
 
     @property
     def platform_text(self) -> str:
@@ -109,7 +109,7 @@ class _GameRow(GObject.Object):
             parts.append("Linux")
         if self.entry.works_on_windows:
             parts.append("Windows")
-        return ", ".join(parts) if parts else "—"
+        return ", ".join(parts) if parts else "-"
 
     @property
     def status_text(self) -> str:
@@ -121,11 +121,11 @@ class _GameRow(GObject.Object):
 
     @property
     def version_text(self) -> str:
-        return self.entry.version or "—"
+        return self.entry.version or "-"
 
     @property
     def tags_text(self) -> str:
-        return ", ".join(self.entry.tags) if self.entry.tags else "—"
+        return ", ".join(self.entry.tags) if self.entry.tags else "-"
 
     @property
     def rating_text(self) -> str:
@@ -133,7 +133,7 @@ class _GameRow(GObject.Object):
 
     @property
     def playtime_text(self) -> str:
-        return format_playtime(self.entry.playtime_seconds) if self.entry.playtime_seconds else "—"
+        return format_playtime(self.entry.playtime_seconds) if self.entry.playtime_seconds else "-"
 
     @property
     def location_text(self) -> str:
@@ -350,7 +350,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             title=f"Welcome to {APP_NAME}",
             description=(
                 "Sign in to your GOG account to browse and download your library, "
-                "or install any local GOG .sh or .exe installer right away — no terminal required."
+                "or install any local GOG .sh or .exe installer right away - no terminal required."
             ),
         )
 
@@ -2967,7 +2967,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             for c in sel:
                 safe_game = "".join(ch for ch in c.game_title if ch not in '<>:"/\\|?*').strip(" .") or f"game_{c.product_id}"
                 dm.enqueue(
-                    title=f"{c.game_title} — {c.item_name}",
+                    title=f"{c.game_title} - {c.item_name}",
                     url=c.downlink,
                     dest_dir=target_root / safe_game,
                     product_id=c.product_id,
