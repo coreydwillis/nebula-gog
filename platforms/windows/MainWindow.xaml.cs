@@ -223,7 +223,7 @@ public partial class MainWindow : Window
         {
             var res = await NebulaBridge.RunAsync<ActionResultResponse>("send-game-invite", _dockedChatFriend.UserId, _selectedGame.ProductId.ToString());
             StatusText.Text = res.Ok ? $"Invited {_dockedChatFriend.Username} to {_selectedGame.Title}." : res.Message;
-            if (res.Ok) await LoadDockedChatMessagesAsync();
+            if (res.Ok) await ReloadDockedChatAsync();
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
@@ -238,7 +238,7 @@ public partial class MainWindow : Window
             if (res.Ok)
             {
                 CloseDockedChat_Click(sender, e);
-                await LoadSidebarFriendsAsync();
+                await RefreshSidebarFriendsAsync();
             }
         }
         catch (Exception ex) { StatusText.Text = ex.Message; }
