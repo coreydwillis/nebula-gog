@@ -32,12 +32,15 @@ struct GameItem: Identifiable, Decodable, Hashable {
     let last_played: Double
     let playtime_text: String
     let companions: [CompanionItem]
+    let mac_arch: String
+    let mac_compat_warning: String
 
     enum CodingKeys: String, CodingKey {
         case key, title, product_id, version, category
         case works_on_linux, works_on_windows, works_on_mac
         case installed, install_dir, cover_url, tags, rating, notes
         case hidden, launch_args, env_vars, last_played, playtime_text, companions
+        case mac_arch, mac_compat_warning
     }
 
     init(from decoder: Decoder) throws {
@@ -62,6 +65,8 @@ struct GameItem: Identifiable, Decodable, Hashable {
         last_played = try c.decodeIfPresent(Double.self, forKey: .last_played) ?? 0.0
         playtime_text = try c.decodeIfPresent(String.self, forKey: .playtime_text) ?? ""
         companions = try c.decodeIfPresent([CompanionItem].self, forKey: .companions) ?? []
+        mac_arch = try c.decodeIfPresent(String.self, forKey: .mac_arch) ?? ""
+        mac_compat_warning = try c.decodeIfPresent(String.self, forKey: .mac_compat_warning) ?? ""
     }
 
     var platformText: String {

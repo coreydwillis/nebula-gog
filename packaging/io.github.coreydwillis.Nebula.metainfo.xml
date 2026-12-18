@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.16" date="2026-12-18">
+      <description>
+        <p>Detects 32-bit and Intel-only (x86_64) macOS .app binaries via Mach-O header inspection and flags games with 32-bit or macOS 28 Rosetta 2 deprecation warnings.</p>
+      </description>
+    </release>
     <release version="0.4.15" date="2026-12-18">
       <description>
         <p>Detects installed macOS native .app bundles in /Applications, ~/Applications, and ~/Games so installed macOS games show the Play button, supports direct .app bundle launching, and auto-refreshes the library when returning from a macOS .pkg/.dmg installer.</p>

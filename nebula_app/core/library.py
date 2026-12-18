@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import platform
+import plistlib
 import re
 import shutil
+import struct
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +50,8 @@ class GameEntry:
     custom_cover: str = ""
     playtime_seconds: int = 0
     last_played: float = 0.0
+    mac_arch: str = ""
+    mac_compat_warning: str = ""
 
     @property
     def has_local_linux(self) -> bool:
@@ -70,6 +74,99 @@ def _pretty_title(path: Path) -> str:
     stem = re.sub(r"^(gog_|setup_)", "", stem, flags=re.IGNORECASE)
     stem = re.sub(r"_[0-9][0-9._-]+$", "", stem)
     return stem.replace("_", " ").strip().title() or path.stem
+
+
+def _parse_macho_archs(exe_path: Path) -> set[str]:
+    """Reads Mach-O header magic/cputype from a macOS executable without spawning tools."""
+    archs: set[str] = set()
+    try:
+        data = exe_path.read_bytes()[:512]
+    except OSError:
+        return archs
+    if len(data) < 8:
+        return archs
+    magic_be = struct.unpack(">I", data[:4])[0]
+    magic_le = struct.unpack("<I", data[:4])[0]
+
+    def _cpu_name(cputype: int) -> str:
+        if cputype == 0x0100000C:
+            return "arm64"
+        if cputype == 0x01000007:
+            return "x86_64"
+        if cputype in (0x00000007, 0x00000012):
+            return "32bit"
+        return ""
+
+    if magic_be == 0xCAFEBABE:
+        nfat = min(struct.unpack(">I", data[4:8])[0], 16)
+        for i in range(nfat):
+            off = 8 + i * 20
+            if off + 4 > len(data):
+                break
+            cpu = struct.unpack(">I", data[off : off + 4])[0]
+            name = _cpu_name(cpu)
+            if name:
+                archs.add(name)
+    elif magic_le in (0xFEEDFACE, 0xFEEDFACF):
+        cpu = struct.unpack("<I", data[4:8])[0]
+        name = _cpu_name(cpu) or ("32bit" if magic_le == 0xFEEDFACE else "")
+        if name:
+            archs.add(name)
+    elif magic_be in (0xFEEDFACE, 0xFEEDFACF):
+        cpu = struct.unpack(">I", data[4:8])[0]
+        name = _cpu_name(cpu) or ("32bit" if magic_be == 0xFEEDFACE else "")
+        if name:
+            archs.add(name)
+    return archs
+
+
+def detect_macos_app_arch(app_or_dir: Path) -> tuple[str, str]:
+    """Detects macOS .app binary architecture and macOS 28+ compatibility warning."""
+    app = app_or_dir
+    if app.suffix.lower() != ".app" and app.is_dir():
+        apps = sorted(p for p in app.glob("*.app") if p.is_dir())
+        if not apps:
+            return ("", "")
+        app = apps[0]
+    if not (app / "Contents/MacOS").is_dir():
+        return ("", "")
+
+    exe_path: Path | None = None
+    plist_path = app / "Contents/Info.plist"
+    if plist_path.is_file():
+        try:
+            with plist_path.open("rb") as fh:
+                info = plistlib.load(fh)
+            exe_name = str(info.get("CFBundleExecutable") or "")
+            if exe_name:
+                cand = app / "Contents/MacOS" / exe_name
+                if cand.is_file():
+                    exe_path = cand
+        except Exception:
+            pass
+    if exe_path is None:
+        files = sorted(p for p in (app / "Contents/MacOS").iterdir() if p.is_file())
+        if files:
+            exe_path = files[0]
+    if exe_path is None:
+        return ("", "")
+
+    archs = _parse_macho_archs(exe_path)
+    if "arm64" in archs and "x86_64" in archs:
+        return ("universal", "")
+    if "arm64" in archs:
+        return ("arm64", "")
+    if "x86_64" in archs:
+        return (
+            "intel64",
+            "Intel-only (x86_64 / Rosetta 2): no native Apple Silicon binary; will stop running when Rosetta 2 is removed in macOS 28.",
+        )
+    if "32bit" in archs:
+        return (
+            "32bit",
+            "32-bit macOS app: incompatible with modern macOS (and macOS 28+). Consider running the Windows version via Wine + Metal Compatibility.",
+        )
+    return ("", "")
 
 
 def scan_local_installers(folder: Path) -> list[Path]:
@@ -197,6 +294,11 @@ def build_library(
                     entry.install_dir = str(app)
                     entry.runner_kind = "native"
                     entry.works_on_mac = True
+                if not entry.mac_arch:
+                    entry.mac_arch, entry.mac_compat_warning = detect_macos_app_arch(app)
+        for entry in by_key.values():
+            if entry.installed and entry.install_dir and not entry.mac_arch:
+                entry.mac_arch, entry.mac_compat_warning = detect_macos_app_arch(Path(entry.install_dir))
 
     tags_map = load_all_tags()
     meta_map = load_all_user_meta()

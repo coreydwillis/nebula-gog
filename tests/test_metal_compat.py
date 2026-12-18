@@ -1,9 +1,11 @@
+import plistlib
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from nebula_app.core import metal_compat
+from nebula_app.core import library, metal_compat
 
 
 class MetalCompatTests(unittest.TestCase):
@@ -53,6 +55,35 @@ class MetalCompatTests(unittest.TestCase):
             "metal_hud_enabled",
         ):
             self.assertIn(key, status)
+
+    def test_detect_macos_app_arch_flags_32bit_and_intel64(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def make_app(name: str, header: bytes) -> Path:
+                app = root / f"{name}.app"
+                macos = app / "Contents/MacOS"
+                macos.mkdir(parents=True)
+                with (app / "Contents/Info.plist").open("wb") as fh:
+                    plistlib.dump({"CFBundleExecutable": name}, fh)
+                (macos / name).write_bytes(header + b"\x00" * 32)
+                return app
+
+            app32 = make_app("OldGame", struct.pack("<II", 0xFEEDFACE, 0x00000007))
+            arch32, warn32 = library.detect_macos_app_arch(app32)
+            self.assertEqual(arch32, "32bit")
+            self.assertIn("32-bit", warn32)
+
+            app_intel = make_app("IntelGame", struct.pack("<II", 0xFEEDFACF, 0x01000007))
+            arch_intel, warn_intel = library.detect_macos_app_arch(app_intel)
+            self.assertEqual(arch_intel, "intel64")
+            self.assertIn("macOS 28", warn_intel)
+
+            fat_hdr = struct.pack(">II", 0xCAFEBABE, 2) + struct.pack(">IIIII", 0x01000007, 3, 0, 0, 0) + struct.pack(">IIIII", 0x0100000C, 0, 0, 0, 0)
+            app_uni = make_app("UniversalGame", fat_hdr)
+            arch_uni, warn_uni = library.detect_macos_app_arch(app_uni)
+            self.assertEqual(arch_uni, "universal")
+            self.assertEqual(warn_uni, "")
 
 
 if __name__ == "__main__":

@@ -1130,6 +1130,13 @@ struct GameDetailPane: View {
                             if game.works_on_mac {
                                 Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
                             }
+                            if !game.mac_compat_warning.isEmpty {
+                                Text(game.mac_arch == "32bit" ? "32-bit ⚠" : "Intel (macOS 28 ⚠)")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background((game.mac_arch == "32bit" ? Color.red : Color.orange).opacity(0.2), in: Capsule())
+                                    .foregroundStyle(game.mac_arch == "32bit" ? .red : .orange)
+                            }
                             if game.works_on_windows {
                                 Text("Windows").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
                             }
@@ -1172,6 +1179,19 @@ struct GameDetailPane: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                if !game.mac_compat_warning.isEmpty {
+                    GroupBox(game.mac_arch == "32bit" ? "32-bit macOS Compatibility Warning" : "macOS 28 Compatibility Warning") {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(game.mac_arch == "32bit" ? .red : .orange)
+                            Text(game.mac_compat_warning)
+                                .font(.caption)
+                            Spacer()
+                        }
+                        .padding(4)
+                    }
                 }
 
                 if game.works_on_windows && !game.works_on_mac {
