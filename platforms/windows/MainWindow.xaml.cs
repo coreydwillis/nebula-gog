@@ -1267,7 +1267,7 @@ public partial class MainWindow : Window
         else if (ctrl && e.Key == System.Windows.Input.Key.OemComma)
         {
             e.Handled = true;
-            PrefsButton_Click(sender, new RoutedEventArgs());
+            PreferencesButton_Click(sender, new RoutedEventArgs());
         }
         else if (e.Key == System.Windows.Input.Key.Escape && !string.IsNullOrEmpty(SearchBox.Text))
         {
