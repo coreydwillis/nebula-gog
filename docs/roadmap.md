@@ -14,9 +14,9 @@
 - Linux Wine/Proton discovery + GE-Proton downloader; macOS Wine + open-source DXVK (DX9→Metal) & DXMT (DX11→Metal) compatibility + 32-bit / macOS 28 `.app` detection; and **DOSBox Staging** detection & one-click installer for Apple Silicon, Windows x64, and Linux
 - Built-in Downloads Manager (pause/resume/cancel), `.zip` Backup/Restore, and automatic self-updater
 - Extensible Recommended Enhancements & GOG Mods system with GitHub update flagging and Launch-on-Play
+- Steam non-Steam shortcut export (`shortcuts.vdf` + `config/grid/` cover & hero art) with headless `--launch` support for SteamOS / Bazzite Gaming Mode, macOS, and Windows
 
 ## Planned
 
 - Automated release screenshots in light and dark themes
 - Multi-language UI translations
-- Steam non-Steam shortcut export for SteamOS / Bazzite Gaming Mode

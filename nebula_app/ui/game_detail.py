@@ -84,6 +84,11 @@ from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa
 from ..core.playtime import format_playtime, get_playtime, mark_played, track_process_playtime  # noqa: E402
 from ..core.runner import launch_installed_game  # noqa: E402
 from ..core.shortcut import create_shortcut, remove_shortcut, shortcut_exists  # noqa: E402
+from ..core.steam_shortcuts import (  # noqa: E402
+    add_steam_shortcut,
+    is_steam_shortcut_installed,
+    remove_steam_shortcut,
+)
 from ..core.tags import add_game_tag, all_known_tags, get_game_tags, remove_game_tag  # noqa: E402
 from ..core.user_data import (  # noqa: E402
     clear_custom_cover,
@@ -292,6 +297,29 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
             shortcut_row.connect("notify::active", self._on_shortcut_toggled)
 
+            steam_row = Adw.SwitchRow(
+                title="Steam Library Shortcut",
+                subtitle="Add to Steam / Gaming Mode with cover art (tracks playtime & cloud saves).",
+                active=is_steam_shortcut_installed(entry.key, entry.title),
+            )
+
+            def _on_steam_toggled(row: Adw.SwitchRow, _pspec, e: GameEntry = entry) -> None:
+                if row.get_active():
+                    res = add_steam_shortcut(
+                        e.key,
+                        e.title,
+                        e.install_dir,
+                        product_id=e.product_id,
+                    )
+                    if not res.get("ok"):
+                        row.set_active(False)
+                    self.on_toast(res.get("message") or "Updated Steam shortcut.")
+                else:
+                    res = remove_steam_shortcut(e.key, e.title)
+                    self.on_toast(res.get("message") or "Removed Steam shortcut.")
+
+            steam_row.connect("notify::active", _on_steam_toggled)
+
             pt_secs, _ = get_playtime(entry.key)
             um = get_user_meta(entry.key)
             verify_btn = button("Verify & Repair", lambda e=entry: self._on_verify(e))
@@ -318,6 +346,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                 launch_exp,
                 action_row("File Integrity", "Check permissions and verify installed files.", verify_btn),
                 shortcut_row,
+                steam_row,
                 action_row("Remove Game", "Deletes the game files and shortcut.", uninstall_btn),
             ]
             self.body.append(group("Installation", "", *rows))

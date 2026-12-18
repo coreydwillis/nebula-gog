@@ -1,0 +1,103 @@
+"""Unit tests for Steam non-Steam shortcut exporter (binary shortcuts.vdf + grid art)."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from nebula_app.core.steam_shortcuts import (
+    add_steam_shortcut,
+    compute_steam_appid,
+    encode_binary_vdf,
+    is_steam_shortcut_installed,
+    parse_binary_vdf,
+    remove_steam_shortcut,
+)
+
+
+class TestSteamShortcuts(unittest.TestCase):
+    def test_binary_vdf_round_trip_preserves_existing_entries(self) -> None:
+        original = {
+            "shortcuts": {
+                "0": {
+                    "appid": 2147483649,
+                    "AppName": "Existing Non-Steam App",
+                    "Exe": '"/usr/bin/mygame"',
+                    "StartDir": '"/home/user/games"',
+                    "LaunchOptions": "--fullscreen",
+                    "AllowOverlay": 1,
+                    "tags": {"0": "Favorites"},
+                }
+            }
+        }
+        raw = encode_binary_vdf(original)
+        parsed = parse_binary_vdf(raw)
+        self.assertEqual(parsed["shortcuts"]["0"]["AppName"], "Existing Non-Steam App")
+        self.assertEqual(parsed["shortcuts"]["0"]["appid"], 2147483649)
+        self.assertEqual(parsed["shortcuts"]["0"]["tags"]["0"], "Favorites")
+
+    def test_compute_steam_appid_sets_high_bit(self) -> None:
+        appid = compute_steam_appid('"/usr/bin/flatpak"', "Psychonauts")
+        self.assertTrue(appid & 0x80000000)
+        self.assertEqual(appid, compute_steam_appid('"/usr/bin/flatpak"', "Psychonauts"))
+
+    def test_add_check_and_remove_shortcut_with_grid_art(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "userdata" / "12345" / "config"
+            cfg_dir.mkdir(parents=True)
+            vdf_path = cfg_dir / "shortcuts.vdf"
+            # Seed with an unrelated shortcut to verify it is preserved
+            vdf_path.write_bytes(
+                encode_binary_vdf(
+                    {
+                        "shortcuts": {
+                            "0": {
+                                "appid": 2147483650,
+                                "AppName": "Other Game",
+                                "Exe": '"/bin/other"',
+                                "StartDir": '"/tmp"',
+                                "tags": {"0": "Other"},
+                            }
+                        }
+                    }
+                )
+            )
+            cover = Path(tmp) / "cover.jpg"
+            cover.write_bytes(b"\xff\xd8\xff\xe0fakejpg")
+
+            self.assertFalse(is_steam_shortcut_installed("gog-1207658924", "Psychonauts", config_dirs=[cfg_dir]))
+
+            res = add_steam_shortcut(
+                "gog-1207658924",
+                "Psychonauts",
+                Path(tmp) / "Psychonauts",
+                product_id=1207658924,
+                cover_path=cover,
+                config_dirs=[cfg_dir],
+            )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["added"])
+            self.assertTrue(is_steam_shortcut_installed("gog-1207658924", "Psychonauts", config_dirs=[cfg_dir]))
+            self.assertTrue((cfg_dir / "shortcuts.vdf.nebula.bak").is_file())
+
+            # Verify both existing and new shortcuts exist and grid art was copied
+            parsed = parse_binary_vdf(vdf_path.read_bytes())
+            names = [e["AppName"] for e in parsed["shortcuts"].values()]
+            self.assertIn("Other Game", names)
+            self.assertIn("Psychonauts", names)
+            appid = res["appid"]
+            self.assertTrue((cfg_dir / "grid" / f"{appid}p.jpg").is_file())
+            self.assertTrue((cfg_dir / "grid" / f"{appid}_hero.jpg").is_file())
+
+            # Remove should delete only Psychonauts + its grid art, keeping Other Game
+            rm = remove_steam_shortcut("gog-1207658924", "Psychonauts", config_dirs=[cfg_dir])
+            self.assertTrue(rm["ok"])
+            self.assertFalse(is_steam_shortcut_installed("gog-1207658924", "Psychonauts", config_dirs=[cfg_dir]))
+            parsed_after = parse_binary_vdf(vdf_path.read_bytes())
+            names_after = [e["AppName"] for e in parsed_after["shortcuts"].values()]
+            self.assertEqual(names_after, ["Other Game"])
+            self.assertFalse((cfg_dir / "grid" / f"{appid}p.jpg").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -23,7 +23,47 @@ def main(argv: list[str] | None = None) -> int:
         choices=("system", "light", "dark"),
         help="Override color scheme.",
     )
+    parser.add_argument(
+        "--launch",
+        metavar="GAME_KEY",
+        help="Headlessly launch an installed GOG game by key (used by Steam shortcuts).",
+    )
     args, remaining = parser.parse_known_args(argv)
+
+    if args.launch:
+        from .core.config import load_config, load_installed_games
+        from .core.playtime import track_process
+        from .core.runner import discover_runners, launch_game, pick_default_runner
+        from .core.user_data import get_user_meta
+
+        installed = load_installed_games()
+        rec = installed.get(args.launch)
+        if not rec or not rec.get("install_dir"):
+            print(f"Nebula: installed game '{args.launch}' not found.", file=sys.stderr)
+            return 1
+        install_dir = Path(rec["install_dir"])
+        title = rec.get("title") or args.launch
+        pid = int(rec.get("product_id") or 0)
+        um = get_user_meta(args.launch)
+        cfg = load_config()
+        runners = discover_runners()
+        runner = pick_default_runner(runners, cfg.get("default_runner", "newest-proton"))
+        proc = launch_game(
+            install_dir,
+            runner=runner,
+            extra_args=um.launch_args,
+            env_vars_text=um.env_vars,
+            product_id=pid,
+            game_key=args.launch,
+        )
+        track_process(
+            args.launch,
+            proc,
+            product_id=pid,
+            game_title=title,
+            install_dir=install_dir,
+        )
+        return int(proc.wait() or 0)
 
     import gi
 

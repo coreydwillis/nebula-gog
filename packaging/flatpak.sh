@@ -47,6 +47,7 @@ flatpak build-finish "$app" --command=nebula \
     --filesystem=~/Games:create --filesystem=xdg-download:ro \
     --filesystem=~/.local/share/Steam/compatibilitytools.d:ro \
     --filesystem=~/.steam/root/compatibilitytools.d:ro \
+    --filesystem=~/.local/share/Steam/userdata:rw \
     --filesystem=~/.config/lgogdownloader:ro
 
 flatpak build-export "$work/repo" "$app" stable

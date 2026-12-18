@@ -757,16 +757,30 @@ public partial class MainWindow : Window
             DetailPanel.Children.Add(csRow);
         }
 
-        // Verify & Repair
+        // Verify & Repair + Steam Shortcut
         if (game.Installed && !string.IsNullOrEmpty(game.InstallDir))
         {
-            var verBtn = new Button { Content = "Verify & Repair Files", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+            var instRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var verBtn = new Button { Content = "Verify & Repair Files", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
             verBtn.Click += async (_, _) =>
             {
                 var rep = await NebulaBridge.RunAsync<VerifyResponse>("verify", game.InstallDir);
                 MessageBox.Show(rep.Summary, "Verify & Repair", MessageBoxButton.OK, MessageBoxImage.Information);
             };
-            DetailPanel.Children.Add(verBtn);
+            var steamBtn = new Button { Content = "Add to Steam", Padding = new Thickness(10, 4, 10, 4) };
+            steamBtn.Click += async (_, _) =>
+            {
+                try
+                {
+                    var sr = await NebulaBridge.RunAsync<ActionResultResponse>("steam-shortcut", game.Key, game.Title, game.InstallDir, "--product-id", game.ProductId.ToString());
+                    StatusText.Text = sr.Message;
+                    MessageBox.Show(sr.Message, "Steam Shortcut", MessageBoxButton.OK, sr.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                }
+                catch (Exception ex) { MessageBox.Show(ex.Message, "Steam Shortcut", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            };
+            instRow.Children.Add(verBtn);
+            instRow.Children.Add(steamBtn);
+            DetailPanel.Children.Add(instRow);
         }
 
         // Async store metadata, achievements & optional account details

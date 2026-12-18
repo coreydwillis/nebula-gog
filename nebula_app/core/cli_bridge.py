@@ -99,6 +99,11 @@ from .library_sync import (
 )
 from .playtime import format_playtime, merge_cloud_playtime, track_process_playtime
 from .dosbox import dosbox_staging_status, install_dosbox_staging
+from .steam_shortcuts import (
+    add_steam_shortcut,
+    is_steam_shortcut_installed,
+    remove_steam_shortcut,
+)
 from .metal_compat import (
     install_dxmt,
     install_dxvk,
@@ -782,6 +787,19 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
     return {"pid": proc.pid}
 
 
+def _cmd_steam_shortcut(args: argparse.Namespace) -> Any:
+    if args.check:
+        return {"installed": is_steam_shortcut_installed(args.game_key, args.title)}
+    if args.remove:
+        return remove_steam_shortcut(args.game_key, args.title)
+    return add_steam_shortcut(
+        args.game_key,
+        args.title,
+        args.install_dir,
+        product_id=int(getattr(args, "product_id", 0) or 0),
+    )
+
+
 def _cmd_backup_export(args: argparse.Namespace) -> Any:
     s = export_backup(Path(args.dest))
     return {"files": s.files_count, "covers": s.covers_count, "path": str(s.path)}
@@ -974,6 +992,15 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--game-title", default="")
     p_run.add_argument("--wait", action="store_true")
     p_run.set_defaults(fn=_cmd_launch)
+
+    p_ss = sub.add_parser("steam-shortcut")
+    p_ss.add_argument("game_key")
+    p_ss.add_argument("title")
+    p_ss.add_argument("install_dir", nargs="?", default="")
+    p_ss.add_argument("--product-id", type=int, default=0)
+    p_ss.add_argument("--remove", action="store_true")
+    p_ss.add_argument("--check", action="store_true")
+    p_ss.set_defaults(fn=_cmd_steam_shortcut)
 
     p_be = sub.add_parser("backup-export")
     p_be.add_argument("dest")

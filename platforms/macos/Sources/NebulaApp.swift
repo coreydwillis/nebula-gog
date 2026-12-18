@@ -1202,6 +1202,18 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    func toggleSteamShortcut(_ game: GameItem, remove: Bool = false) {
+        guard !game.install_dir.isEmpty else { return }
+        Task.detached {
+            var args = ["steam-shortcut", game.key, game.title, game.install_dir, "--product-id", "\(game.product_id)"]
+            if remove { args.append("--remove") }
+            let res = try? NebulaBridge.shared.run(args, as: ActionResultPayload.self)
+            await MainActor.run {
+                self.detailStatus = res?.message ?? (remove ? "Removed Steam shortcut." : "Added Steam shortcut.")
+            }
+        }
+    }
+
     func addTag(_ game: GameItem, tag: String) {
         let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
@@ -1721,6 +1733,7 @@ struct GameDetailPane: View {
                         HStack {
                             Text(game.install_dir).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Spacer()
+                            Button("Add to Steam") { vm.toggleSteamShortcut(game, remove: false) }
                             Button("Verify & Repair") { vm.verifyGame(game) }
                         }
                         .padding(4)

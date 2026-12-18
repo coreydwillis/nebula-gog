@@ -32,6 +32,7 @@ nebula-gog/
 │   │   ├── backup.py           # Portable .zip backup export & restore
 │   │   ├── playtime.py         # Local & GOG Cloud playtime + last-played tracking
 │   │   ├── verify.py           # Verify & Repair engine
+│   │   ├── steam_shortcuts.py  # Steam binary shortcuts.vdf & grid artwork exporter
 │   │   ├── notifications.py    # Desktop notifications for friend presence & events
 │   │   ├── selfupdate.py       # GitHub Releases update checker & self-updater
 │   │   └── cli_bridge.py       # JSON CLI bridge for macOS SwiftUI and Windows WPF

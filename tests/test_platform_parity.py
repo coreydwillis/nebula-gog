@@ -61,6 +61,7 @@ class TestPlatformParity(unittest.TestCase):
             "saved-view",
             "set-meta",
             "verify",
+            "steam-shortcut",
             "launch",
             "backup-export",
             "backup-import",
