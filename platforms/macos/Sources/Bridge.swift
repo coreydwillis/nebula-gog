@@ -33,6 +33,37 @@ struct GameItem: Identifiable, Decodable, Hashable {
     let playtime_text: String
     let companions: [CompanionItem]
 
+    enum CodingKeys: String, CodingKey {
+        case key, title, product_id, version, category
+        case works_on_linux, works_on_windows, works_on_mac
+        case installed, install_dir, cover_url, tags, rating, notes
+        case hidden, launch_args, env_vars, last_played, playtime_text, companions
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        title = try c.decode(String.self, forKey: .title)
+        product_id = try c.decodeIfPresent(Int.self, forKey: .product_id) ?? 0
+        version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
+        category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
+        works_on_linux = try c.decodeIfPresent(Bool.self, forKey: .works_on_linux) ?? false
+        works_on_windows = try c.decodeIfPresent(Bool.self, forKey: .works_on_windows) ?? false
+        works_on_mac = try c.decodeIfPresent(Bool.self, forKey: .works_on_mac) ?? false
+        installed = try c.decodeIfPresent(Bool.self, forKey: .installed) ?? false
+        install_dir = try c.decodeIfPresent(String.self, forKey: .install_dir) ?? ""
+        cover_url = try c.decodeIfPresent(String.self, forKey: .cover_url) ?? ""
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        rating = try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+        launch_args = try c.decodeIfPresent(String.self, forKey: .launch_args) ?? ""
+        env_vars = try c.decodeIfPresent(String.self, forKey: .env_vars) ?? ""
+        last_played = try c.decodeIfPresent(Double.self, forKey: .last_played) ?? 0.0
+        playtime_text = try c.decodeIfPresent(String.self, forKey: .playtime_text) ?? ""
+        companions = try c.decodeIfPresent([CompanionItem].self, forKey: .companions) ?? []
+    }
+
     var platformText: String {
         var parts: [String] = []
         if works_on_mac { parts.append("macOS") }

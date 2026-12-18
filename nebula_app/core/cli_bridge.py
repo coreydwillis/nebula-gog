@@ -24,7 +24,7 @@ from .bulk_backup import compute_backup_space, scan_account_backup_items
 from .cloud_saves import auto_sync_cloud_saves, open_cloud_session, sync_cloud_saves
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
 from .companions import find_companion_for_game, find_companions_for_game
-from .config import ALL_DETAILS_COLUMNS, load_config, nebula_downloads_dir, save_config
+from .config import ALL_DETAILS_COLUMNS, load_config, nebula_downloads_dir, reset_all_data, save_config
 from .dlc_manager import (
     fetch_game_dlcs_and_languages,
     record_dlc_installed,
@@ -485,6 +485,11 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     return cfg
 
 
+def _cmd_reset_all(_args: argparse.Namespace) -> Any:
+    reset_all_data()
+    return {"reset": True}
+
+
 def _cmd_check_update(_args: argparse.Namespace) -> Any:
     upd = check_for_update()
     if not upd:
@@ -673,6 +678,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--details-columns", default=None)
     p_cfg.add_argument("--theme", choices=("system", "light", "dark"), default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
+
+    sub.add_parser("reset-all").set_defaults(fn=_cmd_reset_all)
 
     p_bld = sub.add_parser("builds")
     p_bld.add_argument("product_id", type=int)

@@ -20,7 +20,7 @@ from ..core.comet import (  # noqa: E402
     ensure_comet_running,
     stop_comet,
 )
-from ..core.config import load_config, nebula_downloads_dir, save_config  # noqa: E402
+from ..core.config import load_config, nebula_downloads_dir, reset_all_data, save_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     clear_tokens,
     ensure_valid_tokens,
@@ -241,6 +241,20 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         page.add(group("Backup & Cross-Device Sync", "", self.backup_row, self.sync_folder_row, self.gog_tags_row))
 
+        # ---- Reset ----
+        reset_btn = button(
+            "Reset Everything to Default…",
+            self._confirm_reset_all,
+            icon="edit-clear-all-symbolic",
+            styles=("destructive-action",),
+        )
+        reset_row = action_row(
+            "Reset Nebula to Default Settings",
+            "Clears all GOG accounts, tokens, settings, tags, saved views, and caches. Installed game files are kept.",
+            reset_btn,
+        )
+        page.add(group("Reset", "", reset_row))
+
     def _load_wishlist_count(self, who: str) -> None:
         def worker() -> None:
             try:
@@ -257,6 +271,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
+
 
     def _rebuild_accounts_group(self) -> None:
         for row in self._account_rows:
@@ -441,6 +456,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
         threading.Thread(target=worker, daemon=True).start()
 
+
     def _set_ge_prog(self, frac: float, msg: str) -> bool:
         self.ge_progress.set_fraction(max(0.0, min(1.0, frac)))
         self.ge_progress.set_text(msg)
@@ -529,6 +545,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
         threading.Thread(target=worker, daemon=True).start()
 
+
     def _on_sync_gog_tags(self) -> None:
         self.gog_tags_row.set_subtitle("Syncing tags & hidden games from GOG…")
 
@@ -543,6 +560,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             GLib.idle_add(_done)
 
         threading.Thread(target=worker, daemon=True).start()
+
 
     def _on_download_comet(self) -> None:
         self.comet_btn.set_sensitive(False)
@@ -564,6 +582,36 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 GLib.idle_add(self._on_comet_done, "", str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _confirm_reset_all(self) -> None:
+        dlg = Adw.AlertDialog(
+            heading="Reset Everything to Default?",
+            body=(
+                "This signs out of all GOG accounts and deletes your Nebula settings, "
+                "tags, saved views, playtime history, and cached images so you can start fresh.\n\n"
+                "Your installed game files on disk will not be deleted."
+            ),
+        )
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("reset", "Reset Everything")
+        dlg.set_response_appearance("reset", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+
+        def on_resp(_d: Adw.AlertDialog, resp: str) -> None:
+            if resp != "reset":
+                return
+            stop_comet()
+            reset_all_data()
+            Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
+            self.close()
+            if hasattr(self.parent_window, "reset_to_fresh_state"):
+                self.parent_window.reset_to_fresh_state()
+            else:
+                self.on_changed()
+
+        dlg.connect("response", on_resp)
+        dlg.present(self)
 
     def _set_comet_prog(self, frac: float, msg: str) -> bool:
         self.comet_progress.set_fraction(max(0.0, min(1.0, frac)))

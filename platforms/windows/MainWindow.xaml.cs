@@ -1584,6 +1584,37 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(themeCombo);
 
+        var resetBtn = new Button
+        {
+            Content = "Reset Everything to Default…",
+            Padding = new Thickness(12, 6, 12, 6),
+            Foreground = Brushes.IndianRed,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 10),
+        };
+        resetBtn.Click += async (_, _) =>
+        {
+            var confirm = MessageBox.Show(
+                "This signs out of all GOG accounts and clears settings, tags, saved views, playtime, and caches.\n\nInstalled game files on disk will not be deleted.",
+                "Reset Everything to Default?",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+            try { await NebulaBridge.RunAsync<Dictionary<string, bool>>("reset-all"); }
+            catch { }
+            _dismissedOnboarding = false;
+            _selectedGame = null;
+            _activeChatFriend = null;
+            DockedChatPanel.Visibility = Visibility.Collapsed;
+            DockedChatSplitter.Visibility = Visibility.Collapsed;
+            ChatColumn.Width = new GridLength(0);
+            _theme = "system";
+            ApplyTheme("system");
+            dlg.Close();
+            await RefreshAsync(sync: false);
+        };
+        sp.Children.Add(resetBtn);
+
         var backupRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         var expBtn = new Button { Content = "Export Backup (.zip)…", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
         expBtn.Click += async (_, _) =>

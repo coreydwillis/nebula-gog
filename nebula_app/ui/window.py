@@ -1892,6 +1892,16 @@ class LauncherWindow(Adw.ApplicationWindow):
         ):
             self.nav_view.pop()
 
+    def reset_to_fresh_state(self) -> None:
+        self._close_docked_chat()
+        self._texture_cache.clear()
+        self.remote_games = []
+        self.selected_tags.clear()
+        self.active_saved_view_name = ""
+        self.reload_library()
+        self.root_stack.set_visible_child_name("welcome")
+        self.show_toast("Nebula reset to default settings.")
+
     # ---- dialogs & actions ----
 
     def show_toast(self, text: str) -> None:

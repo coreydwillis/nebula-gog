@@ -33,6 +33,7 @@ class GameEntry:
     category: str = ""
     works_on_linux: bool = False
     works_on_windows: bool = False
+    works_on_mac: bool = False
     installed: bool = False
     install_dir: str = ""
     runner_kind: str = "native"
@@ -106,6 +107,7 @@ def build_library(
             category=rg.category,
             works_on_linux=rg.works_on_linux,
             works_on_windows=rg.works_on_windows,
+            works_on_mac=rg.works_on_mac,
             cover_url=rg.cover_url,
         )
         by_key[key] = entry

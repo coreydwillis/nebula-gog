@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -214,3 +215,21 @@ def remove_installed_game(game_key: str) -> None:
     if game_key in games:
         del games[game_key]
         save_installed_games(games)
+
+
+def reset_all_data() -> None:
+    """Resets Nebula configuration, cached accounts/tokens, local metadata, and caches to defaults.
+
+    Installed game folders on disk (e.g. ~/Games/GOG) are left untouched.
+    """
+    for folder in (config_dir(), data_dir(), cache_dir()):
+        if not folder.is_dir():
+            continue
+        for child in list(folder.iterdir()):
+            try:
+                if child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+            except OSError:
+                pass

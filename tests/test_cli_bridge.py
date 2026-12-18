@@ -87,6 +87,48 @@ class TestCliBridge(unittest.TestCase):
         self.assertEqual(res["data"]["release_url"], fake.html_url)
         self.assertIn("can_self_install", res["data"])
 
+    def test_library_includes_works_on_mac_and_reset_all_clears_state(self) -> None:
+        from unittest.mock import patch
+        from nebula_app.core.gog_auth import RemoteGame
+
+        fake_game = RemoteGame(
+            product_id=42,
+            title="Mac Ready Game",
+            slug="mac-ready-game",
+            cover_url="",
+            works_on_linux=True,
+            works_on_windows=True,
+            works_on_mac=True,
+            category="Adventure",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cfg = os.environ.get("XDG_CONFIG_HOME")
+            old_data = os.environ.get("XDG_DATA_HOME")
+            old_cache = os.environ.get("XDG_CACHE_HOME")
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            os.environ["XDG_DATA_HOME"] = tmp
+            os.environ["XDG_CACHE_HOME"] = tmp
+            try:
+                _call_bridge("tag", "gog-42", "Classic")
+                with patch("nebula_app.core.cli_bridge.load_tokens", return_value=object()), \
+                     patch("nebula_app.core.cli_bridge.load_cached_remote_games", return_value=[fake_game]):
+                    lib = _call_bridge("library")
+                self.assertTrue(lib["ok"])
+                self.assertEqual(len(lib["data"]["games"]), 1)
+                self.assertTrue(lib["data"]["games"][0]["works_on_mac"])
+
+                rst = _call_bridge("reset-all")
+                self.assertTrue(rst["ok"])
+                self.assertTrue(rst["data"]["reset"])
+                lib_after = _call_bridge("library")
+                self.assertEqual(lib_after["data"]["known_tags"], [])
+            finally:
+                for k, v in (("XDG_CONFIG_HOME", old_cfg), ("XDG_DATA_HOME", old_data), ("XDG_CACHE_HOME", old_cache)):
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

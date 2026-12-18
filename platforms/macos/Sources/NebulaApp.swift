@@ -39,6 +39,7 @@ final class NebulaViewModel: ObservableObject {
     @Published var statusMessage = ""
     @Published var showLoginSheet = false
     @Published var showPrefsSheet = false
+    @Published var showResetConfirm = false
     @Published var showFriendsSheet = false
     @Published var showDownloadsSheet = false
     @Published var showBulkBackupSheet = false
@@ -172,8 +173,19 @@ final class NebulaViewModel: ObservableObject {
     func load(sync: Bool = false) {
         if sync { statusMessage = "Syncing GOG library…" }
         Task.detached {
-            let auth = try? NebulaBridge.shared.run(["auth-status"], as: AuthStatusPayload.self)
-            let lib = try? NebulaBridge.shared.run(sync ? ["library", "--sync"] : ["library"], as: LibraryPayload.self)
+            var loadError = ""
+            var auth: AuthStatusPayload? = nil
+            var lib: LibraryPayload? = nil
+            do {
+                auth = try NebulaBridge.shared.run(["auth-status"], as: AuthStatusPayload.self)
+            } catch {
+                loadError = error.localizedDescription
+            }
+            do {
+                lib = try NebulaBridge.shared.run(sync ? ["library", "--sync"] : ["library"], as: LibraryPayload.self)
+            } catch {
+                if loadError.isEmpty { loadError = error.localizedDescription }
+            }
             await MainActor.run {
                 if let auth {
                     self.signedIn = auth.signed_in
@@ -198,7 +210,11 @@ final class NebulaViewModel: ObservableObject {
                         self.selectedGame = updated
                     }
                 }
-                if sync { self.statusMessage = "" }
+                if !loadError.isEmpty {
+                    self.statusMessage = loadError
+                } else if sync {
+                    self.statusMessage = ""
+                }
                 self.hasLoaded = true
                 if self.signedIn {
                     self.loadFriends()
@@ -519,6 +535,34 @@ final class NebulaViewModel: ObservableObject {
         selectedGame = nil
         detailPayload = nil
         load(sync: false)
+    }
+
+    func resetEverything() {
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(["reset-all"], as: [String: Bool].self)
+            await MainActor.run {
+                self.signedIn = false
+                self.username = ""
+                self.accounts = []
+                self.games = []
+                self.knownTags = []
+                self.savedViews = []
+                self.friends = []
+                self.friendInvitations = []
+                self.selectedGame = nil
+                self.detailPayload = nil
+                self.activeChatFriend = nil
+                self.chatMessages = []
+                self.selectedTagFilter = nil
+                self.theme = "system"
+                self.thumbSize = 220
+                self.detailsColumns = ["genre", "platform", "status"]
+                self.dismissedOnboarding = false
+                self.showPrefsSheet = false
+                self.statusMessage = ""
+                self.load(sync: false)
+            }
+        }
     }
 
     func switchAccount(_ userId: String) {
@@ -1503,8 +1547,19 @@ struct ContentView: View {
                             }
                         }
                     }
+                    Section("Reset") {
+                        Button("Reset Everything to Default…", role: .destructive) {
+                            vm.showResetConfirm = true
+                        }
+                    }
                 }
                 .formStyle(.grouped)
+                .alert("Reset Everything to Default?", isPresented: $vm.showResetConfirm) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Reset Everything", role: .destructive) { vm.resetEverything() }
+                } message: {
+                    Text("This signs out of all GOG accounts and clears settings, tags, saved views, playtime, and caches. Installed game files on disk are kept.")
+                }
                 if !vm.statusMessage.isEmpty {
                     Text(vm.statusMessage).font(.caption).foregroundStyle(.secondary)
                 }
