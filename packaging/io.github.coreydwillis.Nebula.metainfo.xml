@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.coreydwillis.Nebula</id>
   <name>Nebula</name>
-  <summary>Clean GOG companion and Linux installer wizard</summary>
+  <summary>Install, manage and play games from your GOG library</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.coreydwillis">
@@ -20,6 +20,12 @@
     <p>GOG and GOG Galaxy are trademarks of GOG sp. z o.o. Nebula is an independent community project and is not affiliated with GOG.</p>
   </description>
   <launchable type="desktop-id">io.github.coreydwillis.Nebula.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Sign in or choose a local game installer</caption>
+      <image type="source">https://raw.githubusercontent.com/coreydwillis/nebula-gog/v0.4.48/packaging/linux.png</image>
+    </screenshot>
+  </screenshots>
   <branding>
     <color type="primary" scheme_preference="light">#e4dcf7</color>
     <color type="primary" scheme_preference="dark">#3c2469</color>
@@ -27,6 +33,7 @@
   <url type="homepage">https://github.com/coreydwillis/nebula-gog</url>
   <url type="bugtracker">https://github.com/coreydwillis/nebula-gog/issues</url>
   <url type="vcs-browser">https://github.com/coreydwillis/nebula-gog</url>
+  <url type="help">https://github.com/coreydwillis/nebula-gog#readme</url>
   <categories>
     <category>Game</category>
   </categories>
@@ -48,6 +55,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.48" date="2026-12-19">
+      <description><p>Restore saved searches and view layouts on macOS, match all selected tags, and improve Windows keyboard navigation.</p></description>
+    </release>
     <release version="0.4.47" date="2026-12-19">
       <description><p>Windows game details now open as a full page. Added library navigation, menu actions, and cross-platform parity checks.</p></description>
     </release>

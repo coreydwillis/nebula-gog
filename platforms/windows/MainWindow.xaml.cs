@@ -1767,7 +1767,7 @@ public partial class MainWindow : Window
     {
         var ctrl = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
         if (GamePage.Visibility == Visibility.Visible &&
-            (e.Key == Key.Escape || (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)))
+            (e.Key == Key.Escape || ((e.Key == Key.Left || e.SystemKey == Key.Left) && Keyboard.Modifiers == ModifierKeys.Alt)))
         {
             ShowLibraryPage();
             e.Handled = true;

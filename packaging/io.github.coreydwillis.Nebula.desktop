@@ -8,3 +8,4 @@ Terminal=false
 Categories=Game;
 MimeType=application/x-shellscript;application/x-ms-dos-executable;
 StartupNotify=true
+Keywords=GOG;Library;Games;Installer;Wine;Proton;
