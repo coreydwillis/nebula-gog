@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.42" date="2026-12-19">
+      <description>
+        <p>Upgraded Windows Nebula to .NET 9 with native Windows 11 Fluent theming and immersive dark/light title bar, replaced the Windows .zip archive with a zero-prerequisite single-file Setup installer (Nebula_0.4.42_Windows_Setup.exe) bundling self-contained .NET 9 and Python 3.12, and updated Windows self-update and companion installer targets to use Setup .exe installers.</p>
+      </description>
+    </release>
     <release version="0.4.41" date="2026-12-19">
       <description>
         <p>Polished Linux Flatpak metadata, cached AppStream icons, and About dialog: bundled 256x256 PNG icons and AppStream catalog metadata inside offline .flatpak bundles for Bazaar and GNOME Software, fixed the About dialog app icon and GitHub issue tracker link, added XDG Portal Software Center fallback for Flatpak self-updates, and added Flatpak packaging security regression tests.</p>
