@@ -3070,7 +3070,7 @@ class LauncherWindow(Adw.ApplicationWindow):
     def open_about(self) -> None:
         about = Adw.AboutDialog(
             application_name=APP_NAME,
-            application_icon="applications-games-symbolic",
+            application_icon="io.github.coreydwillis.Nebula",
             version=VERSION,
             developer_name="Corey Willis",
             comments=(
@@ -3080,6 +3080,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             ),
             license_type=Gtk.License.GPL_3_0,
             website="https://github.com/coreydwillis/nebula-gog",
+            issue_url="https://github.com/coreydwillis/nebula-gog/issues",
         )
         about.add_credit_section(
             "Inspired by & Referencing",

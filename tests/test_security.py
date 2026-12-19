@@ -114,6 +114,41 @@ class TestSecurity(unittest.TestCase):
         self.assertNotIn("\n", cleaned)
         self.assertNotIn("\x00", cleaned)
 
+    def test_flatpak_sandbox_icons_and_appstream_completeness(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        flatpak_sh = (repo_root / "packaging" / "flatpak.sh").read_text(encoding="utf-8")
+        metainfo = (repo_root / "packaging" / "io.github.coreydwillis.Nebula.metainfo.xml").read_text(encoding="utf-8")
+        window_py = (repo_root / "nebula_app" / "ui" / "window.py").read_text(encoding="utf-8")
+        icon_png = repo_root / "packaging" / "nebula-256.png"
+
+        self.assertTrue(icon_png.is_file(), "256x256 PNG icon must exist for Flatpak/AppStream")
+        self.assertTrue(icon_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # Wayland-native and least-privilege device access
+        self.assertIn("--socket=wayland", flatpak_sh)
+        self.assertIn("--socket=fallback-x11", flatpak_sh)
+        self.assertIn("--device=dri", flatpak_sh)
+        self.assertNotIn("--socket=x11", flatpak_sh)
+        self.assertNotIn("--device=all", flatpak_sh)
+
+        # Offline AppStream catalog + cached icons for Bazaar / GNOME Software
+        self.assertIn("hicolor/256x256/apps/$id.png", flatpak_sh)
+        self.assertIn("share/app-info/icons/flatpak/256x256", flatpak_sh)
+        self.assertIn("share/app-info/xmls/$id.xml.gz", flatpak_sh)
+        self.assertIn('<icon type="cached" width="256" height="256">', flatpak_sh)
+
+        # Complete AppStream metadata & source code links
+        self.assertIn('<url type="homepage">https://github.com/coreydwillis/nebula-gog</url>', metainfo)
+        self.assertIn('<url type="bugtracker">https://github.com/coreydwillis/nebula-gog/issues</url>', metainfo)
+        self.assertIn('<url type="vcs-browser">https://github.com/coreydwillis/nebula-gog</url>', metainfo)
+        self.assertIn("<content_rating", metainfo)
+        self.assertIn("<developer", metainfo)
+
+        # About dialog uses Nebula's real app icon and links to source + issues
+        self.assertIn('application_icon="io.github.coreydwillis.Nebula"', window_py)
+        self.assertIn('website="https://github.com/coreydwillis/nebula-gog"', window_py)
+        self.assertIn('issue_url="https://github.com/coreydwillis/nebula-gog/issues"', window_py)
+
 
 if __name__ == "__main__":
     unittest.main()

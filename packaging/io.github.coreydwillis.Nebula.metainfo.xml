@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.41" date="2026-12-19">
+      <description>
+        <p>Polished Linux Flatpak metadata, cached AppStream icons, and About dialog: bundled 256x256 PNG icons and AppStream catalog metadata inside offline .flatpak bundles for Bazaar and GNOME Software, fixed the About dialog app icon and GitHub issue tracker link, added XDG Portal Software Center fallback for Flatpak self-updates, and added Flatpak packaging security regression tests.</p>
+      </description>
+    </release>
     <release version="0.4.40" date="2026-12-18">
       <description>
         <p>Removed all em dashes across Linux, macOS, and Windows UI code, core strings, and documentation, and added a regression test enforcing zero em dashes repo-wide.</p>

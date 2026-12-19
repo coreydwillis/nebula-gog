@@ -24,7 +24,11 @@ cp "packaging/$id.desktop" "$appdir/$id.desktop"
 cp "packaging/$id.metainfo.xml" "$appdir/usr/share/metainfo/$id.metainfo.xml"
 cp "packaging/$id.metainfo.xml" "$appdir/usr/share/metainfo/$id.appdata.xml"
 cp "packaging/$id.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/"
-if [ -f "platforms/macos/AppIcon.png" ]; then
+if [ -f "packaging/nebula-256.png" ]; then
+    cp "packaging/nebula-256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
+    cp "packaging/nebula-256.png" "$appdir/$id.png"
+    cp "packaging/nebula-256.png" "$appdir/.DirIcon"
+elif [ -f "platforms/macos/AppIcon.png" ]; then
     cp "platforms/macos/AppIcon.png" "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
     cp "platforms/macos/AppIcon.png" "$appdir/$id.png"
     cp "platforms/macos/AppIcon.png" "$appdir/.DirIcon"

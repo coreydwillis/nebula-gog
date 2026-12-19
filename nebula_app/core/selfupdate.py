@@ -217,6 +217,26 @@ def apply_self_update(
                 check=False,
             )
             if proc.returncode != 0:
+                # If org.freedesktop.Flatpak was revoked (e.g. via Flatseal), hand the
+                # downloaded .flatpak bundle to the system Software Center via XDG Portal.
+                updates_dir = Path.home() / ".local" / "share" / "nebula" / "updates"
+                updates_dir.mkdir(parents=True, exist_ok=True)
+                bundle_copy = updates_dir / update.asset_name
+                bundle_copy.write_bytes(dest.read_bytes())
+                opened = False
+                for opener in ("xdg-open", "gio"):
+                    open_cmd = [opener, "open", str(bundle_copy)] if opener == "gio" else [opener, str(bundle_copy)]
+                    try:
+                        res = subprocess.run(open_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                        if res.returncode == 0:
+                            opened = True
+                            break
+                    except OSError:
+                        continue
+                if opened:
+                    if on_progress:
+                        on_progress(1.0, f"Opened Nebula {update.tag} in your Software Center.")
+                    return f"Opened Nebula {update.tag} in your Software Center to finish installing."
                 lines = (proc.stdout or "").strip().splitlines()
                 reason = lines[-1] if lines else f"flatpak exited {proc.returncode}"
                 raise RuntimeError(f"Update failed: {reason}")
