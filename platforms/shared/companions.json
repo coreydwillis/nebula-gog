@@ -45,7 +45,7 @@
     "macos_asset_suffix": ".dmg",
     "macos_app_name": "Dark Corners of the Earth Launcher.app",
     "windows_asset_suffix": ".exe",
-    "windows_exe_name": "Engine\\DCotELauncher.exe",
+    "windows_exe_name": "Engine/DCotELauncher.exe",
     "windows_install_into_game_dir": true,
     "match_titles": [
       "call of cthulhu dark corners of the earth",

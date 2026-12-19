@@ -137,7 +137,7 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         macos_asset_suffix=".dmg",
         macos_app_name="Dark Corners of the Earth Launcher.app",
         windows_asset_suffix=".exe",
-        windows_exe_name=r"Engine\DCotELauncher.exe",
+        windows_exe_name="Engine/DCotELauncher.exe",
         windows_install_into_game_dir=True,
     ),
     # ---- Official GOG Mods (https://www.gog.com/en/games/tags/mod) ----
@@ -634,25 +634,31 @@ def _windows_reg_value(subkey: str, value_name: str) -> str:
         return ""
 
 
+def _rel_subpath(rel: str) -> Path:
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    return Path(*parts) if parts else Path(rel)
+
+
 def find_companion_binary(spec: CompanionSpec, game_dir: Path | None = None) -> Path | None:
     """Locates the installed Windows executable or macOS .app bundle for a companion."""
     if spec.is_gog_mod:
         return None
     if sys.platform.startswith("win"):
-        if spec.windows_install_into_game_dir and spec.windows_exe_name:
+        rel_exe = _rel_subpath(spec.windows_exe_name) if spec.windows_exe_name else None
+        if spec.windows_install_into_game_dir and rel_exe is not None:
             if game_dir:
-                candidate = Path(game_dir) / spec.windows_exe_name
+                candidate = Path(game_dir) / rel_exe
                 if candidate.is_file():
                     return candidate
-        if spec.windows_uninstall_key and spec.windows_exe_name:
+        if spec.windows_uninstall_key and rel_exe is not None:
             loc = _windows_reg_value(spec.windows_uninstall_key, "InstallLocation")
             if loc:
-                candidate = Path(loc) / spec.windows_exe_name
+                candidate = Path(loc) / rel_exe
                 if candidate.is_file():
                     return candidate
-        if spec.windows_install_subdir and spec.windows_exe_name:
+        if spec.windows_install_subdir and rel_exe is not None:
             local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-            candidate = Path(local_app) / "Programs" / spec.windows_install_subdir / spec.windows_exe_name
+            candidate = Path(local_app) / "Programs" / spec.windows_install_subdir / rel_exe
             if candidate.is_file():
                 return candidate
         return None

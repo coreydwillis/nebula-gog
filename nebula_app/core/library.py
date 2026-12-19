@@ -306,6 +306,80 @@ def build_library(
             if entry.installed and entry.install_dir and not entry.mac_arch:
                 entry.mac_arch, entry.mac_compat_warning = detect_macos_app_arch(Path(entry.install_dir))
 
+    # 5. Windows native GOG installs (Registry + C:\GOG Games / ~/Games/GOG goggame-*.info)
+    if platform.system() == "Windows":
+        win_found: list[tuple[int, str, Path, str]] = []
+        try:
+            import winreg
+
+            for root_hive, subkey in (
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\GOG.com\Games"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GOG.com\Games"),
+                (winreg.HKEY_CURRENT_USER, r"SOFTWARE\GOG.com\Games"),
+            ):
+                try:
+                    with winreg.OpenKey(root_hive, subkey) as games_key:
+                        idx = 0
+                        while True:
+                            try:
+                                pid_name = winreg.EnumKey(games_key, idx)
+                            except OSError:
+                                break
+                            idx += 1
+                            try:
+                                with winreg.OpenKey(games_key, pid_name) as gk:
+                                    gpath, _ = winreg.QueryValueEx(gk, "path")
+                                    try:
+                                        gname, _ = winreg.QueryValueEx(gk, "gameName")
+                                    except OSError:
+                                        gname = ""
+                                    try:
+                                        gver, _ = winreg.QueryValueEx(gk, "ver")
+                                    except OSError:
+                                        gver = ""
+                                if gpath and Path(str(gpath)).is_dir():
+                                    pid_int = int(pid_name) if pid_name.isdigit() else 0
+                                    win_found.append((pid_int, str(gname or ""), Path(str(gpath)), str(gver or "")))
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+
+        for scan_root in (Path(r"C:\GOG Games"), Path.home() / "Games" / "GOG"):
+            if not scan_root.is_dir():
+                continue
+            try:
+                for child in scan_root.iterdir():
+                    if not child.is_dir():
+                        continue
+                    for info_file in child.glob("goggame-*.info"):
+                        try:
+                            raw = json.loads(info_file.read_text(encoding="utf-8-sig"))
+                            pid_str = str(raw.get("gameId") or "").strip()
+                            pid_int = int(pid_str) if pid_str.isdigit() else 0
+                            gname = str(raw.get("name") or child.name)
+                            win_found.append((pid_int, gname, child, ""))
+                        except (OSError, ValueError):
+                            continue
+            except OSError:
+                continue
+
+        for pid_int, gname, gpath, gver in win_found:
+            target_key = f"gog-{pid_int}" if pid_int and f"gog-{pid_int}" in by_key else None
+            if not target_key and gname:
+                target_key = by_title.get(_norm(gname))
+            if target_key and target_key in by_key:
+                entry = by_key[target_key]
+                if not entry.installed:
+                    entry.installed = True
+                    entry.install_dir = str(gpath)
+                    entry.runner_kind = "native"
+                    entry.works_on_windows = True
+                if gver and not entry.version:
+                    entry.version = gver
+
     from .dosbox import detect_dosbox_game
 
     for entry in by_key.values():

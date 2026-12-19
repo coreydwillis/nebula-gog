@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.45" date="2026-12-19">
+      <description>
+        <p>Polished the Windows Fluent UI to match macOS and Linux (centered Welcome onboarding with app icon, WinUI 3 rounded navigation pills, full-width sidebar buttons, search placeholder, highlighted active view switcher, hero banner and grouped inspector cards with labeled Personal fields, and dark/light themed dialogs), fixed multi-part GOG Windows installer downloads (.exe + .bin companion parts with live Downloads Manager progress), and added automatic Windows GOG game discovery and goggame-.info executable detection.</p>
+      </description>
+    </release>
     <release version="0.4.44" date="2026-12-19">
       <description>
         <p>Updated Psychonauts Launcher and PsyCoopDX Multiplayer Mod descriptions across Linux, macOS, and Windows, removed the Early Preview badge from PsyCoopDX Multiplayer Mod, and added direct in-app installation, launching, update checks, and Launch-on-Play support for community companions on Windows and macOS matching Linux.</p>

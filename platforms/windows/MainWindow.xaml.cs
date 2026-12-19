@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ApplyTheme("system");
+        UpdateViewModeButtons();
         Loaded += async (_, _) =>
         {
             await RefreshAsync(sync: false);
@@ -45,6 +46,77 @@ public partial class MainWindow : Window
             await CheckForUpdateAsync(silent: true);
             await AutoSetupCometAsync();
         };
+    }
+
+    private void UpdateViewModeButtons()
+    {
+        if (ViewGridBtn is null || ViewMosaicBtn is null || ViewListBtn is null || ViewDetailsBtn is null)
+            return;
+        var accentBg = (Brush)FindResource("AccentBrush");
+        var accentFg = (Brush)FindResource("AccentFgBrush");
+        var textPrimary = (Brush)FindResource("TextPrimary");
+        void StyleBtn(Button btn, bool active)
+        {
+            btn.Background = active ? accentBg : Brushes.Transparent;
+            btn.Foreground = active ? accentFg : textPrimary;
+            btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        StyleBtn(ViewGridBtn, _viewMode == "grid");
+        StyleBtn(ViewMosaicBtn, _viewMode == "mosaic");
+        StyleBtn(ViewListBtn, _viewMode == "list");
+        StyleBtn(ViewDetailsBtn, _viewMode == "details");
+    }
+
+    private Border MakeSectionCard(string heading, UIElement content)
+    {
+        var sp = new StackPanel();
+        if (!string.IsNullOrEmpty(heading))
+        {
+            sp.Children.Add(new TextBlock
+            {
+                Text = heading,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+        }
+        sp.Children.Add(content);
+        return new Border
+        {
+            Background = (Brush)FindResource("CardBg"),
+            BorderBrush = (Brush)FindResource("CardBorder"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12),
+            Margin = new Thickness(0, 0, 0, 12),
+            Child = sp,
+        };
+    }
+
+    private Grid MakePlaceholderTextBox(TextBox box, string placeholder)
+    {
+        var grid = new Grid();
+        var ph = new TextBlock
+        {
+            Text = placeholder,
+            Foreground = (Brush)FindResource("TextMuted"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 8, 0),
+            IsHitTestVisible = false,
+            Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed,
+        };
+        box.TextChanged += (_, _) => ph.Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed;
+        grid.Children.Add(box);
+        grid.Children.Add(ph);
+        return grid;
+    }
+
+    private void StyleDialog(Window dlg)
+    {
+        dlg.Background = (Brush)FindResource("WindowBg");
+        dlg.Foreground = (Brush)FindResource("TextPrimary");
+        bool dark = _theme == "dark" || (_theme == "system" && IsWindowsDarkMode());
+        dlg.SourceInitialized += (_, _) => StyleWindowHandle(dlg, dark);
     }
 
     private async Task AutoSetupCometAsync()
@@ -415,9 +487,20 @@ public partial class MainWindow : Window
                 Padding = new Thickness(6),
                 CornerRadius = new CornerRadius(10),
                 Background = (Brush)FindResource("CardBg"),
-                BorderBrush = (Brush)FindResource("CardBorder"),
-                BorderThickness = new Thickness(1),
+                BorderBrush = _selectedGame?.Key == g.Key ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("CardBorder"),
+                BorderThickness = new Thickness(_selectedGame?.Key == g.Key ? 2 : 1),
                 Cursor = Cursors.Hand,
+                Tag = g.Key,
+            };
+            card.MouseEnter += (_, _) =>
+            {
+                if (_selectedGame?.Key != g.Key)
+                    card.BorderBrush = (Brush)FindResource("AccentBrush");
+            };
+            card.MouseLeave += (_, _) =>
+            {
+                if (_selectedGame?.Key != g.Key)
+                    card.BorderBrush = (Brush)FindResource("CardBorder");
             };
             var sp = new StackPanel();
             var imgBox = new Border
@@ -425,7 +508,7 @@ public partial class MainWindow : Window
                 Width = artW,
                 Height = artH,
                 ClipToBounds = true,
-                Background = new SolidColorBrush(Color.FromRgb(238, 238, 238)),
+                Background = (Brush)FindResource("DividerBrush"),
                 CornerRadius = new CornerRadius(7),
                 Margin = new Thickness(0, 0, 0, 6),
             };
@@ -447,7 +530,7 @@ public partial class MainWindow : Window
             {
                 Text = metaParts.Count > 0 ? string.Join(" • ", metaParts) : "GOG Library",
                 FontSize = 11,
-                Foreground = Brushes.Gray,
+                Foreground = (Brush)FindResource("TextMuted"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 1, 0, 5),
             });
@@ -497,9 +580,25 @@ public partial class MainWindow : Window
             sp.Children.Add(footer);
 
             card.Child = sp;
-            card.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
+            card.MouseLeftButtonUp += async (_, _) =>
+            {
+                UpdateCardSelectionHighlight(g.Key);
+                await ShowGameDetailAsync(g, includeAccount: false);
+            };
             _gridCardRefs.Add((card, imgBox));
             GamesWrapPanel.Children.Add(card);
+        }
+    }
+
+    private void UpdateCardSelectionHighlight(string selectedKey)
+    {
+        var accent = (Brush)FindResource("AccentBrush");
+        var normal = (Brush)FindResource("CardBorder");
+        foreach (var (card, _) in _gridCardRefs)
+        {
+            bool sel = string.Equals(card.Tag as string, selectedKey, StringComparison.Ordinal);
+            card.BorderBrush = sel ? accent : normal;
+            card.BorderThickness = new Thickness(sel ? 2 : 1);
         }
     }
 
@@ -584,31 +683,77 @@ public partial class MainWindow : Window
         _selectedGame = game;
         DetailPanel.Children.Clear();
 
-        DetailPanel.Children.Add(new TextBlock { Text = game.Title, FontSize = 20, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
-        DetailPanel.Children.Add(new TextBlock { Text = $"{game.Category} • Playtime: {game.PlaytimeText}", Foreground = Brushes.Gray, Margin = new Thickness(0, 2, 0, 10) });
+        // Hero Header (cover image + gradient fade + title/pills)
+        var heroGrid = new Grid();
+        var heroImgHost = new Border
+        {
+            Height = 148,
+            CornerRadius = new CornerRadius(10),
+            ClipToBounds = true,
+            Background = (Brush)FindResource("CardBg"),
+            BorderBrush = (Brush)FindResource("CardBorder"),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        var heroImg = new Image { Stretch = Stretch.UniformToFill };
+        if (!string.IsNullOrEmpty(game.CoverUrl) && Uri.TryCreate(game.CoverUrl, UriKind.Absolute, out var coverUri))
+        {
+            try
+            {
+                heroImg.Source = new BitmapImage(coverUri);
+                RenderOptions.SetBitmapScalingMode(heroImg, BitmapScalingMode.HighQuality);
+            }
+            catch { }
+        }
+        heroGrid.Children.Add(heroImg);
+        var heroScrim = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Padding = new Thickness(12, 28, 12, 10),
+            Background = new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.0),
+                    new GradientStop(Color.FromArgb(165, 0, 0, 0), 0.55),
+                    new GradientStop(Color.FromArgb(235, 0, 0, 0), 1.0),
+                },
+                new Point(0, 0),
+                new Point(0, 1)),
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = game.Title, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = $"{(string.IsNullOrEmpty(game.Category) ? "GOG Library" : game.Category)} • Playtime: {game.PlaytimeText}", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(220, 220, 220)), Margin = new Thickness(0, 2, 0, 0) },
+                }
+            }
+        };
+        heroGrid.Children.Add(heroScrim);
+        heroImgHost.Child = heroGrid;
+        DetailPanel.Children.Add(heroImgHost);
 
         // Primary action buttons
-        var actionRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var actionRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
         if (game.Installed)
         {
-            var playBtn = new Button { Content = "Play", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 6), FontWeight = FontWeights.SemiBold };
+            var playBtn = new Button { Content = "▶  Play", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 0, 8, 6) };
             playBtn.Click += async (_, _) => await LaunchGameAsync(game);
             actionRow.Children.Add(playBtn);
 
             if (!string.IsNullOrEmpty(game.InstallDir))
             {
-                var folderBtn = new Button { Content = "Open Folder", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 6) };
+                var folderBtn = new Button { Content = "Open Folder", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
                 folderBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(game.InstallDir) { UseShellExecute = true });
                 actionRow.Children.Add(folderBtn);
             }
         }
         else if (game.ProductId > 0)
         {
-            var instBtn = new Button { Content = "Install", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 8, 6), FontWeight = FontWeights.SemiBold };
+            var instBtn = new Button { Content = "Install", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(20, 7, 20, 7), Margin = new Thickness(0, 0, 8, 6) };
             instBtn.Click += async (_, _) => await DownloadAndInstallAsync(game.ProductId, game.Title);
             actionRow.Children.Add(instBtn);
         }
-        var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 6) };
+        var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
         hideBtn.Click += async (_, _) =>
         {
             await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--hidden", (!game.Hidden).ToString().ToLowerInvariant());
@@ -807,13 +952,13 @@ public partial class MainWindow : Window
             }
         }
 
-        // Tags
-        DetailPanel.Children.Add(new TextBlock { Text = "Tags", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
-        var tagWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        // Tags Card
+        var tagsBody = new StackPanel();
+        var tagWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, game.Tags.Count > 0 ? 6 : 0) };
         foreach (var t in game.Tags)
         {
             var tagName = t;
-            var rmBtn = new Button { Content = $"{tagName} ×", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 4) };
+            var rmBtn = new Button { Content = $"{tagName} ×", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 4, 4), FontSize = 11.5 };
             rmBtn.Click += async (_, _) =>
             {
                 await NebulaBridge.RunAsync<Dictionary<string, object>>("tag", game.Key, tagName, "--remove");
@@ -821,29 +966,33 @@ public partial class MainWindow : Window
             };
             tagWrap.Children.Add(rmBtn);
         }
-        DetailPanel.Children.Add(tagWrap);
-        var addTagRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var tagBox = new TextBox { Padding = new Thickness(4) };
-        var addTagBtn = new Button { Content = "Add", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        tagsBody.Children.Add(tagWrap);
+        var addTagRow = new DockPanel();
+        var tagBox = new TextBox { Padding = new Thickness(6, 5, 6, 5), VerticalContentAlignment = VerticalAlignment.Center };
+        var addTagBtn = new Button { Content = "Add", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(6, 0, 0, 0) };
         DockPanel.SetDock(addTagBtn, Dock.Right);
-        addTagBtn.Click += async (_, _) =>
+        async Task SubmitTagAsync()
         {
             var val = tagBox.Text.Trim();
             if (string.IsNullOrEmpty(val)) return;
             await NebulaBridge.RunAsync<Dictionary<string, object>>("tag", game.Key, val);
             await RefreshAsync(sync: false);
-        };
+        }
+        addTagBtn.Click += async (_, _) => await SubmitTagAsync();
+        tagBox.KeyDown += async (_, ev) => { if (ev.Key == Key.Enter) { ev.Handled = true; await SubmitTagAsync(); } };
         addTagRow.Children.Add(addTagBtn);
-        addTagRow.Children.Add(tagBox);
-        DetailPanel.Children.Add(addTagRow);
+        addTagRow.Children.Add(MakePlaceholderTextBox(tagBox, "Add a tag…"));
+        tagsBody.Children.Add(addTagRow);
+        DetailPanel.Children.Add(MakeSectionCard("Tags", tagsBody));
 
-        // Personal Rating, Notes & Launch Options
-        DetailPanel.Children.Add(new TextBlock { Text = "Personal", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
-        var starsRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        // Personal Rating, Notes & Launch Options Card
+        var personalBody = new StackPanel();
+        var starsRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        starsRow.Children.Add(new TextBlock { Text = "Rating", FontSize = 11.5, Foreground = (Brush)FindResource("TextMuted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         for (int i = 1; i <= 5; i++)
         {
             int star = i;
-            var sb = new Button { Content = star <= game.Rating ? "★" : "☆", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            var sb = new Button { Content = star <= game.Rating ? "★" : "☆", Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 4, 0) };
             sb.Click += async (_, _) =>
             {
                 await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--rating", (game.Rating == star ? 0 : star).ToString());
@@ -851,31 +1000,37 @@ public partial class MainWindow : Window
             };
             starsRow.Children.Add(sb);
         }
-        DetailPanel.Children.Add(starsRow);
-        var notesBox = new TextBox { Text = game.Notes, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Personal notes" };
-        var argsBox = new TextBox { Text = game.LaunchArgs, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Extra launch arguments" };
-        var envBox = new TextBox { Text = game.EnvVars, Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 6), ToolTip = "Environment variables (KEY=VAL)" };
-        var saveMetaBtn = new Button { Content = "Save Notes & Launch Options", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+        personalBody.Children.Add(starsRow);
+        personalBody.Children.Add(new TextBlock { Text = "Notes", FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 3) });
+        var notesBox = new TextBox { Text = game.Notes, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 0, 8) };
+        personalBody.Children.Add(MakePlaceholderTextBox(notesBox, "Personal notes about this game…"));
+
+        personalBody.Children.Add(new TextBlock { Text = "Launch Arguments", FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 3) });
+        var argsBox = new TextBox { Text = game.LaunchArgs, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 0, 8) };
+        personalBody.Children.Add(MakePlaceholderTextBox(argsBox, "e.g. -windowed -skipintro"));
+
+        personalBody.Children.Add(new TextBlock { Text = "Environment Variables", FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 3) });
+        var envBox = new TextBox { Text = game.EnvVars, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(0, 0, 0, 10) };
+        personalBody.Children.Add(MakePlaceholderTextBox(envBox, "KEY=VALUE"));
+
+        var saveMetaBtn = new Button { Content = "Save Notes & Launch Options", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left };
         saveMetaBtn.Click += async (_, _) =>
         {
             await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--notes", notesBox.Text, "--launch-args", argsBox.Text, "--env-vars", envBox.Text);
             StatusText.Text = "Saved personal metadata.";
             await RefreshAsync(sync: false);
         };
-        DetailPanel.Children.Add(notesBox);
-        DetailPanel.Children.Add(argsBox);
-        DetailPanel.Children.Add(envBox);
-        DetailPanel.Children.Add(saveMetaBtn);
+        personalBody.Children.Add(saveMetaBtn);
+        DetailPanel.Children.Add(MakeSectionCard("Personal", personalBody));
 
-        // Cloud Saves
+        // Cloud Saves Card
         if (game.ProductId > 0)
         {
-            DetailPanel.Children.Add(new TextBlock { Text = "GOG Cloud Saves", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
-            var csRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var csRow = new WrapPanel();
             foreach (var m in new[] { "sync", "download", "upload" })
             {
                 var mode = m;
-                var b = new Button { Content = char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+                var b = new Button { Content = char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
                 b.Click += async (_, _) =>
                 {
                     try
@@ -918,20 +1073,20 @@ public partial class MainWindow : Window
                 };
                 csRow.Children.Add(b);
             }
-            DetailPanel.Children.Add(csRow);
+            DetailPanel.Children.Add(MakeSectionCard("GOG Cloud Saves", csRow));
         }
 
-        // Verify & Repair + Steam Shortcut
+        // Verify & Repair + Steam Shortcut Card
         if (game.Installed && !string.IsNullOrEmpty(game.InstallDir))
         {
-            var instRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var verBtn = new Button { Content = "Verify & Repair Files", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+            var instRow = new WrapPanel();
+            var verBtn = new Button { Content = "Verify & Repair Files", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
             verBtn.Click += async (_, _) =>
             {
                 var rep = await NebulaBridge.RunAsync<VerifyResponse>("verify", game.InstallDir);
                 MessageBox.Show(rep.Summary, "Verify & Repair", MessageBoxButton.OK, MessageBoxImage.Information);
             };
-            var steamBtn = new Button { Content = "Add to Steam", Padding = new Thickness(10, 4, 10, 4) };
+            var steamBtn = new Button { Content = "Add to Steam", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 0, 4) };
             steamBtn.Click += async (_, _) =>
             {
                 try
@@ -944,7 +1099,7 @@ public partial class MainWindow : Window
             };
             instRow.Children.Add(verBtn);
             instRow.Children.Add(steamBtn);
-            DetailPanel.Children.Add(instRow);
+            DetailPanel.Children.Add(MakeSectionCard("Installation Tools", instRow));
         }
 
         // Async store metadata, achievements & optional account details
@@ -961,41 +1116,37 @@ public partial class MainWindow : Window
 
                 if (det.Store is not null)
                 {
-                    if (!string.IsNullOrEmpty(det.Store.BackgroundUrl))
+                    if (!string.IsNullOrEmpty(det.Store.BackgroundUrl) && Uri.TryCreate(det.Store.BackgroundUrl, UriKind.Absolute, out var bgUri))
                     {
-                        var heroBorder = new Border
+                        try
                         {
-                            Height = 140,
-                            CornerRadius = new CornerRadius(8),
-                            ClipToBounds = true,
-                            Margin = new Thickness(0, 0, 0, 10),
-                        };
-                        var heroImg = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill };
-                        try { heroImg.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(det.Store.BackgroundUrl)); } catch { }
-                        heroBorder.Child = heroImg;
-                        DetailPanel.Children.Insert(0, heroBorder);
+                            heroImg.Source = new BitmapImage(bgUri);
+                            RenderOptions.SetBitmapScalingMode(heroImg, BitmapScalingMode.HighQuality);
+                        }
+                        catch { }
                     }
                     var body = !string.IsNullOrEmpty(det.Store.Summary) ? det.Store.Summary : det.Store.Description;
                     if (!string.IsNullOrEmpty(body) || det.Store.ScreenshotUrls.Count > 0)
                     {
-                        extraHost.Children.Add(new TextBlock { Text = "About This Game", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
+                        var aboutBody = new StackPanel();
                         if (!string.IsNullOrEmpty(body))
-                            extraHost.Children.Add(new TextBlock { Text = body.Length > 500 ? body[..500] + "…" : body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 8) });
+                            aboutBody.Children.Add(new TextBlock { Text = body.Length > 500 ? body[..500] + "…" : body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 8) });
                         if (det.Store.ScreenshotUrls.Count > 0)
                         {
                             var shots = det.Store.ScreenshotUrls.Take(6).ToList();
-                            var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+                            var strip = new WrapPanel();
                             for (int i = 0; i < shots.Count; i++)
                             {
                                 int idx = i;
                                 if (!Uri.TryCreate(shots[i], UriKind.Absolute, out var suri)) continue;
-                                var thumb = new Image { Source = new BitmapImage(suri), Width = 148, Height = 84, Stretch = Stretch.UniformToFill };
+                                var thumb = new Image { Source = new BitmapImage(suri), Width = 152, Height = 86, Stretch = Stretch.UniformToFill };
                                 var sbtn = new Button { Content = thumb, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 6), BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Click to enlarge screenshot" };
                                 sbtn.Click += (_, _) => ShowScreenshotLightbox(shots, idx);
                                 strip.Children.Add(sbtn);
                             }
-                            extraHost.Children.Add(strip);
+                            aboutBody.Children.Add(strip);
                         }
+                        extraHost.Children.Add(MakeSectionCard("About This Game", aboutBody));
                     }
                 }
                 if (det.Achievements.Count > 0)
@@ -1027,7 +1178,7 @@ public partial class MainWindow : Window
                 {
                     extraHost.Children.Add(new TextBlock { Text = "Game Stats", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     foreach (var st in det.Stats.Take(8))
-                        extraHost.Children.Add(new TextBlock { Text = $"{st.Name}: {st.Value}", FontSize = 12, Foreground = Brushes.DimGray });
+                        extraHost.Children.Add(new TextBlock { Text = $"{st.Name}: {st.Value}", FontSize = 12, Foreground = (Brush)FindResource("TextMuted") });
                 }
                 if (det.Leaderboards.Count > 0)
                 {
@@ -1044,7 +1195,7 @@ public partial class MainWindow : Window
                                 entriesHost.Children.Add(new TextBlock { Text = "No entries found for this scope.", FontSize = 11, Foreground = Brushes.Gray });
                             else
                                 foreach (var e in items.Take(8))
-                                    entriesHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} - {e.Score}", FontSize = 11, Foreground = Brushes.DimGray });
+                                    entriesHost.Children.Add(new TextBlock { Text = $"#{e.Rank} {e.Username} - {e.Score}", FontSize = 11, Foreground = (Brush)FindResource("TextMuted") });
                         }
                         if (!string.IsNullOrEmpty(board.LeaderboardId))
                         {
@@ -1077,7 +1228,7 @@ public partial class MainWindow : Window
                         var head = string.IsNullOrEmpty(r.Title) ? r.Author : $"{r.Title} ({r.Author})";
                         extraHost.Children.Add(new TextBlock { Text = $"{head} • {r.Rating:0.0}★{(r.VerifiedOwner ? " • Verified" : "")}", FontSize = 11, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                         var snippet = r.Body.Length > 180 ? r.Body[..180] + "…" : r.Body;
-                        extraHost.Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+                        extraHost.Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
                     }
                 }
                 if (det.Builds.Count > 0)
@@ -1196,17 +1347,7 @@ public partial class MainWindow : Window
 
     private async Task DownloadAndInstallAsync(int productId, string label)
     {
-        try
-        {
-            StatusText.Text = $"Downloading installer for {label}…";
-            var res = await NebulaBridge.RunAsync<DownloadResponse>("download-installer", productId.ToString());
-            StatusText.Text = $"Downloaded {res.InstallerName}";
-            Process.Start(new ProcessStartInfo(res.Path) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(ex.Message, "Download Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        await StartResumableDownloadAsync(productId, label, downlink: "", destDirOverride: "", openWhenDone: true);
     }
 
     private async Task LaunchGameAsync(GameRecord g)
@@ -1262,11 +1403,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
-    private void ViewGrid_Click(object sender, RoutedEventArgs e) { _viewMode = "grid"; ApplyFilter(); }
-    private void ViewMosaic_Click(object sender, RoutedEventArgs e) { _viewMode = "mosaic"; ApplyFilter(); }
-    private void ViewList_Click(object sender, RoutedEventArgs e) { _viewMode = "list"; ApplyFilter(); }
-    private void ViewDetails_Click(object sender, RoutedEventArgs e) { _viewMode = "details"; ApplyFilter(); }
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (SearchPlaceholder is not null)
+            SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        ApplyFilter();
+    }
+    private void ViewGrid_Click(object sender, RoutedEventArgs e) { _viewMode = "grid"; UpdateViewModeButtons(); ApplyFilter(); }
+    private void ViewMosaic_Click(object sender, RoutedEventArgs e) { _viewMode = "mosaic"; UpdateViewModeButtons(); ApplyFilter(); }
+    private void ViewList_Click(object sender, RoutedEventArgs e) { _viewMode = "list"; UpdateViewModeButtons(); ApplyFilter(); }
+    private void ViewDetails_Click(object sender, RoutedEventArgs e) { _viewMode = "details"; UpdateViewModeButtons(); ApplyFilter(); }
 
     private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -1456,91 +1602,272 @@ public partial class MainWindow : Window
     {
         public string Id { get; } = Guid.NewGuid().ToString("N")[..10];
         public string Title { get; set; } = "";
+        public string GameTitle { get; set; } = "";
+        public int ProductId { get; set; }
         public string Url { get; set; } = "";
         public string AuthHeader { get; set; } = "";
+        public string DestDir { get; set; } = "";
         public string DestPath { get; set; } = "";
-        public string Status { get; set; } = "Downloading…";
+        public string Status { get; set; } = "Resolving…";
         public double Progress { get; set; }
         public bool IsPaused { get; set; }
         public bool IsDone { get; set; }
+        public bool DidFail { get; set; }
+        public bool OpenWhenDone { get; set; }
+        public string BatchGroupId { get; set; } = "";
         public CancellationTokenSource? Cts { get; set; }
     }
 
     private readonly List<ResumableDownloadItem> _downloads = new();
-    private static readonly System.Net.Http.HttpClient _http = new();
+    private static readonly System.Net.Http.HttpClient _http = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private Action? _refreshDownloadsUi;
 
-    private async Task StartResumableDownloadAsync(int productId, string label, string downlink = "", string destDirOverride = "")
+    private void NotifyDownloadsChanged()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            int active = _downloads.Count(d => !d.IsDone && !d.IsPaused);
+            if (DownloadsButton is not null)
+                DownloadsButton.Content = active > 0 ? $"Downloads ({active} active)" : "Downloads";
+            _refreshDownloadsUi?.Invoke();
+        });
+    }
+
+    private static string ResolveDownloadFilename(System.Net.Http.HttpResponseMessage resp, string fallbackTitle, string fallbackId)
+    {
+        var cd = resp.Content.Headers.ContentDisposition;
+        var rawName = cd?.FileNameStar ?? cd?.FileName;
+        if (!string.IsNullOrWhiteSpace(rawName))
+            rawName = rawName.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            var finalUri = resp.RequestMessage?.RequestUri;
+            if (finalUri is not null)
+                rawName = Uri.UnescapeDataString(Path.GetFileName(finalUri.AbsolutePath));
+        }
+        if (string.IsNullOrWhiteSpace(rawName))
+            rawName = $"{fallbackTitle}_{fallbackId}.bin";
+        var safe = string.Concat(rawName.Split(Path.GetInvalidFileNameChars())).Trim();
+        return string.IsNullOrEmpty(safe) ? $"gog_download_{fallbackId}.bin" : safe;
+    }
+
+    private async Task StartResumableDownloadAsync(int productId, string label, string downlink = "", string destDirOverride = "", bool openWhenDone = false)
     {
         try
         {
+            StatusText.Text = $"Resolving installer for {label}…";
             var args = new List<string> { "resolve-download", productId.ToString() };
             if (!string.IsNullOrEmpty(downlink)) { args.Add("--downlink"); args.Add(downlink); args.Add("--title"); args.Add(label); }
             if (!string.IsNullOrEmpty(destDirOverride)) { args.Add("--dest-dir"); args.Add(destDirOverride); }
             var resolved = await NebulaBridge.RunAsync<ResolveDownloadResponse>(args.ToArray());
             var dir = resolved.DestDir;
             Directory.CreateDirectory(dir);
-            var safeName = string.Concat((resolved.Title + ".bin").Split(Path.GetInvalidFileNameChars()));
-            var item = new ResumableDownloadItem
+
+            var parts = resolved.CompanionParts ?? new List<CompanionPartRecord>();
+            string batchId = (openWhenDone && parts.Count > 0) ? Guid.NewGuid().ToString("N") : "";
+
+            var primary = new ResumableDownloadItem
             {
                 Title = resolved.Title,
+                GameTitle = label,
+                ProductId = resolved.ProductId,
                 Url = resolved.Url,
                 AuthHeader = resolved.AuthHeader,
-                DestPath = Path.Combine(dir, safeName),
+                DestDir = dir,
+                OpenWhenDone = openWhenDone,
+                BatchGroupId = batchId,
+                Status = "Downloading…",
             };
-            _downloads.Insert(0, item);
-            _ = RunDownloadLoopAsync(item);
+            _downloads.Insert(0, primary);
+
+            var partItems = new List<ResumableDownloadItem>();
+            if (openWhenDone && parts.Count > 0)
+            {
+                foreach (var p in parts)
+                {
+                    if (string.IsNullOrWhiteSpace(p.Url)) continue;
+                    var pi = new ResumableDownloadItem
+                    {
+                        Title = string.IsNullOrWhiteSpace(p.Title) ? $"{label} (Data Part)" : p.Title,
+                        GameTitle = label,
+                        ProductId = resolved.ProductId,
+                        Url = p.Url,
+                        AuthHeader = resolved.AuthHeader,
+                        DestDir = dir,
+                        OpenWhenDone = true,
+                        BatchGroupId = batchId,
+                        Status = "Downloading…",
+                    };
+                    _downloads.Insert(0, pi);
+                    partItems.Add(pi);
+                }
+            }
+
+            StatusText.Text = partItems.Count > 0
+                ? $"Downloading {label} ({partItems.Count + 1} files). Open Downloads to view progress."
+                : $"Downloading {resolved.Title}. Open Downloads to view progress.";
+            NotifyDownloadsChanged();
+
+            foreach (var pi in partItems)
+                _ = RunDownloadLoopAsync(pi);
+            _ = RunDownloadLoopAsync(primary);
         }
-        catch (Exception ex) { StatusText.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+            MessageBox.Show(ex.Message, "Download Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void LaunchDownloadedInstallerAndRefresh(string exePath, string label)
+    {
+        try
+        {
+            StatusText.Text = $"Running installer for {label}…";
+            var proc = Process.Start(new ProcessStartInfo(exePath)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
+            });
+            if (proc is not null)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await proc.WaitForExitAsync();
+                        Dispatcher.Invoke(() => { _ = RefreshAsync(sync: false); });
+                    }
+                    catch { }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Could Not Start Installer", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async Task RunDownloadLoopAsync(ResumableDownloadItem item)
     {
         item.IsPaused = false;
         item.IsDone = false;
-        item.Status = "Downloading…";
+        item.DidFail = false;
+        item.Status = "Connecting…";
         item.Cts = new CancellationTokenSource();
-        var partPath = item.DestPath + ".part";
+        NotifyDownloadsChanged();
+
+        string partPath = string.IsNullOrEmpty(item.DestPath) ? "" : item.DestPath + ".part";
         try
         {
-            long existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+            long existing = (!string.IsNullOrEmpty(partPath) && File.Exists(partPath)) ? new FileInfo(partPath).Length : 0;
             using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, item.Url);
-            req.Headers.TryAddWithoutValidation("Authorization", item.AuthHeader);
+            if (!string.IsNullOrEmpty(item.AuthHeader))
+                req.Headers.TryAddWithoutValidation("Authorization", item.AuthHeader);
             if (existing > 0)
                 req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+
             using var resp = await _http.SendAsync(req, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, item.Cts.Token);
             resp.EnsureSuccessStatusCode();
+
+            if (string.IsNullOrEmpty(item.DestPath))
+            {
+                var fname = ResolveDownloadFilename(resp, item.Title, item.Id);
+                item.DestPath = Path.Combine(item.DestDir, fname);
+                partPath = item.DestPath + ".part";
+            }
+
             bool append = resp.StatusCode == System.Net.HttpStatusCode.PartialContent && existing > 0;
             long total = (resp.Content.Headers.ContentLength ?? 0) + (append ? existing : 0);
             long done = append ? existing : 0;
-            await using var netStream = await resp.Content.ReadAsStreamAsync(item.Cts.Token);
-            await using var fileStream = new FileStream(partPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
-            var buf = new byte[131072];
-            int read;
-            while ((read = await netStream.ReadAsync(buf, item.Cts.Token)) > 0)
+            var lastUiTick = Environment.TickCount64;
+
+            await using (var netStream = await resp.Content.ReadAsStreamAsync(item.Cts.Token))
+            await using (var fileStream = new FileStream(partPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                await fileStream.WriteAsync(buf.AsMemory(0, read), item.Cts.Token);
-                done += read;
-                if (total > 0)
+                var buf = new byte[131072];
+                int read;
+                while ((read = await netStream.ReadAsync(buf, item.Cts.Token)) > 0)
                 {
-                    item.Progress = (double)done / total;
-                    item.Status = $"Downloading ({(int)(item.Progress * 100)}%)";
+                    await fileStream.WriteAsync(buf.AsMemory(0, read), item.Cts.Token);
+                    done += read;
+                    if (total > 0)
+                    {
+                        item.Progress = (double)done / total;
+                        item.Status = $"Downloading ({(int)(item.Progress * 100)}% • {done / 1048576.0:0.0} / {total / 1048576.0:0.0} MB)";
+                    }
+                    else
+                    {
+                        item.Status = $"Downloading ({done / 1048576.0:0.0} MB)";
+                    }
+                    var now = Environment.TickCount64;
+                    if (now - lastUiTick >= 200)
+                    {
+                        lastUiTick = now;
+                        NotifyDownloadsChanged();
+                    }
                 }
             }
-            fileStream.Close();
+
             File.Move(partPath, item.DestPath, overwrite: true);
+            var savedName = Path.GetFileName(item.DestPath);
             item.Progress = 1.0;
-            item.Status = "Completed";
+            item.Status = $"Completed ({savedName})";
             item.IsDone = true;
+            NotifyDownloadsChanged();
+
+            if (item.OpenWhenDone)
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    if (!string.IsNullOrEmpty(item.BatchGroupId))
+                    {
+                        var siblings = _downloads.Where(d => d.BatchGroupId == item.BatchGroupId).ToList();
+                        if (siblings.All(d => d.IsDone) && !siblings.Any(d => d.DidFail))
+                        {
+                            var exeItem = siblings.FirstOrDefault(d => d.DestPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+                            if (exeItem is not null && File.Exists(exeItem.DestPath))
+                                LaunchDownloadedInstallerAndRefresh(exeItem.DestPath, string.IsNullOrEmpty(exeItem.GameTitle) ? exeItem.Title : exeItem.GameTitle);
+                        }
+                        else if (!siblings.All(d => d.IsDone))
+                        {
+                            int rem = siblings.Count(d => !d.IsDone);
+                            StatusText.Text = $"Downloaded {savedName} - waiting for {rem} remaining installer part(s)…";
+                        }
+                    }
+                    else if (item.DestPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        LaunchDownloadedInstallerAndRefresh(item.DestPath, string.IsNullOrEmpty(item.GameTitle) ? item.Title : item.GameTitle);
+                    }
+                    else
+                    {
+                        StatusText.Text = $"Downloaded {savedName}.";
+                    }
+                });
+            }
         }
         catch (OperationCanceledException)
         {
-            if (item.IsPaused) item.Status = $"Paused ({(int)(item.Progress * 100)}%)";
-            else { item.Status = "Cancelled"; item.IsDone = true; try { File.Delete(partPath); } catch { } }
+            if (item.IsPaused)
+            {
+                item.Status = $"Paused ({(int)(item.Progress * 100)}%)";
+            }
+            else
+            {
+                item.Status = "Cancelled";
+                item.IsDone = true;
+                item.DidFail = true;
+                if (!string.IsNullOrEmpty(partPath))
+                    try { File.Delete(partPath); } catch { }
+            }
+            NotifyDownloadsChanged();
         }
         catch (Exception ex)
         {
             item.Status = $"Failed: {ex.Message}";
             item.IsDone = true;
+            item.DidFail = true;
+            NotifyDownloadsChanged();
         }
     }
 
@@ -1549,36 +1876,46 @@ public partial class MainWindow : Window
         var dlg = new Window
         {
             Title = "Downloads",
-            Width = 520,
-            Height = 440,
+            Width = 560,
+            Height = 460,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
         };
-        var sp = new StackPanel { Margin = new Thickness(14) };
+        StyleDialog(dlg);
+        var sp = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
         var host = new StackPanel();
-        var scroll = new ScrollViewer { Height = 320, Content = host };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = host };
 
         void Rebuild()
         {
             host.Children.Clear();
             if (_downloads.Count == 0)
             {
-                host.Children.Add(new TextBlock { Text = "No downloads yet.", Foreground = Brushes.Gray });
+                host.Children.Add(new TextBlock { Text = "No downloads yet.", Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 12, 0, 0) });
                 return;
             }
-            foreach (var d in _downloads)
+            foreach (var d in _downloads.ToList())
             {
                 var item = d;
-                var box = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+                var card = new Border
+                {
+                    Background = (Brush)FindResource("CardBg"),
+                    BorderBrush = (Brush)FindResource("CardBorder"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(10),
+                    Margin = new Thickness(0, 0, 0, 8),
+                };
+                var box = new StackPanel();
                 var top = new DockPanel();
                 if (!item.IsDone)
                 {
-                    var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(4, 0, 0, 0) };
+                    var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(6, 0, 0, 0) };
                     DockPanel.SetDock(cancelBtn, Dock.Right);
                     cancelBtn.Click += (_, _) => { item.IsPaused = false; item.Cts?.Cancel(); Rebuild(); };
                     top.Children.Add(cancelBtn);
 
-                    var pauseBtn = new Button { Content = item.IsPaused ? "Resume" : "Pause", Padding = new Thickness(6, 2, 6, 2) };
+                    var pauseBtn = new Button { Content = item.IsPaused ? "Resume" : "Pause", Padding = new Thickness(8, 2, 8, 2) };
                     DockPanel.SetDock(pauseBtn, Dock.Right);
                     pauseBtn.Click += (_, _) =>
                     {
@@ -1588,26 +1925,42 @@ public partial class MainWindow : Window
                     };
                     top.Children.Add(pauseBtn);
                 }
-                top.Children.Add(new TextBlock { Text = item.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                else if (!item.DidFail && !string.IsNullOrEmpty(item.DestPath) && File.Exists(item.DestPath))
+                {
+                    var openFolderBtn = new Button { Content = "Show in Folder", Padding = new Thickness(8, 2, 8, 2) };
+                    DockPanel.SetDock(openFolderBtn, Dock.Right);
+                    openFolderBtn.Click += (_, _) =>
+                    {
+                        var dir = Path.GetDirectoryName(item.DestPath);
+                        if (!string.IsNullOrEmpty(dir))
+                            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                    };
+                    top.Children.Add(openFolderBtn);
+                }
+                top.Children.Add(new TextBlock { Text = item.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                 box.Children.Add(top);
-                box.Children.Add(new TextBlock { Text = item.Status, FontSize = 11, Foreground = Brushes.Gray });
+                box.Children.Add(new TextBlock { Text = item.Status, FontSize = 11.5, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 3, 0, 0) });
                 if (!item.IsDone)
-                    box.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = item.Progress, Height = 6, Margin = new Thickness(0, 4, 0, 0) });
-                host.Children.Add(box);
+                    box.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = item.Progress, Height = 6, Margin = new Thickness(0, 6, 0, 0) });
+                card.Child = box;
+                host.Children.Add(card);
             }
         }
 
-        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        var bulkBtn = new Button { Content = "Bulk Offline Backup…", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        DockPanel.SetDock(btnRow, Dock.Bottom);
+        var bulkBtn = new Button { Content = "Bulk Offline Backup…", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
         bulkBtn.Click += (_, _) => { dlg.Close(); OpenBulkBackupWindow(); };
-        var clearBtn = new Button { Content = "Clear Finished", Padding = new Thickness(10, 4, 10, 4) };
-        clearBtn.Click += (_, _) => { _downloads.RemoveAll(d => d.IsDone); Rebuild(); };
+        var clearBtn = new Button { Content = "Clear Finished", Padding = new Thickness(12, 5, 12, 5) };
+        clearBtn.Click += (_, _) => { _downloads.RemoveAll(d => d.IsDone); NotifyDownloadsChanged(); Rebuild(); };
         btnRow.Children.Add(bulkBtn);
         btnRow.Children.Add(clearBtn);
 
-        sp.Children.Add(scroll);
         sp.Children.Add(btnRow);
+        sp.Children.Add(scroll);
         dlg.Content = sp;
+        _refreshDownloadsUi = Rebuild;
+        dlg.Closed += (_, _) => { if (_refreshDownloadsUi == Rebuild) _refreshDownloadsUi = null; };
         Rebuild();
         dlg.ShowDialog();
     }
@@ -1623,6 +1976,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
         };
+        StyleDialog(dlg);
         var sp = new StackPanel { Margin = new Thickness(14) };
         var filterRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var sortCombo = new ComboBox { ItemsSource = new[] { "Name (A–Z)", "Largest First", "Smallest First" }, SelectedIndex = 0, Width = 140, Margin = new Thickness(8, 0, 0, 0) };
@@ -1694,7 +2048,7 @@ public partial class MainWindow : Window
         sp.Children.Add(filterRow);
         sp.Children.Add(scroll);
         sp.Children.Add(startBtn);
-        dlg.Content = sp;
+        dlg.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
         dlg.ShowDialog();
     }
 
@@ -1709,6 +2063,7 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
         };
+        StyleDialog(dlg);
         var sp = new StackPanel { Margin = new Thickness(14) };
         var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         var statusCombo = new ComboBox { ItemsSource = new[] { "online", "away", "invisible" }, SelectedIndex = 0, Width = 110, Margin = new Thickness(0, 0, 8, 0) };
@@ -1845,12 +2200,13 @@ public partial class MainWindow : Window
         var dlg = new Window
         {
             Title = "Preferences",
-            Width = 460,
-            Height = 440,
+            Width = 480,
+            Height = 520,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Owner = this,
         };
+        StyleDialog(dlg);
         var sp = new StackPanel { Margin = new Thickness(18) };
 
         sp.Children.Add(new TextBlock { Text = "DOSBox Compatibility", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
@@ -2058,7 +2414,7 @@ public partial class MainWindow : Window
 
         var closeBtn = new Button { Content = "Close", Padding = new Thickness(16, 6, 16, 6), HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
         sp.Children.Add(closeBtn);
-        dlg.Content = sp;
+        dlg.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
         dlg.ShowDialog();
     }
 
@@ -2080,6 +2436,7 @@ public partial class MainWindow : Window
         {
             var login = await NebulaBridge.RunAsync<LoginUrlResponse>("login-url");
             var dlg = new GogLoginWindow(this, login.Url, login.SuccessPrefix);
+            StyleDialog(dlg);
             if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.RedirectUrl))
             {
                 StatusText.Text = "Signing in to GOG…";
@@ -2161,11 +2518,11 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-    private void StyleWindowFrame(bool dark)
+    private static void StyleWindowHandle(Window w, bool dark)
     {
         try
         {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
             if (hwnd == IntPtr.Zero) return;
             int val = dark ? 1 : 0;
             if (DwmSetWindowAttribute(hwnd, 20, ref val, sizeof(int)) != 0)
@@ -2173,6 +2530,8 @@ public partial class MainWindow : Window
         }
         catch { }
     }
+
+    private void StyleWindowFrame(bool dark) => StyleWindowHandle(this, dark);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -2195,12 +2554,16 @@ public partial class MainWindow : Window
         Resources["WindowBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 32, 32) : Color.FromRgb(243, 243, 243));
         Resources["SidebarBg"] = new SolidColorBrush(dark ? Color.FromRgb(36, 36, 36) : Color.FromRgb(249, 249, 249));
         Resources["InspectorBg"] = new SolidColorBrush(dark ? Color.FromRgb(32, 32, 32) : Color.FromRgb(249, 249, 249));
-        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(43, 43, 43) : Color.FromRgb(251, 251, 251));
+        Resources["CardBg"] = new SolidColorBrush(dark ? Color.FromRgb(43, 43, 43) : Color.FromRgb(255, 255, 255));
         Resources["CardBorder"] = new SolidColorBrush(dark ? Color.FromRgb(58, 58, 58) : Color.FromRgb(229, 229, 229));
         Resources["DividerBrush"] = new SolidColorBrush(dark ? Color.FromRgb(51, 51, 51) : Color.FromRgb(229, 229, 229));
         Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(255, 255, 255) : Color.FromRgb(26, 26, 26));
-        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(207, 207, 207) : Color.FromRgb(93, 93, 93));
+        Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(185, 185, 190) : Color.FromRgb(93, 93, 93));
         Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(38, 38, 38) : Color.FromRgb(250, 250, 250));
+        Resources["AccentBrush"] = new SolidColorBrush(dark ? Color.FromRgb(96, 205, 255) : Color.FromRgb(0, 103, 192));
+        Resources["AccentHoverBrush"] = new SolidColorBrush(dark ? Color.FromRgb(126, 216, 255) : Color.FromRgb(25, 117, 197));
+        Resources["AccentFgBrush"] = new SolidColorBrush(dark ? Color.FromRgb(18, 18, 18) : Color.FromRgb(255, 255, 255));
+        UpdateViewModeButtons();
     }
 
     private string? PromptInput(string title, string prompt)
@@ -2214,6 +2577,7 @@ public partial class MainWindow : Window
             ResizeMode = ResizeMode.NoResize,
             Owner = this,
         };
+        StyleDialog(dialog);
         var panel = new StackPanel { Margin = new Thickness(16) };
         panel.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
         var inputBox = new TextBox { Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 12) };

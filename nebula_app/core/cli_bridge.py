@@ -594,6 +594,11 @@ def _cmd_download_installer(args: argparse.Namespace) -> Any:
     cfg = load_config()
     dest_dir = Path(cfg.get("library_dir") or default_offline_installers_dir())
     path = download_installer(tok, chosen.downlink, dest_dir)
+    part_paths: list[str] = []
+    for sib in find_installer_parts(details.installers, chosen):
+        if sib.downlink != chosen.downlink:
+            pp = download_installer(tok, sib.downlink, dest_dir)
+            part_paths.append(str(pp))
     extras_downloaded: list[str] = []
     if cfg.get("auto_fetch_bonus_content", False) and details.extras:
         extras_dir = nebula_downloads_dir() / "Extras" / str(pid)
@@ -606,6 +611,7 @@ def _cmd_download_installer(args: argparse.Namespace) -> Any:
     return {
         "path": str(path),
         "installer_name": chosen.name,
+        "parts_downloaded": part_paths,
         "extras_downloaded": extras_downloaded,
     }
 

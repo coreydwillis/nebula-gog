@@ -88,7 +88,7 @@ public sealed class SavedViewRecord
 public sealed class ConfigRecord
 {
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
-    [JsonPropertyName("grid_thumb_size")] public int GridThumbSize { get; set; } = 220;
+    [JsonPropertyName("thumbnail_size")] public int GridThumbSize { get; set; } = 220;
     [JsonPropertyName("details_columns")] public List<string>? DetailsColumns { get; set; }
     [JsonPropertyName("theme")] public string Theme { get; set; } = "system";
 }
@@ -370,6 +370,12 @@ public sealed class GalaxyBuildApplyResponse
     [JsonPropertyName("error")] public string Error { get; set; } = "";
 }
 
+public sealed class CompanionPartRecord
+{
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("url")] public string Url { get; set; } = "";
+}
+
 public sealed class ResolveDownloadResponse
 {
     [JsonPropertyName("title")] public string Title { get; set; } = "";
@@ -377,6 +383,7 @@ public sealed class ResolveDownloadResponse
     [JsonPropertyName("auth_header")] public string AuthHeader { get; set; } = "";
     [JsonPropertyName("dest_dir")] public string DestDir { get; set; } = "";
     [JsonPropertyName("product_id")] public int ProductId { get; set; }
+    [JsonPropertyName("companion_parts")] public List<CompanionPartRecord> CompanionParts { get; set; } = new();
 }
 
 public sealed class BulkBackupItemRecord

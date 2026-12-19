@@ -542,6 +542,8 @@ def launch_installed_game(
         # Native Windows launch (no Wine/Proton needed)
         target_exe = (install_dir / exe_relpath) if exe_relpath else None
         if not target_exe or not target_exe.is_file():
+            target_exe, _eff_dir = discover_windows_game_exe(install_dir)
+        if not target_exe or not target_exe.is_file():
             exes = sorted(
                 p for p in install_dir.glob("*.exe")
                 if not p.name.lower().startswith(("unins", "setup"))
