@@ -61,7 +61,7 @@ def _desired_asset_suffix() -> str:
     if os_name == "macos":
         return ".dmg"
     if os_name == "windows":
-        return ".zip"
+        return "_windows_setup.exe"
     if os.environ.get("APPIMAGE"):
         return ".appimage"
     return ".flatpak"
@@ -139,7 +139,7 @@ def can_self_install(update: ReleaseUpdate) -> bool:
         return True
     if current_os() == "macos" and lower.endswith(".dmg"):
         return True
-    if current_os() == "windows" and lower.endswith(".zip"):
+    if current_os() == "windows" and (lower.endswith(".exe") or lower.endswith(".zip")):
         return True
     return False
 
@@ -306,6 +306,24 @@ def apply_self_update(
             if on_progress:
                 on_progress(1.0, f"Updated to Nebula {update.tag}. Restart Nebula to apply.")
             return f"Updated to Nebula {update.tag}. Restart Nebula to apply."
+
+        if current_os() == "windows" and update.asset_name.lower().endswith(".exe"):
+            import shutil
+
+            if on_progress:
+                on_progress(0.85, f"Starting Nebula {update.tag} installer...")
+            setup_copy = stage_parent / update.asset_name
+            shutil.copy2(dest, setup_copy)
+            app_dir = os.environ.get("NEBULA_APP_DIR", "").strip().rstrip("\\/")
+            wait_pid = os.environ.get("NEBULA_PID", "").strip()
+            cmd = [str(setup_copy), "/install", "/open", "/keepshortcuts"]
+            if app_dir and Path(app_dir).is_dir():
+                cmd.append(f"/dir={app_dir}")
+            if wait_pid.isdigit():
+                cmd.append(f"/waitpid={wait_pid}")
+            subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            record_installed_tag(update.tag)
+            return f"Updating to Nebula {update.tag}. Nebula will restart automatically."
 
         if current_os() == "windows" and update.asset_name.lower().endswith(".zip"):
             import zipfile

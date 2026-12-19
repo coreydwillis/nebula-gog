@@ -36,9 +36,26 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '9.0.x'
       - name: Run shared core tests
         run: python -m unittest discover -s tests -v
-      - name: Verify Windows WPF build
+      - name: Build Windows Fluent app and Setup installer
         shell: pwsh
-        run: dotnet build platforms/windows/Nebula.csproj -c Release
+        run: ./platforms/windows/build.ps1
+      - name: Verify silent install, embedded Python bridge, and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-Item platforms/windows/out/Nebula_*_Windows_Setup.exe).FullName
+          $testDir = Join-Path $env:RUNNER_TEMP "nebula-install-test"
+          $p = Start-Process $setup -ArgumentList "/install", "/silent", "/nodesktop", "/nostartmenu", "/dir=$testDir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Silent install failed (exit $($p.ExitCode))" }
+          foreach ($req in "Nebula.exe", "Nebula_Setup.exe", "python\python.exe", "core\nebula_app\core\cli_bridge.py") {
+            if (-not (Test-Path (Join-Path $testDir $req))) { throw "Missing installed file: $req" }
+          }
+          $env:PYTHONPATH = Join-Path $testDir "core"
+          $env:PYTHONDONTWRITEBYTECODE = "1"
+          $out = & (Join-Path $testDir "python\python.exe") -m nebula_app.core.cli_bridge auth-status
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch '"ok"\s*:\s*true') { throw "Embedded Python cli_bridge failed: $out" }
+          $p2 = Start-Process $setup -ArgumentList "/uninstall", "/silent", "/dir=$testDir" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "Silent uninstall failed (exit $($p2.ExitCode))" }
+          if (Test-Path (Join-Path $testDir "Nebula.exe")) { throw "Executable left behind after uninstall" }

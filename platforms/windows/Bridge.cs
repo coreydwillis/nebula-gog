@@ -417,11 +417,19 @@ public static class NebulaBridge
         return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
     }
 
+    private static string ResolvePythonExe()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "python", "python.exe");
+        if (File.Exists(bundled))
+            return bundled;
+        return "python";
+    }
+
     public static async Task<T> RunAsync<T>(params string[] args)
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "python",
+            FileName = ResolvePythonExe(),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -434,6 +442,7 @@ public static class NebulaBridge
         psi.Environment["PYTHONPATH"] = ResolveCorePath();
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         psi.Environment["NEBULA_APP_DIR"] = AppContext.BaseDirectory;
+        psi.Environment["NEBULA_PID"] = Environment.ProcessId.ToString();
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start Python bridge.");
         var stdout = await proc.StandardOutput.ReadToEndAsync();

@@ -36,6 +36,28 @@ class TestSelfUpdate(unittest.TestCase):
         self.assertEqual(upd.tag, "v0.2.0")
         self.assertEqual(upd.asset_name, "Nebula_0.2.0_Linux.flatpak")
 
+    def test_parse_latest_release_selects_windows_setup_installer(self) -> None:
+        releases = [
+            {
+                "tag_name": "v0.5.0",
+                "name": "Nebula 0.5.0",
+                "body": "Windows Fluent installer.",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://github.com/coreydwillis/nebula-gog/releases/tag/v0.5.0",
+                "assets": [
+                    {
+                        "name": "Nebula_0.5.0_Windows_Setup.exe",
+                        "browser_download_url": "https://github.com/coreydwillis/nebula-gog/releases/download/v0.5.0/Nebula_0.5.0_Windows_Setup.exe",
+                    }
+                ],
+            }
+        ]
+        upd = parse_latest_release(releases, "v0.4.41", asset_suffix="_windows_setup.exe")
+        self.assertIsNotNone(upd)
+        assert upd is not None
+        self.assertEqual(upd.asset_name, "Nebula_0.5.0_Windows_Setup.exe")
+
     def test_parse_latest_release_returns_none_when_up_to_date(self) -> None:
         releases = [{"tag_name": "v0.1.0", "draft": False, "prerelease": False, "assets": []}]
         self.assertIsNone(parse_latest_release(releases, "v0.1.0", asset_suffix=".flatpak"))

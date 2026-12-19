@@ -51,7 +51,7 @@ Download `Nebula_<version>_macOS.dmg` from [Releases](https://github.com/coreydw
 
 ## Install on Windows
 
-Download `Nebula_<version>_Windows.zip` from [Releases](https://github.com/coreydwillis/nebula-gog/releases), extract it, and run `Nebula.exe`. Requires .NET 8 Desktop Runtime and Python 3.
+Download `Nebula_<version>_Windows_Setup.exe` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and run it. The single-file Fluent installer bundles the self-contained Windows 11 Fluent app and Python runtime with zero extra installs required, creates Start Menu / Desktop shortcuts, and registers a clean uninstaller in Windows Apps & Features.
 
 ## Documentation
 

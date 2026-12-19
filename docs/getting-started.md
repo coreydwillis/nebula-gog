@@ -33,7 +33,7 @@ Download `Nebula_<version>_macOS.dmg` from [Releases](https://github.com/coreydw
 
 ### Windows
 
-Download `Nebula_<version>_Windows.zip` from [Releases](https://github.com/coreydwillis/nebula-gog/releases), extract it, and run `Nebula.exe`.
+Download `Nebula_<version>_Windows_Setup.exe` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and run it. No separate .NET or Python installation is required.
 
 ## Sign In to GOG
 
