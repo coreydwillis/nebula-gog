@@ -64,6 +64,8 @@ jobs:
           $testDir = Join-Path $env:RUNNER_TEMP "nebula-install-test"
           $p = Start-Process $setup -ArgumentList "/install", "/silent", "/nodesktop", "/nostartmenu", "/dir=$testDir" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Silent install failed (exit $($p.ExitCode))" }
+          $pApp = Start-Process (Join-Path $testDir "Nebula.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($pApp.ExitCode -ne 0) { throw "Nebula.exe --smoke-test failed (exit $($pApp.ExitCode))" }
           $p2 = Start-Process $setup -ArgumentList "/uninstall", "/silent", "/dir=$testDir" -Wait -PassThru
           if ($p2.ExitCode -ne 0) { throw "Silent uninstall failed (exit $($p2.ExitCode))" }
       - uses: actions/upload-artifact@v7

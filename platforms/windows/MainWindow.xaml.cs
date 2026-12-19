@@ -37,6 +37,11 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             await RefreshAsync(sync: false);
+            if (App.IsSmokeTest)
+            {
+                Application.Current.Shutdown(0);
+                return;
+            }
             await CheckForUpdateAsync(silent: true);
             await AutoSetupCometAsync();
         };
@@ -302,7 +307,10 @@ public partial class MainWindow : Window
 
     private void ApplyFilter()
     {
-        if (SearchBox is null || GamesDataGrid is null || StatusText is null)
+        if (SearchBox is null || GamesDataGrid is null || StatusText is null ||
+            ThumbSliderBox is null || DetailsColumnsBtn is null || GamesGridScroll is null ||
+            GamesListBox is null || EmptyStatePanel is null || EmptyTitleText is null ||
+            EmptyDescText is null || GamesWrapPanel is null || ThumbSlider is null)
             return;
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
         var filtered = _allGames.Where(g =>
@@ -616,11 +624,19 @@ public partial class MainWindow : Window
             foreach (var comp in game.Companions)
             {
                 var c = comp;
-                var box = new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 8), Background = Brushes.White };
+                var box = new Border
+                {
+                    BorderBrush = (Brush)FindResource("CardBorder"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Background = (Brush)FindResource("CardBg"),
+                };
                 var csp = new StackPanel();
                 var titleLine = string.IsNullOrEmpty(c.Badge) ? c.Name : $"{c.Name}  [{c.Badge}]";
                 csp.Children.Add(new TextBlock { Text = titleLine, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                csp.Children.Add(new TextBlock { Text = c.Description, FontSize = 11, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+                csp.Children.Add(new TextBlock { Text = c.Description, FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
                 var btnBar = new StackPanel { Orientation = Orientation.Horizontal };
                 if (c.IsGogMod && c.GogProductId > 0)
                 {
@@ -855,7 +871,7 @@ public partial class MainWindow : Window
                             };
                             aRow.Children.Add(rBtn);
                         }
-                        aRow.Children.Add(new TextBlock { Text = $"{(ach.Unlocked ? "🏆" : "○")} {ach.Name}", FontSize = 12, Foreground = ach.Unlocked ? Brushes.Black : Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
+                        aRow.Children.Add(new TextBlock { Text = $"{(ach.Unlocked ? "🏆" : "○")} {ach.Name}", FontSize = 12, Foreground = ach.Unlocked ? (Brush)FindResource("TextPrimary") : (Brush)FindResource("TextMuted"), VerticalAlignment = VerticalAlignment.Center });
                         extraHost.Children.Add(aRow);
                     }
                 }
@@ -1079,18 +1095,19 @@ public partial class MainWindow : Window
 
     private void FilterList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (FilterList.SelectedItem is ListBoxItem item && item.Tag is string tag)
+        if (FilterList?.SelectedItem is ListBoxItem item && item.Tag is string tag)
         {
             _activeFilter = tag;
             _activeSavedView = null;
-            SavedViewsList.SelectedItem = null;
+            if (SavedViewsList is not null)
+                SavedViewsList.SelectedItem = null;
             ApplyFilter();
         }
     }
 
     private void SavedViewsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SavedViewsList.SelectedItem is SavedViewRecord sv)
+        if (SavedViewsList?.SelectedItem is SavedViewRecord sv)
         {
             _activeSavedView = sv;
             ApplyFilter();
@@ -1105,6 +1122,7 @@ public partial class MainWindow : Window
 
     private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (ThumbSlider is null) return;
         int px = (int)Math.Clamp(Math.Round(ThumbSlider.Value / 4.0) * 4.0, 120, 360);
         if (ThumbSizeLabel is not null)
             ThumbSizeLabel.Text = $"{px} px";

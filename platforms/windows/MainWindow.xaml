@@ -36,11 +36,11 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
                 <TextBlock Text="Welcome to Nebula" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,10"/>
                 <TextBlock Text="Sign in with your GOG account to browse your library, sync official GOG Galaxy Cloud Saves, track achievements, and install community launchers and official GOG mods."
-                           TextWrapping="Wrap" TextAlignment="Center" Foreground="#555" Margin="0,0,0,20"/>
+                           TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,20"/>
                 <Button Content="Sign In with GOG" Padding="24,10" FontSize="14" FontWeight="SemiBold"
                         HorizontalAlignment="Center" Click="AuthButton_Click"/>
                 <Button Content="Continue Without Signing In" Padding="12,6" Margin="0,10,0,0"
-                        Background="Transparent" BorderThickness="0" Foreground="#666"
+                        Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}"
                         HorizontalAlignment="Center" Click="DismissOnboarding_Click"/>
             </StackPanel>
         </Grid>
@@ -94,12 +94,12 @@
                             <ListBoxItem Content="Windows" Tag="windows" Padding="10,8"/>
                             <ListBoxItem Content="Hidden" Tag="hidden" Padding="10,8"/>
                         </ListBox>
-                        <TextBlock Text="Saved Views" FontWeight="SemiBold" Foreground="#666" Margin="10,14,10,4" FontSize="12"/>
+                        <TextBlock Text="Saved Views" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="10,14,10,4" FontSize="12"/>
                         <ListBox x:Name="SavedViewsList" BorderThickness="0" Background="Transparent"
                                  DisplayMemberPath="Name" SelectionChanged="SavedViewsList_SelectionChanged"/>
                         <Button Content="+ Save Current View…" Padding="8,5" Margin="8,6,8,0"
                                 Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
-                                Foreground="#555" Click="SaveViewButton_Click"/>
+                                Foreground="{DynamicResource TextMuted}" Click="SaveViewButton_Click"/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -115,17 +115,17 @@
                         <Button Content="List" Padding="10,4" Margin="4,0,0,0" Click="ViewList_Click"/>
                         <Button Content="Details" Padding="10,4" Margin="4,0,0,0" Click="ViewDetails_Click"/>
                     </StackPanel>
-                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0" Foreground="Gray"/>
+                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource TextMuted}"/>
                 </DockPanel>
 
                 <!-- Thumbnail Size Slider + Tag Filter Bar -->
                 <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" MinHeight="34" Margin="0,0,0,8">
                     <StackPanel x:Name="ThumbSliderBox" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#666" FontSize="12"/>
+                        <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
                         <Slider x:Name="ThumbSlider" Minimum="120" Maximum="360" Value="220" Width="120"
                                 SmallChange="4" LargeChange="16" TickFrequency="4" IsSnapToTickEnabled="True"
                                 ValueChanged="ThumbSlider_ValueChanged"/>
-                        <TextBlock x:Name="ThumbSizeLabel" Text="220 px" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#666" FontSize="11" Width="40"/>
+                        <TextBlock x:Name="ThumbSizeLabel" Text="220 px" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextMuted}" FontSize="11" Width="40"/>
                     </StackPanel>
                     <Button x:Name="DetailsColumnsBtn" Content="Columns ▾" DockPanel.Dock="Right" Padding="10,3"
                             VerticalAlignment="Center" Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
@@ -135,7 +135,7 @@
                 <!-- Context-aware Empty State -->
                 <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock x:Name="EmptyTitleText" Text="No Games Yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="EmptyDescText" Text="" Foreground="#666" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="EmptyDescText" Text="" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" HorizontalAlignment="Center"/>
                 </StackPanel>
 
                 <!-- Grid View -->
@@ -148,10 +148,10 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <DockPanel Margin="4">
-                                <TextBlock Text="{Binding StatusText}" DockPanel.Dock="Right" Foreground="#666" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding StatusText}" DockPanel.Dock="Right" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                                 <StackPanel>
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding Category}" FontSize="11" Foreground="#666"/>
+                                    <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                                 </StackPanel>
                             </DockPanel>
                         </DataTemplate>
@@ -185,14 +185,14 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
                     <StackPanel x:Name="DetailPanel">
                         <TextBlock Text="Select a game to view details, cloud saves, mods, tags, and achievements."
-                                   Foreground="#666" TextWrapping="Wrap"/>
+                                   Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
 
             <!-- Resizable Divider + Non-blocking Docked Chat Panel -->
             <GridSplitter x:Name="DockedChatSplitter" Grid.Column="3" Width="5" Visibility="Collapsed"
-                          HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#DDD"/>
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{DynamicResource DividerBrush}"/>
             <Border x:Name="DockedChatPanel" Grid.Column="4" MinWidth="240" MaxWidth="520" Visibility="Collapsed"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,0,0,0" Background="{DynamicResource WindowBg}">
                 <DockPanel LastChildFill="True">

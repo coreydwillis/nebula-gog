@@ -445,8 +445,17 @@ public static class NebulaBridge
         psi.Environment["NEBULA_PID"] = Environment.ProcessId.ToString();
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start Python bridge.");
-        var stdout = await proc.StandardOutput.ReadToEndAsync();
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        await Task.WhenAll(stdoutTask, stderrTask);
         await proc.WaitForExitAsync();
+
+        var stdout = stdoutTask.Result;
+        var stderr = stderrTask.Result;
+        if (string.IsNullOrWhiteSpace(stdout))
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(stderr)
+                ? $"Nebula bridge exited with code {proc.ExitCode}."
+                : stderr.Trim());
 
         var env = JsonSerializer.Deserialize<BridgeEnvelope<T>>(stdout)
             ?? throw new InvalidOperationException("Invalid JSON from Nebula bridge.");

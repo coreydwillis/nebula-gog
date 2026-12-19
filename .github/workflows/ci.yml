@@ -56,6 +56,8 @@ jobs:
           $env:PYTHONDONTWRITEBYTECODE = "1"
           $out = & (Join-Path $testDir "python\python.exe") -m nebula_app.core.cli_bridge auth-status
           if ($LASTEXITCODE -ne 0 -or $out -notmatch '"ok"\s*:\s*true') { throw "Embedded Python cli_bridge failed: $out" }
+          $pApp = Start-Process (Join-Path $testDir "Nebula.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($pApp.ExitCode -ne 0) { throw "Nebula.exe --smoke-test failed (exit $($pApp.ExitCode))" }
           $p2 = Start-Process $setup -ArgumentList "/uninstall", "/silent", "/dir=$testDir" -Wait -PassThru
           if ($p2.ExitCode -ne 0) { throw "Silent uninstall failed (exit $($p2.ExitCode))" }
           if (Test-Path (Join-Path $testDir "Nebula.exe")) { throw "Executable left behind after uninstall" }
