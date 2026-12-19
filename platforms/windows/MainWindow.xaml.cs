@@ -461,6 +461,61 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _sidebarManuallyHidden;
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (SidebarColumn is null || SidebarPane is null) return;
+        bool narrow = ActualWidth < 820;
+        bool show = !narrow && !_sidebarManuallyHidden;
+        SidebarColumn.Width = show ? new GridLength(228) : new GridLength(0);
+        SidebarPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SidebarToggleBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SidebarColumn is null || SidebarPane is null) return;
+        bool currentlyVisible = SidebarPane.Visibility == Visibility.Visible && SidebarColumn.Width.Value > 0;
+        bool show = !currentlyVisible;
+        _sidebarManuallyHidden = !show;
+        SidebarColumn.Width = show ? new GridLength(228) : new GridLength(0);
+        SidebarPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void GamesGridScroll_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateDynamicGridLayout();
+
+    private void UpdateDynamicGridLayout()
+    {
+        if (GamesWrapPanel is null || GamesGridScroll is null || ThumbSlider is null) return;
+        if (_viewMode != "grid" && _viewMode != "mosaic") return;
+
+        double availW = GamesGridScroll.ViewportWidth > 0
+            ? GamesGridScroll.ViewportWidth
+            : Math.Max(360, GamesGridScroll.ActualWidth - 18);
+        if (availW <= 40) return;
+
+        double targetW = Math.Clamp(ThumbSlider.Value, 140, 340);
+        double gap = _viewMode == "mosaic" ? 8.0 : 12.0;
+        int cols = Math.Max(1, (int)Math.Floor((availW + gap) / (targetW + gap)));
+        if (GamesWrapPanel.Columns != cols)
+            GamesWrapPanel.Columns = cols;
+
+        double cellW = Math.Max(110, (availW - gap * cols) / cols);
+        double artW = _viewMode == "grid" ? Math.Max(100, cellW - 14) : cellW;
+        double artH = Math.Round(artW * 9.0 / 16.0);
+
+        if (_viewMode == "grid")
+        {
+            foreach (var (_, imgBox) in _gridCardRefs)
+                imgBox.Height = artH;
+        }
+        else if (_viewMode == "mosaic")
+        {
+            foreach (var tile in _mosaicTileRefs)
+                tile.Height = artH;
+        }
+    }
+
     private void ApplyFilter()
     {
         if (SearchBox is null || GamesDataGrid is null || StatusText is null ||
@@ -468,6 +523,19 @@ public partial class MainWindow : Window
             GamesListBox is null || EmptyStatePanel is null || EmptyTitleText is null ||
             EmptyDescText is null || GamesWrapPanel is null || ThumbSlider is null)
             return;
+        if (SectionTitleText is not null)
+        {
+            SectionTitleText.Text = _activeSavedView is not null
+                ? _activeSavedView.Name
+                : _activeFilter switch
+                {
+                    "recent" => "Recently Played",
+                    "installed" => "Installed",
+                    "windows" => "Windows",
+                    "hidden" => "Hidden",
+                    _ => "All Games",
+                };
+        }
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
         string filter = _activeSavedView?.BaseFilter ?? _activeFilter;
         var filtered = _allGames.Where(g =>
@@ -510,6 +578,13 @@ public partial class MainWindow : Window
         StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
         ThumbSliderBox.Visibility = (_viewMode == "grid" || _viewMode == "mosaic") ? Visibility.Visible : Visibility.Collapsed;
         DetailsColumnsBtn.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
+        if (SubToolbar is not null)
+        {
+            bool anySub = ThumbSliderBox.Visibility == Visibility.Visible
+                || DetailsColumnsBtn.Visibility == Visibility.Visible
+                || (TagFilterBar is not null && TagFilterBar.Children.Count > 0);
+            SubToolbar.Visibility = anySub ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         if (filtered.Count == 0)
         {
@@ -569,18 +644,17 @@ public partial class MainWindow : Window
     {
         GamesWrapPanel.Children.Clear();
         _gridCardRefs.Clear();
-        double artW = Math.Max(120, ThumbSlider.Value);
+        double artW = Math.Max(140, ThumbSlider.Value);
         double artH = Math.Round(artW * 9.0 / 16.0);
-        double cardW = artW + 14;
         foreach (var game in games)
         {
             var g = game;
             var card = new Border
             {
                 Focusable = true,
-                Width = cardW,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 0, 12, 12),
-                Padding = new Thickness(6),
+                Padding = new Thickness(7),
                 CornerRadius = new CornerRadius(10),
                 Background = (Brush)FindResource("CardBg"),
                 BorderBrush = _selectedGame?.Key == g.Key ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("CardBorder"),
@@ -601,12 +675,12 @@ public partial class MainWindow : Window
             var sp = new StackPanel();
             var imgBox = new Border
             {
-                Width = artW,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Height = artH,
                 ClipToBounds = true,
                 Background = (Brush)FindResource("DividerBrush"),
                 CornerRadius = new CornerRadius(7),
-                Margin = new Thickness(0, 0, 0, 6),
+                Margin = new Thickness(0, 0, 0, 7),
             };
             if (!string.IsNullOrEmpty(g.CoverUrl) && Uri.TryCreate(g.CoverUrl, UriKind.Absolute, out var uri))
             {
@@ -693,6 +767,7 @@ public partial class MainWindow : Window
             _gridCardRefs.Add((card, imgBox));
             GamesWrapPanel.Children.Add(card);
         }
+        UpdateDynamicGridLayout();
     }
 
     private void UpdateCardSelectionHighlight(string selectedKey)
@@ -712,16 +787,16 @@ public partial class MainWindow : Window
         GamesWrapPanel.Children.Clear();
         _gridCardRefs.Clear();
         _mosaicTileRefs.Clear();
-        double artW = Math.Max(120, ThumbSlider.Value);
+        double artW = Math.Max(140, ThumbSlider.Value);
         double artH = Math.Round(artW * 9.0 / 16.0);
         foreach (var game in games)
         {
             var g = game;
             var tile = new Border
             {
-                Width = artW,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Height = artH,
-                Margin = new Thickness(0, 0, 6, 6),
+                Margin = new Thickness(0, 0, 8, 8),
                 CornerRadius = new CornerRadius(10),
                 ClipToBounds = true,
                 Background = new SolidColorBrush(Color.FromRgb(28, 28, 32)),
@@ -791,6 +866,7 @@ public partial class MainWindow : Window
             _mosaicTileRefs.Add(tile);
             GamesWrapPanel.Children.Add(tile);
         }
+        UpdateDynamicGridLayout();
     }
 
     private async Task OpenGamePageAsync(GameRecord game)
@@ -1620,34 +1696,11 @@ public partial class MainWindow : Window
     private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (ThumbSlider is null) return;
-        int px = (int)Math.Clamp(Math.Round(ThumbSlider.Value / 4.0) * 4.0, 120, 360);
+        int px = (int)Math.Clamp(Math.Round(ThumbSlider.Value / 8.0) * 8.0, 140, 340);
         if (ThumbSizeLabel is not null)
             ThumbSizeLabel.Text = $"{px} px";
         if (!IsLoaded || (_viewMode != "grid" && _viewMode != "mosaic")) return;
-        double artW = px;
-        double artH = Math.Round(artW * 9.0 / 16.0);
-        if (_viewMode == "grid" && _gridCardRefs.Count > 0)
-        {
-            double cardW = artW + 14;
-            foreach (var (card, imgBox) in _gridCardRefs)
-            {
-                card.Width = cardW;
-                imgBox.Width = artW;
-                imgBox.Height = artH;
-            }
-        }
-        else if (_viewMode == "mosaic" && _mosaicTileRefs.Count > 0)
-        {
-            foreach (var tile in _mosaicTileRefs)
-            {
-                tile.Width = artW;
-                tile.Height = artH;
-            }
-        }
-        else
-        {
-            ApplyFilter();
-        }
+        UpdateDynamicGridLayout();
         _thumbSaveCts?.Cancel();
         _thumbSaveCts = new CancellationTokenSource();
         var token = _thumbSaveCts.Token;

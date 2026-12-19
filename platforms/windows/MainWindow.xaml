@@ -3,11 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Nebula - GOG Companion"
         Width="1240" Height="780"
-        MinWidth="840" MinHeight="540"
+        MinWidth="720" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBg}"
         Foreground="{DynamicResource TextPrimary}"
-        PreviewKeyDown="Window_PreviewKeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown"
+        SizeChanged="Window_SizeChanged">
     <Window.Resources>
         <SolidColorBrush x:Key="WindowBg" Color="#F3F3F3"/>
         <SolidColorBrush x:Key="SidebarBg" Color="#F9F9F9"/>
@@ -52,12 +53,58 @@
             </Setter>
         </Style>
 
+        <!-- Clean Toolbar / Subtle Button -->
+        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavSelectedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Full-width uniform sidebar action buttons -->
-        <Style x:Key="SidebarActionBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Style x:Key="SidebarActionBtn" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="Padding" Value="11,7"/>
-            <Setter Property="Margin" Value="0,0,0,5"/>
+            <Setter Property="Padding" Value="11,8"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavSelectedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- WinUI 3 style rounded sidebar navigation item -->
@@ -129,32 +176,34 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Main 3-column App Shell -->
+            <!-- Main 2-column Responsive App Shell -->
             <Grid x:Name="MainShell">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="224"/>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="228"/>
                     <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition x:Name="ChatColumn" Width="0"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Sidebar -->
-                <Border Grid.Column="0" Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
+                <Border x:Name="SidebarPane" Grid.Column="0" Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
                     <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,14,14,10" VerticalAlignment="Center">
-                            <Image Source="Nebula.ico" Width="24" Height="24" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                            <TextBlock Text="Nebula" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Button x:Name="MainMenuButton" Content="⋯" ToolTip="Main menu" Margin="12,0,0,0"
-                                    Padding="8,2" Click="MainMenu_Click"/>
-                        </StackPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="14,12,10,10" LastChildFill="True">
+                            <Button x:Name="MainMenuButton" Content="⋯" Style="{StaticResource ToolbarButtonStyle}" ToolTip="Main menu"
+                                    DockPanel.Dock="Right" Padding="8,4" FontSize="15" Click="MainMenu_Click"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Image Source="Nebula.ico" Width="24" Height="24" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                <TextBlock Text="Nebula" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DockPanel>
 
-                        <StackPanel DockPanel.Dock="Bottom" Margin="10,8,10,10">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="10,6,10,10">
                             <Border x:Name="FriendsDrawer" Visibility="Collapsed" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
                                     BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,6">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,6">
-                                        <Button Content="+" ToolTip="Add Friend &amp; Manage" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="FriendsButton_Click"/>
-                                        <Button Content="↻" ToolTip="Refresh Friends" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RefreshSidebarFriends_Click"/>
+                                        <Button Content="+" ToolTip="Add Friend &amp; Manage" Style="{StaticResource ToolbarButtonStyle}" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="FriendsButton_Click"/>
+                                        <Button Content="↻" ToolTip="Refresh Friends" Style="{StaticResource ToolbarButtonStyle}" Padding="6,2" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RefreshSidebarFriends_Click"/>
                                         <TextBlock Text="GOG Friends" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <ComboBox x:Name="SidebarStatusCombo" SelectedIndex="0" Margin="0,0,0,6" SelectionChanged="SidebarStatusCombo_SelectionChanged">
@@ -169,9 +218,7 @@
                             </Border>
                             <Button x:Name="FriendsPopupBtn" Content="Friends ▲" Style="{StaticResource SidebarActionBtn}"
                                     Visibility="Collapsed" Click="FriendsPopupBtn_Click"/>
-                            <Button x:Name="DownloadsButton" Content="Downloads" Style="{StaticResource SidebarActionBtn}" Click="DownloadsButton_Click"/>
-                            <Button Content="Preferences…" Style="{StaticResource SidebarActionBtn}" Click="PreferencesButton_Click"/>
-                            <Button Content="Sync GOG Library" Style="{StaticResource SidebarActionBtn}" Click="SyncButton_Click"/>
+                            <Separator Margin="4,4,4,6" Background="{DynamicResource DividerBrush}"/>
                             <Button x:Name="AuthButton" Content="Sign In to GOG…" Style="{StaticResource SidebarActionBtn}" Margin="0" Click="AuthButton_Click"/>
                         </StackPanel>
 
@@ -181,11 +228,36 @@
                                 <ListBox x:Name="FilterList" BorderThickness="0" Background="Transparent"
                                          ItemContainerStyle="{StaticResource SidebarNavItemStyle}"
                                          SelectionChanged="FilterList_SelectionChanged" PreviewMouseLeftButtonDown="SidebarNavigation_PreviewMouseLeftButtonDown">
-                                    <ListBoxItem Content="All Games" Tag="all" IsSelected="True"/>
-                                    <ListBoxItem Content="Recently Played" Tag="recent"/>
-                                    <ListBoxItem Content="Installed" Tag="installed"/>
-                                    <ListBoxItem Content="Windows" Tag="windows"/>
-                                    <ListBoxItem Content="Hidden" Tag="hidden"/>
+                                    <ListBoxItem Tag="all" IsSelected="True">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80A;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
+                                            <TextBlock Text="All Games" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ListBoxItem>
+                                    <ListBoxItem Tag="recent">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE823;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
+                                            <TextBlock Text="Recently Played" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ListBoxItem>
+                                    <ListBoxItem Tag="installed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
+                                            <TextBlock Text="Installed" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ListBoxItem>
+                                    <ListBoxItem Tag="windows">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
+                                            <TextBlock Text="Windows" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ListBoxItem>
+                                    <ListBoxItem Tag="hidden">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xED1A;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
+                                            <TextBlock Text="Hidden" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ListBoxItem>
                                 </ListBox>
                                 <TextBlock Text="SAVED VIEWS" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="10,16,10,4" FontSize="10.5"/>
                                 <ListBox x:Name="SavedViewsList" BorderThickness="0" Background="Transparent"
@@ -197,123 +269,158 @@
                                         <ContextMenu/>
                                     </ListBox.ContextMenu>
                                 </ListBox>
-                                <Button Content="+ Save Current View…" Padding="10,6" Margin="4,4,4,0"
-                                        Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Left" Foreground="{DynamicResource TextMuted}" Click="SaveViewButton_Click"/>
+                                <Button Content="+ Save Current View…" Style="{StaticResource SidebarActionBtn}" Margin="4,4,4,0"
+                                        Foreground="{DynamicResource TextMuted}" Click="SaveViewButton_Click"/>
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
 
                 <!-- Center Library Pane -->
-                <DockPanel x:Name="LibraryPane" Grid.Column="1" Margin="16,12,16,14">
-                    <!-- Top Search & View Bar -->
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <Grid Width="240" DockPanel.Dock="Left" VerticalAlignment="Center">
-                            <TextBox x:Name="SearchBox" Padding="8,5,26,5" VerticalContentAlignment="Center"
-                                     TextChanged="SearchBox_TextChanged"/>
-                            <TextBlock x:Name="SearchPlaceholder" Text="Search games…" Foreground="{DynamicResource TextMuted}"
-                                       VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
-                        </Grid>
+                <DockPanel x:Name="LibraryPane" Grid.Column="1" LastChildFill="True">
+                    <!-- Unified Top Command Header Bar -->
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Padding="14,9">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <Border DockPanel.Dock="Right" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
-                                BorderThickness="1" CornerRadius="6" Padding="2" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="ViewGridBtn" Content="Grid" Padding="10,4" BorderThickness="0" Click="ViewGrid_Click"/>
-                                <Button x:Name="ViewMosaicBtn" Content="Mosaic" Padding="10,4" BorderThickness="0" Click="ViewMosaic_Click"/>
-                                <Button x:Name="ViewListBtn" Content="List" Padding="10,4" BorderThickness="0" Click="ViewList_Click"/>
-                                <Button x:Name="ViewDetailsBtn" Content="Details" Padding="10,4" BorderThickness="0" Click="ViewDetails_Click"/>
+                            <!-- Left: Sidebar Toggle + Section Title + Game Count Pill -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="SidebarToggleBtn" Style="{StaticResource ToolbarButtonStyle}" Padding="8,6" Margin="0,0,8,0"
+                                        ToolTip="Toggle Sidebar" Click="SidebarToggleBtn_Click">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE700;" FontSize="14"/>
+                                </Button>
+                                <TextBlock x:Name="SectionTitleText" Text="All Games" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Border Background="{DynamicResource BadgeBgBrush}" CornerRadius="999" Padding="9,2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="StatusText" Text="Loading…" FontSize="11.5" Foreground="{DynamicResource TextMuted}"/>
+                                </Border>
                             </StackPanel>
-                        </Border>
 
-                        <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource TextMuted}"
-                                   TextTrimming="CharacterEllipsis"/>
-                    </DockPanel>
+                            <!-- Center: Flexible Search Box -->
+                            <Grid Grid.Column="1" MinWidth="150" MaxWidth="300" HorizontalAlignment="Right" Margin="14,0,10,0" VerticalAlignment="Center">
+                                <TextBox x:Name="SearchBox" Padding="28,6,24,6" VerticalContentAlignment="Center"
+                                         TextChanged="SearchBox_TextChanged"/>
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" FontSize="12" Foreground="{DynamicResource TextMuted}"
+                                           VerticalAlignment="Center" HorizontalAlignment="Left" Margin="9,0,0,0" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="SearchPlaceholder" Text="Search library…" Foreground="{DynamicResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="30,0,0,0" IsHitTestVisible="False"/>
+                            </Grid>
 
-                    <!-- Thumbnail Size Slider + Tag Filter Bar -->
-                    <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" MinHeight="32" Margin="0,0,0,10">
-                        <StackPanel x:Name="ThumbSliderBox" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                            <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
-                            <Slider x:Name="ThumbSlider" Minimum="120" Maximum="360" Value="220" Width="120"
-                                    SmallChange="4" LargeChange="16" TickFrequency="4" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center" ValueChanged="ThumbSlider_ValueChanged"/>
-                            <TextBlock x:Name="ThumbSizeLabel" Text="220 px" VerticalAlignment="Center" Margin="8,0,0,0"
-                                       Foreground="{DynamicResource TextMuted}" FontSize="11.5" Width="46"/>
-                        </StackPanel>
-                        <Button x:Name="SortButton" Content="Sort ▾" DockPanel.Dock="Right" Padding="10,4"
-                                Margin="8,0,0,0" VerticalAlignment="Center" Click="SortButton_Click"/>
-                        <Button x:Name="DetailsColumnsBtn" Content="Columns ▾" DockPanel.Dock="Right" Padding="10,4"
-                                VerticalAlignment="Center" Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
-                        <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>
-                    </DockPanel>
-
-                    <!-- Context-aware Empty State -->
-                    <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock x:Name="EmptyTitleText" Text="No Games Yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                        <TextBlock x:Name="EmptyDescText" Text="" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" HorizontalAlignment="Center"/>
-                    </StackPanel>
-
-                    <!-- Grid View -->
-                    <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto">
-                        <WrapPanel x:Name="GamesWrapPanel" Orientation="Horizontal"/>
-                    </ScrollViewer>
-
-                    <!-- List View -->
-                    <ListBox x:Name="GamesListBox" Visibility="Collapsed" BorderThickness="0" Background="Transparent"
-                             MouseLeftButtonUp="GamesListBox_MouseLeftButtonUp">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel Margin="6,5">
-                                    <TextBlock Text="{Binding StatusText}" DockPanel.Dock="Right" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <!-- Right: View Switcher + Sort + Sync + Downloads + Preferences -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
+                                        BorderThickness="1" CornerRadius="6" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="ViewGridBtn" Content="Grid" Padding="10,4" BorderThickness="0" Click="ViewGrid_Click"/>
+                                        <Button x:Name="ViewMosaicBtn" Content="Mosaic" Padding="10,4" BorderThickness="0" Click="ViewMosaic_Click"/>
+                                        <Button x:Name="ViewListBtn" Content="List" Padding="10,4" BorderThickness="0" Click="ViewList_Click"/>
+                                        <Button x:Name="ViewDetailsBtn" Content="Details" Padding="10,4" BorderThickness="0" Click="ViewDetails_Click"/>
                                     </StackPanel>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                </Border>
+                                <Button x:Name="SortButton" Content="Sort ▾" Style="{StaticResource ToolbarButtonStyle}" Padding="9,6"
+                                        Margin="0,0,4,0" VerticalAlignment="Center" Click="SortButton_Click"/>
+                                <Button Style="{StaticResource ToolbarButtonStyle}" Padding="9,6" Margin="0,0,4,0"
+                                        ToolTip="Sync GOG Library (F5)" Click="SyncButton_Click">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" FontSize="14"/>
+                                </Button>
+                                <Button x:Name="DownloadsButton" Content="Downloads" Style="{StaticResource ToolbarButtonStyle}" Padding="9,6" Margin="0,0,4,0"
+                                        ToolTip="Downloads Manager" Click="DownloadsButton_Click"/>
+                                <Button Style="{StaticResource ToolbarButtonStyle}" Padding="9,6"
+                                        ToolTip="Preferences (Ctrl+,)" Click="PreferencesButton_Click">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" FontSize="14"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
 
-                    <!-- Details View -->
-                    <DataGrid x:Name="GamesDataGrid" Visibility="Collapsed"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              CanUserSortColumns="True"
-                              SelectionMode="Single"
-                              GridLinesVisibility="Horizontal"
-                              BorderThickness="1"
-                              BorderBrush="{DynamicResource CardBorder}"
-                              MouseLeftButtonUp="GamesDataGrid_MouseLeftButtonUp">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" MinWidth="200" Width="*"/>
-                            <DataGridTextColumn x:Name="ColGenre" Header="Genre" Binding="{Binding Category}" Width="120"/>
-                            <DataGridTextColumn x:Name="ColPlatform" Header="Platform" Binding="{Binding PlatformText}" Width="110"/>
-                            <DataGridTextColumn x:Name="ColStatus" Header="Status" Binding="{Binding StatusText}" Width="95"/>
-                            <DataGridTextColumn x:Name="ColRating" Header="Rating" Binding="{Binding RatingText}" Width="90" Visibility="Collapsed"/>
-                            <DataGridTextColumn x:Name="ColPlaytime" Header="Playtime" Binding="{Binding PlaytimeText}" Width="95" Visibility="Collapsed"/>
-                            <DataGridTextColumn x:Name="ColTags" Header="Tags" Binding="{Binding TagsText}" Width="130" Visibility="Collapsed"/>
-                            <DataGridTextColumn x:Name="ColVersion" Header="Version" Binding="{Binding Version}" Width="80" Visibility="Collapsed"/>
-                            <DataGridTextColumn x:Name="ColLocation" Header="Location" Binding="{Binding InstallDir}" Width="160" Visibility="Collapsed"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <DockPanel Margin="18,10,18,14" LastChildFill="True">
+                        <!-- Thumbnail Size Slider + Tag Filter Bar -->
+                        <DockPanel x:Name="SubToolbar" DockPanel.Dock="Top" MinHeight="30" Margin="0,0,0,10">
+                            <StackPanel x:Name="ThumbSliderBox" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <TextBlock Text="Card Size" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextMuted}" FontSize="12"/>
+                                <Slider x:Name="ThumbSlider" Minimum="140" Maximum="340" Value="210" Width="120"
+                                        SmallChange="8" LargeChange="20" TickFrequency="8" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center" ValueChanged="ThumbSlider_ValueChanged"/>
+                                <TextBlock x:Name="ThumbSizeLabel" Text="210 px" VerticalAlignment="Center" Margin="8,0,0,0"
+                                           Foreground="{DynamicResource TextMuted}" FontSize="11.5" Width="46"/>
+                            </StackPanel>
+                            <Button x:Name="DetailsColumnsBtn" Content="Columns ▾" Style="{StaticResource ToolbarButtonStyle}" DockPanel.Dock="Right" Padding="10,4"
+                                    VerticalAlignment="Center" Visibility="Collapsed" Click="DetailsColumnsBtn_Click"/>
+                            <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <!-- Context-aware Empty State -->
+                        <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="EmptyTitleText" Text="No Games Yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="EmptyDescText" Text="" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- Responsive Dynamic Grid / Mosaic View -->
+                        <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      SizeChanged="GamesGridScroll_SizeChanged">
+                            <UniformGrid x:Name="GamesWrapPanel" Columns="4" VerticalAlignment="Top"/>
+                        </ScrollViewer>
+
+                        <!-- List View -->
+                        <ListBox x:Name="GamesListBox" Visibility="Collapsed" BorderThickness="0" Background="Transparent"
+                                 MouseLeftButtonUp="GamesListBox_MouseLeftButtonUp">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="8,6">
+                                        <TextBlock Text="{Binding StatusText}" DockPanel.Dock="Right" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="{Binding Category}" FontSize="11.5" Foreground="{DynamicResource TextMuted}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- Details View -->
+                        <DataGrid x:Name="GamesDataGrid" Visibility="Collapsed"
+                                  AutoGenerateColumns="False"
+                                  IsReadOnly="True"
+                                  CanUserSortColumns="True"
+                                  SelectionMode="Single"
+                                  GridLinesVisibility="Horizontal"
+                                  BorderThickness="1"
+                                  BorderBrush="{DynamicResource CardBorder}"
+                                  MouseLeftButtonUp="GamesDataGrid_MouseLeftButtonUp">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" MinWidth="200" Width="*"/>
+                                <DataGridTextColumn x:Name="ColGenre" Header="Genre" Binding="{Binding Category}" Width="140"/>
+                                <DataGridTextColumn x:Name="ColPlatform" Header="Platform" Binding="{Binding PlatformText}" Width="110"/>
+                                <DataGridTextColumn x:Name="ColStatus" Header="Status" Binding="{Binding StatusText}" Width="105"/>
+                                <DataGridTextColumn x:Name="ColRating" Header="Rating" Binding="{Binding RatingText}" Width="95" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="ColPlaytime" Header="Playtime" Binding="{Binding PlaytimeText}" Width="100" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="ColTags" Header="Tags" Binding="{Binding TagsText}" Width="140" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="ColVersion" Header="Version" Binding="{Binding Version}" Width="85" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="ColLocation" Header="Location" Binding="{Binding InstallDir}" Width="180" Visibility="Collapsed"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </DockPanel>
 
                 <!-- Game details occupy the library page, with the sidebar still available. -->
                 <DockPanel x:Name="GamePage" Grid.Column="1" Visibility="Collapsed"
                            Background="{DynamicResource WindowBg}" LastChildFill="True">
-                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource DividerBrush}"
-                            BorderThickness="0,0,0,1" Padding="16,10">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource DividerBrush}"
+                            BorderThickness="0,0,0,1" Padding="14,9">
                         <DockPanel>
-                            <Button x:Name="BackToLibraryButton" Content="←  Back to Library"
-                                    Padding="12,6" Click="BackToLibrary_Click"/>
-                            <TextBlock x:Name="GamePageTitle" FontSize="16" FontWeight="SemiBold"
-                                       Margin="16,0,0,0" VerticalAlignment="Center"
+                            <Button x:Name="BackToLibraryButton" Content="←  Back to Library" Style="{StaticResource ToolbarButtonStyle}"
+                                    FontWeight="SemiBold" Padding="12,6" Click="BackToLibrary_Click"/>
+                            <TextBlock x:Name="GamePageTitle" FontSize="15.5" FontWeight="SemiBold"
+                                       Margin="14,0,0,0" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
                     </Border>
                     <ScrollViewer x:Name="GamePageScroll" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="DetailPanel" MaxWidth="900" Margin="24,20"/>
+                        <StackPanel x:Name="DetailPanel" MaxWidth="920" HorizontalAlignment="Stretch" Margin="24,18,24,28"/>
                     </ScrollViewer>
                 </DockPanel>
 
