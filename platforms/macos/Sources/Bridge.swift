@@ -129,6 +129,8 @@ struct SavedViewItem: Identifiable, Decodable, Hashable {
     let tags: [String]
     let view_mode: String
     let sort_by: String
+    let match_all_tags: Bool?
+    let search_text: String?
 }
 
 struct ConfigPayload: Decodable {

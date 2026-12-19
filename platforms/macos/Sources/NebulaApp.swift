@@ -172,7 +172,8 @@ final class NebulaViewModel: ObservableObject {
                 if sv.base_filter == "installed" && !g.installed { return false }
                 if !sv.tags.isEmpty {
                     let low = Set(g.tags.map { $0.lowercased() })
-                    if !sv.tags.contains(where: { low.contains($0.lowercased()) }) {
+                    let matching = sv.tags.filter { low.contains($0.lowercased()) }
+                    if matching.isEmpty || (sv.match_all_tags == true && matching.count != sv.tags.count) {
                         return false
                     }
                 }
@@ -1398,7 +1399,7 @@ final class NebulaViewModel: ObservableObject {
         guard !name.isEmpty else { return }
         let tags = selectedTagFilter ?? ""
         _ = try? NebulaBridge.shared.run(
-            ["saved-view", "--name", name, "--tags", tags, "--view-mode", viewMode.rawValue.lowercased()],
+            ["saved-view", "--name", name, "--tags", tags, "--search-text", searchText, "--view-mode", viewMode.rawValue.lowercased()],
             as: [String: [SavedViewItem]].self
         )
         newViewName = ""
@@ -2672,8 +2673,17 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                     }
                 }
-                .onChange(of: vm.selectedSection) { _, _ in
+                .onChange(of: vm.selectedSection) { previous, section in
                     vm.selectedGame = nil
+                    if case .savedView(let view) = section {
+                        vm.selectedTagFilter = nil
+                        vm.searchText = view.search_text ?? ""
+                        if let mode = ViewMode.allCases.first(where: { $0.rawValue.lowercased() == view.view_mode.lowercased() }) {
+                            vm.viewMode = mode
+                        }
+                    } else if case .savedView = previous {
+                        vm.searchText = ""
+                    }
                 }
                 .simultaneousGesture(
                     TapGesture().onEnded {
@@ -2797,6 +2807,7 @@ struct ContentView: View {
                         Button { vm.selectedGame = nil } label: {
                             Label("Back to Library", systemImage: "chevron.left")
                         }
+                        .keyboardShortcut("[", modifiers: .command)
                         .buttonStyle(.borderless)
                         Spacer()
                         Text(game.title).font(.headline).lineLimit(1)

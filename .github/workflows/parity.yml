@@ -2,6 +2,7 @@ name: Platform parity
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -36,6 +37,29 @@ jobs:
         run: |
           python3 -m compileall -q nebula_app
           python3 -m unittest discover -s tests -v
+
+  linux-ui:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK and package validation tools
+        run: |
+          apt-get update
+          apt-get install -y python3-gi python3-gi-cairo gir1.2-adw-1 xvfb xauth dbus-x11 xdotool imagemagick fonts-cantarell appstream desktop-file-utils
+      - name: Validate desktop integration
+        run: |
+          appstreamcli validate --no-net packaging/*.metainfo.xml
+          desktop-file-validate packaging/*.desktop
+      - name: Launch the GTK application and inspect the rendered window
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" bash scripts/test_linux_ui.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtk-ui
+          path: captures/
+          if-no-files-found: warn
 
   windows-native:
     runs-on: windows-latest
