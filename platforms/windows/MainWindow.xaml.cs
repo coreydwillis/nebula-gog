@@ -1666,6 +1666,13 @@ public partial class MainWindow : Window
         _ = SaveDisplayOptionAsync("--view-mode", mode);
     }
 
+    private async void ListPlayButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is FrameworkElement fe && fe.DataContext is GameRecord g)
+            await LaunchGameAsync(g);
+    }
+
     private void ViewGrid_Click(object sender, RoutedEventArgs e) => SetViewMode("grid");
     private void ViewMosaic_Click(object sender, RoutedEventArgs e) => SetViewMode("mosaic");
     private void ViewList_Click(object sender, RoutedEventArgs e) => SetViewMode("list");

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -63,6 +64,22 @@ public sealed class GameRecord
     public string StatusText => Installed ? "Installed" : "GOG Library";
     public string TagsText => Tags.Count > 0 ? string.Join(", ", Tags) : "-";
     public string RatingText => Rating > 0 ? new string('★', Rating) + new string('☆', 5 - Rating) : "-";
+    public System.Windows.Visibility InstalledBadgeVisibility => Installed ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    public System.Windows.Visibility LibraryBadgeVisibility => Installed ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+    public System.Windows.Visibility PlayButtonVisibility => (Installed && !string.IsNullOrEmpty(InstallDir)) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    public string SubtitleText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(Category)) parts.Add(Category);
+            if (!string.IsNullOrEmpty(PlaytimeText)) parts.Add(PlaytimeText);
+            if (Rating > 0) parts.Add(new string('★', Rating));
+            if (Installed && !string.IsNullOrEmpty(Version)) parts.Add("v" + Version);
+            if (Tags.Count > 0) parts.Add(string.Join(", ", Tags.Take(2)));
+            return parts.Count > 0 ? string.Join(" • ", parts) : "GOG Library";
+        }
+    }
     public string PlatformText
     {
         get
