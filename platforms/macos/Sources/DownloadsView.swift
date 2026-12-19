@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 struct DownloadsSheetView: View {
-    @ObservedObject var vm: LibraryViewModel
+    @ObservedObject var vm: NebulaViewModel
 
-    private var activeDownloads: [LibraryViewModel.ResumableDownloadEntry] {
+    private var activeDownloads: [NebulaViewModel.ResumableDownloadEntry] {
         vm.downloads.filter { !$0.isDone }
     }
 
-    private var finishedDownloads: [LibraryViewModel.ResumableDownloadEntry] {
+    private var finishedDownloads: [NebulaViewModel.ResumableDownloadEntry] {
         vm.downloads.filter { $0.isDone }
     }
 
@@ -170,8 +170,8 @@ struct DownloadsSheetView: View {
 }
 
 private struct DownloadRowCard: View {
-    @ObservedObject var entry: LibraryViewModel.ResumableDownloadEntry
-    @ObservedObject var vm: LibraryViewModel
+    @ObservedObject var entry: NebulaViewModel.ResumableDownloadEntry
+    @ObservedObject var vm: NebulaViewModel
 
     private var iconName: String {
         if entry.isDone {
