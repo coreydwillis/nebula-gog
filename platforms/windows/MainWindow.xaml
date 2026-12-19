@@ -137,7 +137,7 @@
         <!-- WinUI 3 style rounded sidebar navigation item -->
         <Style x:Key="SidebarNavItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Padding" Value="12,8"/>
             <Setter Property="Margin" Value="4,1"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -147,8 +147,8 @@
                             <Grid>
                                 <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="1.5"
                                         Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left"
-                                        Margin="-7,0,0,0" Visibility="Collapsed"/>
-                                <ContentPresenter VerticalAlignment="Center"/>
+                                        Margin="-8,0,0,0" Visibility="Collapsed"/>
+                                <ContentPresenter Margin="4,0,0,0" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -159,6 +159,29 @@
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavSelectedBrush}"/>
                                 <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Segmented View Switcher Pill Button -->
+        <Style x:Key="SegmentedButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.88"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -339,12 +362,12 @@
                             <!-- Right: View Switcher + Sort + Sync + Downloads + Preferences -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
-                                        BorderThickness="1" CornerRadius="6" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        BorderThickness="1" CornerRadius="7" Padding="3" Margin="0,0,6,0" VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal">
-                                        <Button x:Name="ViewGridBtn" Content="Grid" Padding="10,4" BorderThickness="0" Click="ViewGrid_Click"/>
-                                        <Button x:Name="ViewMosaicBtn" Content="Mosaic" Padding="10,4" BorderThickness="0" Click="ViewMosaic_Click"/>
-                                        <Button x:Name="ViewListBtn" Content="List" Padding="10,4" BorderThickness="0" Click="ViewList_Click"/>
-                                        <Button x:Name="ViewDetailsBtn" Content="Details" Padding="10,4" BorderThickness="0" Click="ViewDetails_Click"/>
+                                        <Button x:Name="ViewGridBtn" Content="Grid" Style="{StaticResource SegmentedButtonStyle}" Click="ViewGrid_Click"/>
+                                        <Button x:Name="ViewMosaicBtn" Content="Mosaic" Style="{StaticResource SegmentedButtonStyle}" Click="ViewMosaic_Click"/>
+                                        <Button x:Name="ViewListBtn" Content="List" Style="{StaticResource SegmentedButtonStyle}" Click="ViewList_Click"/>
+                                        <Button x:Name="ViewDetailsBtn" Content="Details" Style="{StaticResource SegmentedButtonStyle}" Click="ViewDetails_Click"/>
                                     </StackPanel>
                                 </Border>
                                 <Button x:Name="SortButton" Content="Sort ▾" Style="{StaticResource ToolbarButtonStyle}" Padding="9,6"
@@ -379,98 +402,109 @@
                             <WrapPanel x:Name="TagFilterBar" VerticalAlignment="Center"/>
                         </DockPanel>
 
-                        <!-- Context-aware Empty State -->
-                        <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock x:Name="EmptyTitleText" Text="No Games Yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="EmptyDescText" Text="" Foreground="{DynamicResource TextMuted}" Margin="0,6,0,0" HorizontalAlignment="Center"/>
-                        </StackPanel>
+                        <!-- Library Views & Centered Empty State -->
+                        <Grid>
+                            <!-- Context-aware Empty State (properly centered) -->
+                            <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
+                                <Border Width="64" Height="64" CornerRadius="32" Background="{DynamicResource BadgeBgBrush}"
+                                        HorizontalAlignment="Center" Margin="0,0,0,16">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7FC;" FontSize="28"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock x:Name="EmptyTitleText" Text="No Games Yet" FontSize="20" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" TextAlignment="Center"/>
+                                <TextBlock x:Name="EmptyDescText" Text="" Foreground="{DynamicResource TextMuted}" FontSize="13"
+                                           Margin="0,6,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </StackPanel>
 
-                        <!-- Responsive Dynamic Grid / Mosaic View -->
-                        <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                      SizeChanged="GamesGridScroll_SizeChanged">
-                            <UniformGrid x:Name="GamesWrapPanel" Columns="4" VerticalAlignment="Top"/>
-                        </ScrollViewer>
+                            <!-- Responsive Dynamic Grid / Mosaic View -->
+                            <ScrollViewer x:Name="GamesGridScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                          SizeChanged="GamesGridScroll_SizeChanged">
+                                <UniformGrid x:Name="GamesWrapPanel" Columns="4" VerticalAlignment="Top"/>
+                            </ScrollViewer>
 
-                        <!-- List View -->
-                        <ListBox x:Name="GamesListBox" Visibility="Collapsed" BorderThickness="0" Background="Transparent"
-                                 HorizontalContentAlignment="Stretch"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ItemContainerStyle="{StaticResource GameListItemStyle}"
-                                 MouseLeftButtonUp="GamesListBox_MouseLeftButtonUp">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
+                            <!-- List View -->
+                            <ListBox x:Name="GamesListBox" Visibility="Collapsed" BorderThickness="0" Background="Transparent"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ItemContainerStyle="{StaticResource GameListItemStyle}"
+                                     MouseLeftButtonUp="GamesListBox_MouseLeftButtonUp">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
 
-                                        <!-- 16:9 Rounded Cover Thumbnail -->
-                                        <Border Grid.Column="0" Width="84" Height="48" CornerRadius="6" ClipToBounds="True"
-                                                Background="{DynamicResource DividerBrush}" HorizontalAlignment="Left">
-                                            <Image Source="{Binding CoverUrl}" Stretch="UniformToFill"
-                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
-                                        </Border>
+                                            <!-- 16:9 Rounded Cover Thumbnail -->
+                                            <Border Grid.Column="0" Width="84" Height="48" CornerRadius="6" ClipToBounds="True"
+                                                    Background="{DynamicResource DividerBrush}" HorizontalAlignment="Left">
+                                                <Image Source="{Binding CoverUrl}" Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            </Border>
 
-                                        <!-- Title + Metadata -->
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,14,0">
-                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"
-                                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding SubtitleText}" FontSize="11.5" Margin="0,2,0,0"
-                                                       Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
+                                            <!-- Title + Metadata -->
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,14,0">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"
+                                                           Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding SubtitleText}" FontSize="11.5" Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
 
-                                        <!-- Status Pill -->
-                                        <Border Grid.Column="2" CornerRadius="999" Padding="9,3" Margin="0,0,10,0"
-                                                VerticalAlignment="Center" Background="#2218B45C"
-                                                Visibility="{Binding InstalledBadgeVisibility}">
-                                            <TextBlock Text="Installed" FontSize="11" FontWeight="SemiBold" Foreground="#2ECC71"/>
-                                        </Border>
-                                        <Border Grid.Column="2" CornerRadius="999" Padding="9,3" Margin="0,0,10,0"
-                                                VerticalAlignment="Center" Background="{DynamicResource BadgeBgBrush}"
-                                                Visibility="{Binding LibraryBadgeVisibility}">
-                                            <TextBlock Text="GOG Library" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                        </Border>
+                                            <!-- Status Pill -->
+                                            <Border Grid.Column="2" CornerRadius="999" Padding="9,3" Margin="0,0,10,0"
+                                                    VerticalAlignment="Center" Background="#2218B45C"
+                                                    Visibility="{Binding InstalledBadgeVisibility}">
+                                                <TextBlock Text="Installed" FontSize="11" FontWeight="SemiBold" Foreground="#2ECC71"/>
+                                            </Border>
+                                            <Border Grid.Column="2" CornerRadius="999" Padding="9,3" Margin="0,0,10,0"
+                                                    VerticalAlignment="Center" Background="{DynamicResource BadgeBgBrush}"
+                                                    Visibility="{Binding LibraryBadgeVisibility}">
+                                                <TextBlock Text="GOG Library" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                            </Border>
 
-                                        <!-- Quick Play CTA (installed games) -->
-                                        <Button Grid.Column="3" Content="▶  Play" Style="{StaticResource AccentButtonStyle}"
-                                                Padding="12,5" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                Visibility="{Binding PlayButtonVisibility}"
-                                                Click="ListPlayButton_Click"/>
+                                            <!-- Quick Play CTA (installed games) -->
+                                            <Button Grid.Column="3" Content="▶  Play" Style="{StaticResource AccentButtonStyle}"
+                                                    Padding="12,5" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                    Visibility="{Binding PlayButtonVisibility}"
+                                                    Click="ListPlayButton_Click"/>
 
-                                        <!-- Disclosure Chevron -->
-                                        <TextBlock Grid.Column="4" FontFamily="Segoe MDL2 Assets" Text="&#xE76C;" FontSize="11"
-                                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="2,0,4,0"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                            <!-- Disclosure Chevron -->
+                                            <TextBlock Grid.Column="4" FontFamily="Segoe MDL2 Assets" Text="&#xE76C;" FontSize="11"
+                                                       Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="2,0,4,0"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                        <!-- Details View -->
-                        <DataGrid x:Name="GamesDataGrid" Visibility="Collapsed"
-                                  AutoGenerateColumns="False"
-                                  IsReadOnly="True"
-                                  CanUserSortColumns="True"
-                                  SelectionMode="Single"
-                                  GridLinesVisibility="Horizontal"
-                                  BorderThickness="1"
-                                  BorderBrush="{DynamicResource CardBorder}"
-                                  MouseLeftButtonUp="GamesDataGrid_MouseLeftButtonUp">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" MinWidth="200" Width="*"/>
-                                <DataGridTextColumn x:Name="ColGenre" Header="Genre" Binding="{Binding Category}" Width="140"/>
-                                <DataGridTextColumn x:Name="ColPlatform" Header="Platform" Binding="{Binding PlatformText}" Width="110"/>
-                                <DataGridTextColumn x:Name="ColStatus" Header="Status" Binding="{Binding StatusText}" Width="105"/>
-                                <DataGridTextColumn x:Name="ColRating" Header="Rating" Binding="{Binding RatingText}" Width="95" Visibility="Collapsed"/>
-                                <DataGridTextColumn x:Name="ColPlaytime" Header="Playtime" Binding="{Binding PlaytimeText}" Width="100" Visibility="Collapsed"/>
-                                <DataGridTextColumn x:Name="ColTags" Header="Tags" Binding="{Binding TagsText}" Width="140" Visibility="Collapsed"/>
-                                <DataGridTextColumn x:Name="ColVersion" Header="Version" Binding="{Binding Version}" Width="85" Visibility="Collapsed"/>
-                                <DataGridTextColumn x:Name="ColLocation" Header="Location" Binding="{Binding InstallDir}" Width="180" Visibility="Collapsed"/>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                            <!-- Details View -->
+                            <DataGrid x:Name="GamesDataGrid" Visibility="Collapsed"
+                                      AutoGenerateColumns="False"
+                                      IsReadOnly="True"
+                                      CanUserSortColumns="True"
+                                      SelectionMode="Single"
+                                      GridLinesVisibility="Horizontal"
+                                      BorderThickness="1"
+                                      BorderBrush="{DynamicResource CardBorder}"
+                                      MouseLeftButtonUp="GamesDataGrid_MouseLeftButtonUp">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Title" Binding="{Binding Title}" MinWidth="200" Width="*"/>
+                                    <DataGridTextColumn x:Name="ColGenre" Header="Genre" Binding="{Binding Category}" Width="140"/>
+                                    <DataGridTextColumn x:Name="ColPlatform" Header="Platform" Binding="{Binding PlatformText}" Width="110"/>
+                                    <DataGridTextColumn x:Name="ColStatus" Header="Status" Binding="{Binding StatusText}" Width="105"/>
+                                    <DataGridTextColumn x:Name="ColRating" Header="Rating" Binding="{Binding RatingText}" Width="95" Visibility="Collapsed"/>
+                                    <DataGridTextColumn x:Name="ColPlaytime" Header="Playtime" Binding="{Binding PlaytimeText}" Width="100" Visibility="Collapsed"/>
+                                    <DataGridTextColumn x:Name="ColTags" Header="Tags" Binding="{Binding TagsText}" Width="140" Visibility="Collapsed"/>
+                                    <DataGridTextColumn x:Name="ColVersion" Header="Version" Binding="{Binding Version}" Width="85" Visibility="Collapsed"/>
+                                    <DataGridTextColumn x:Name="ColLocation" Header="Location" Binding="{Binding InstallDir}" Width="180" Visibility="Collapsed"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
                     </DockPanel>
                 </DockPanel>
 

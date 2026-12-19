@@ -576,8 +576,8 @@ public partial class MainWindow : Window
                 _ => filtered.OrderByDescending(g => g.Installed).ThenBy(g => g.Title, byTitle).ToList()
             };
         StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
-        ThumbSliderBox.Visibility = (_viewMode == "grid" || _viewMode == "mosaic") ? Visibility.Visible : Visibility.Collapsed;
-        DetailsColumnsBtn.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
+        ThumbSliderBox.Visibility = (filtered.Count > 0 && (_viewMode == "grid" || _viewMode == "mosaic")) ? Visibility.Visible : Visibility.Collapsed;
+        DetailsColumnsBtn.Visibility = (filtered.Count > 0 && _viewMode == "details") ? Visibility.Visible : Visibility.Collapsed;
         if (SubToolbar is not null)
         {
             bool anySub = ThumbSliderBox.Visibility == Visibility.Visible
@@ -2897,9 +2897,20 @@ public partial class MainWindow : Window
         Resources["TextPrimary"] = new SolidColorBrush(dark ? Color.FromRgb(255, 255, 255) : Color.FromRgb(26, 26, 26));
         Resources["TextMuted"] = new SolidColorBrush(dark ? Color.FromRgb(185, 185, 190) : Color.FromRgb(93, 93, 93));
         Resources["ChatHistoryBg"] = new SolidColorBrush(dark ? Color.FromRgb(38, 38, 38) : Color.FromRgb(250, 250, 250));
-        Resources["AccentBrush"] = new SolidColorBrush(dark ? Color.FromRgb(96, 205, 255) : Color.FromRgb(0, 103, 192));
-        Resources["AccentHoverBrush"] = new SolidColorBrush(dark ? Color.FromRgb(126, 216, 255) : Color.FromRgb(25, 117, 197));
-        Resources["AccentFgBrush"] = new SolidColorBrush(dark ? Color.FromRgb(18, 18, 18) : Color.FromRgb(255, 255, 255));
+        Color baseAccent = SystemParameters.WindowGlassColor;
+        if (baseAccent.A < 200 || (baseAccent.R < 20 && baseAccent.G < 20 && baseAccent.B < 20))
+            baseAccent = Color.FromRgb(0, 103, 192);
+        static Color BlendColor(Color a, Color b, double t) => Color.FromRgb(
+            (byte)Math.Clamp(Math.Round(a.R + (b.R - a.R) * t), 0, 255),
+            (byte)Math.Clamp(Math.Round(a.G + (b.G - a.G) * t), 0, 255),
+            (byte)Math.Clamp(Math.Round(a.B + (b.B - a.B) * t), 0, 255));
+        var accent = dark ? BlendColor(baseAccent, Colors.White, 0.28) : BlendColor(baseAccent, Colors.Black, 0.08);
+        var accentHover = dark ? BlendColor(accent, Colors.White, 0.14) : BlendColor(accent, Colors.White, 0.12);
+        double lum = accent.R * 0.299 + accent.G * 0.587 + accent.B * 0.114;
+        var accentFg = lum > 150 ? Color.FromRgb(18, 18, 18) : Color.FromRgb(255, 255, 255);
+        Resources["AccentBrush"] = new SolidColorBrush(accent);
+        Resources["AccentHoverBrush"] = new SolidColorBrush(accentHover);
+        Resources["AccentFgBrush"] = new SolidColorBrush(accentFg);
         UpdateViewModeButtons();
     }
 
