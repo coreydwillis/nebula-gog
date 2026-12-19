@@ -55,6 +55,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.0" date="2026-12-19">
+      <description><p>Manage your GOG library, install games, organize saved views and back up downloads across Windows, macOS and Linux.</p></description>
+    </release>
     <release version="0.4.48" date="2026-12-19">
       <description><p>Restore saved searches and view layouts on macOS, match all selected tags, and improve Windows keyboard navigation.</p></description>
     </release>

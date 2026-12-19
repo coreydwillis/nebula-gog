@@ -1,6 +1,6 @@
 # Maintainer: Corey Willis <coreydwillis@users.noreply.github.com>
 pkgname=nebula-gog
-pkgver=0.4.48
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="GOG game library manager and installer wizard"
 arch=('any')
