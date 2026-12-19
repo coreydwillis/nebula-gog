@@ -79,6 +79,8 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
         recommended_by_default=True,
         passes_game_dir_flag=True,
+        macos_asset_suffix=".dmg",
+        windows_asset_suffix=".exe",
     ),
     CompanionSpec(
         id="psycoopdx",
@@ -97,7 +99,7 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         passes_game_dir_flag=True,
         badge="Early Preview",
         macos_asset_suffix=".dmg",
-        windows_asset_suffix=".zip",
+        windows_asset_suffix=".exe",
     ),
     CompanionSpec(
         id="dcote-launcher",
