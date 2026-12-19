@@ -2,4 +2,4 @@
 
 APP_ID = "io.github.coreydwillis.Nebula"
 APP_NAME = "Nebula"
-VERSION = "0.4.48"
+VERSION = "1.0.0"
