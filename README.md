@@ -48,14 +48,21 @@ Download the right file for your computer from the **[Releases page](https://git
 
 ### Linux and Steam Deck
 
-1. Download **`Nebula_<version>_Linux.flatpak`**.
-2. Double-click it to install with your software center, or run:
-   ```bash
-   flatpak install --user Nebula_<version>_Linux.flatpak
-   ```
-3. Open **Nebula** from your app menu.
+- **Ubuntu, Debian, and Linux Mint:** Download **`Nebula_<version>_Linux_all.deb`** and double-click it, or run:
+  ```bash
+  sudo apt install ./Nebula_<version>_Linux_all.deb
+  ```
+- **Arch Linux:** Download **`nebula-gog-<version>-1-any.pkg.tar.zst`** and run:
+  ```bash
+  sudo pacman -U nebula-gog-<version>-1-any.pkg.tar.zst
+  ```
+- **Steam Deck, Bazzite, and other Flatpak desktops:** Download **`Nebula_<version>_Linux.flatpak`** and double-click it, or run:
+  ```bash
+  flatpak install --user Nebula_<version>_Linux.flatpak
+  ```
+- **Universal AppImage:** Download the **`.AppImage`**, make it executable, and run it.
 
-No Flatpak? Download the **`.AppImage`** instead, make it executable, and run it.
+Then open **Nebula** from your app menu.
 
 ### Mac
 
