@@ -1,0 +1,62 @@
+name: Platform parity
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  feature-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check feature coverage
+        run: python scripts/check_parity.py
+      - name: Test parity checker
+        run: python -m unittest discover -s parity/tests -v
+
+  macos-native:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native SwiftUI frontend
+        run: swift build --package-path platforms/macos
+
+  linux-sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Python frontend sources
+        run: |
+          python3 -m compileall -q nebula_app
+          python3 -m unittest discover -s tests -v
+
+  windows-native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build WPF frontend
+        run: dotnet build platforms/windows/Nebula.csproj
+      - name: Exercise navigation and capture UI
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP "nebula-ui"
+          $app = Resolve-Path "platforms/windows/bin/Debug/net10.0-windows/Nebula.exe"
+          $p = Start-Process $app -ArgumentList "--navigation-test", "--capture-ui=`"$folder`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Navigation test failed" }
+          python scripts/check_snapshots.py $folder
+          if ($LASTEXITCODE -ne 0) { throw "Capture validation failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wpf-ui
+          path: ${{ runner.temp }}/nebula-ui/*.png
+          if-no-files-found: error

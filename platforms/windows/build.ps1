@@ -1,4 +1,4 @@
-# Builds self-contained .NET 9 Fluent WPF Nebula.exe, bundles the pinned Python 3.12 embeddable runtime
+# Builds self-contained .NET 10 Fluent WPF Nebula.exe, bundles the pinned Python 3.12 embeddable runtime
 # + nebula_app core, and compiles the single-file Fluent Setup installer:
 #   platforms/windows/out/Nebula_<version>_Windows_Setup.exe + .sha256
 $ErrorActionPreference = "Stop"
@@ -27,7 +27,7 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
 }
 
-Write-Host "== Publishing self-contained .NET 9 Fluent WPF Nebula ($version)"
+Write-Host "== Publishing self-contained .NET 10 Fluent WPF Nebula ($version)"
 Invoke-Checked "dotnet publish" {
     dotnet publish Nebula.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $stageDir
 }

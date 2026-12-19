@@ -21,6 +21,36 @@ def _call_bridge(*args: str) -> dict:
 
 
 class TestCliBridge(unittest.TestCase):
+    def test_display_options_and_saved_view_round_trip(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": tmp, "XDG_DATA_HOME": tmp}
+        ):
+            result = _call_bridge(
+                "config-set", "--grid-thumb-size", "312",
+                "--view-mode", "details", "--sort-by", "rating",
+            )
+            self.assertTrue(result["ok"])
+            config = _call_bridge("config-get")["data"]
+            self.assertEqual(config["thumbnail_size"], 312)
+            self.assertEqual(config["view_mode"], "details")
+            self.assertEqual(config["sort_by"], "rating")
+            result = _call_bridge(
+                "saved-view", "--name", "Favorites", "--filter", "installed",
+                "--tags", "Favorites,RPG", "--search-text", "witch",
+                "--match-all-tags", "--view-mode", "details", "--sort-by", "rating",
+            )
+            self.assertTrue(result["ok"])
+            view = result["data"]["saved_views"][0]
+            self.assertEqual(view["search_text"], "witch")
+            self.assertTrue(view["match_all_tags"])
+            self.assertEqual(view["tags"], ["Favorites", "RPG"])
+            self.assertEqual(view["view_mode"], "details")
+            self.assertEqual(view["sort_by"], "rating")
+            deleted = _call_bridge("saved-view", "--delete", view["id"])
+            self.assertEqual(deleted["data"]["saved_views"], [])
+
     def test_auth_status_and_login_url(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             old_cfg = os.environ.get("XDG_CONFIG_HOME")

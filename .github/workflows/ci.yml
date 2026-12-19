@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
       - name: Run shared core tests
         run: python -m unittest discover -s tests -v
       - name: Build Windows Fluent app and Setup installer
@@ -58,6 +58,19 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $out -notmatch '"ok"\s*:\s*true') { throw "Embedded Python cli_bridge failed: $out" }
           $pApp = Start-Process (Join-Path $testDir "Nebula.exe") -ArgumentList "--smoke-test" -Wait -PassThru
           if ($pApp.ExitCode -ne 0) { throw "Nebula.exe --smoke-test failed (exit $($pApp.ExitCode))" }
+          $captureDir = Join-Path $env:RUNNER_TEMP "nebula-ui"
+          $pNavigation = Start-Process (Join-Path $testDir "Nebula.exe") -ArgumentList "--navigation-test", "--capture-ui=`"$captureDir`"" -Wait -PassThru
+          if ($pNavigation.ExitCode -ne 0) { throw "Nebula.exe --navigation-test failed (exit $($pNavigation.ExitCode))" }
+          python scripts/check_snapshots.py $captureDir
+          if ($LASTEXITCODE -ne 0) { throw "WPF snapshot validation failed" }
           $p2 = Start-Process $setup -ArgumentList "/uninstall", "/silent", "/dir=$testDir" -Wait -PassThru
           if ($p2.ExitCode -ne 0) { throw "Silent uninstall failed (exit $($p2.ExitCode))" }
           if (Test-Path (Join-Path $testDir "Nebula.exe")) { throw "Executable left behind after uninstall" }
+
+      - name: Upload WPF UI captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebula-windows-ui
+          path: ${{ runner.temp }}/nebula-ui/*.png
+          if-no-files-found: error

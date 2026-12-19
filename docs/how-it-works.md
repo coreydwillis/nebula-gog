@@ -28,7 +28,7 @@ Nebula has **one shared Python core** and **three native user interfaces**:
 flowchart LR
     GTK["Linux: GTK4 / libadwaita"] -->|"direct import"| Core["Python core (nebula_app/core)"]
     Swift["macOS: SwiftUI"] -->|"JSON CLI bridge"| Core
-    WPF["Windows: .NET 9 WPF"] -->|"JSON CLI bridge"| Core
+    WPF["Windows: .NET 10 WPF"] -->|"JSON CLI bridge"| Core
     Core --> GOG["GOG APIs"]
     Core --> Tools["Proton, Wine, DOSBox, Comet"]
 ```

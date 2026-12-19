@@ -641,7 +641,11 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
     if args.install_root is not None:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
-        cfg["grid_thumb_size"] = max(120, min(360, int(args.grid_thumb_size)))
+        cfg["thumbnail_size"] = max(120, min(360, int(args.grid_thumb_size)))
+    if getattr(args, "view_mode", None) in ("grid", "mosaic", "list", "details"):
+        cfg["view_mode"] = args.view_mode
+    if getattr(args, "sort_by", None) in ("installed", "recent", "rating", "title_asc", "title_desc", "linux_first"):
+        cfg["sort_by"] = args.sort_by
     if getattr(args, "details_columns", None) is not None:
         valid = {k for k, _ in ALL_DETAILS_COLUMNS}
         raw_cols = [c.strip().lower() for c in str(args.details_columns).split(",") if c.strip()]
@@ -719,6 +723,8 @@ def _cmd_save_view(args: argparse.Namespace) -> Any:
         tags=[t for t in (args.tags or "").split(",") if t.strip()],
         view_mode=args.view_mode,
         sort_by=args.sort_by,
+        search_text=getattr(args, "search_text", ""),
+        match_all_tags=getattr(args, "match_all_tags", False),
     )
     views = add_saved_view(sv)
     return {"saved_views": [v.to_dict() for v in views]}
@@ -1007,6 +1013,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
+    p_cfg.add_argument("--view-mode", choices=("grid", "mosaic", "list", "details"), default=None)
+    p_cfg.add_argument("--sort-by", choices=("installed", "recent", "rating", "title_asc", "title_desc", "linux_first"), default=None)
     p_cfg.add_argument("--details-columns", default=None)
     p_cfg.add_argument("--theme", choices=("system", "light", "dark"), default=None)
     p_cfg.set_defaults(fn=_cmd_config_set)
@@ -1103,6 +1111,8 @@ def main(argv: list[str] | None = None) -> int:
     p_view.add_argument("--tags", default="")
     p_view.add_argument("--view-mode", default="grid")
     p_view.add_argument("--sort-by", default="installed")
+    p_view.add_argument("--search-text", default="")
+    p_view.add_argument("--match-all-tags", action="store_true")
     p_view.add_argument("--delete", default="")
     p_view.set_defaults(fn=_cmd_save_view)
 

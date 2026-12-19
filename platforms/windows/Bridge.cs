@@ -83,12 +83,17 @@ public sealed class SavedViewRecord
     [JsonPropertyName("base_filter")] public string BaseFilter { get; set; } = "all";
     [JsonPropertyName("tags")] public List<string> Tags { get; set; } = new();
     [JsonPropertyName("view_mode")] public string ViewMode { get; set; } = "grid";
+    [JsonPropertyName("sort_by")] public string SortBy { get; set; } = "installed";
+    [JsonPropertyName("search_text")] public string SearchText { get; set; } = "";
+    [JsonPropertyName("match_all_tags")] public bool MatchAllTags { get; set; }
 }
 
 public sealed class ConfigRecord
 {
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
     [JsonPropertyName("thumbnail_size")] public int GridThumbSize { get; set; } = 220;
+    [JsonPropertyName("view_mode")] public string ViewMode { get; set; } = "grid";
+    [JsonPropertyName("sort_by")] public string SortBy { get; set; } = "installed";
     [JsonPropertyName("details_columns")] public List<string>? DetailsColumns { get; set; }
     [JsonPropertyName("theme")] public string Theme { get; set; } = "system";
 }
