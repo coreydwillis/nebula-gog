@@ -128,6 +128,24 @@ class TestSteamShortcuts(unittest.TestCase):
         mock_launch.assert_called_once()
         mock_track.assert_called_once()
 
+    def test_native_frontend_shortcut_starts_in_package_root(self) -> None:
+        """Steam gives no PYTHONPATH, so StartDir must contain the nebula_app package."""
+        from unittest.mock import patch
+        import nebula_app
+        from nebula_app.core import steam_shortcuts
+
+        pkg_root = Path(nebula_app.__file__).resolve().parent.parent
+        for os_name in ("windows", "macos"):
+            with patch.object(steam_shortcuts, "current_os", return_value=os_name):
+                exe, start_dir, opts = steam_shortcuts._build_launch_spec(
+                    "gog-1", "My Game", Path(tempfile.gettempdir()) / "My Game", 1
+                )
+            self.assertEqual(start_dir, f'"{pkg_root}"')
+            self.assertTrue((Path(start_dir.strip('"')) / "nebula_app" / "__init__.py").is_file())
+            self.assertIn("-m nebula_app.core.cli_bridge launch", opts)
+            self.assertIn("My Game", opts)
+            self.assertIn("--wait", opts)
+
 
 if __name__ == "__main__":
     unittest.main()

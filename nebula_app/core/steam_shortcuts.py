@@ -154,13 +154,23 @@ def _build_launch_spec(game_key: str, title: str, install_dir: Path, product_id:
         return f'"{sys.executable}"', f'"{safe_dir}"', f'-m nebula_app --launch "{safe_key}"'
 
     # macOS & Windows: launch via Nebula's shared cli_bridge with --wait so playtime & cloud sync run.
+    # Steam sets no PYTHONPATH, so StartDir must be the folder that contains the nebula_app
+    # package (`python -m` puts the working directory on sys.path). The runner always starts
+    # the game itself with an explicit cwd, so the game folder is not needed here.
     py = sys.executable or ("python.exe" if os_name == "windows" else "python3")
+    # StartDir is a plain path field (not parsed as arguments), so it is quoted but not escaped.
+    safe_core = str(_package_root()).replace('"', "")
     safe_title = _sanitize_vdf_arg(title)
     launch_opts = (
         f'-m nebula_app.core.cli_bridge launch "{safe_key}" "{safe_dir}" '
         f'--product-id {int(product_id or 0)} --game-title "{safe_title}" --wait'
     )
-    return f'"{py}"', f'"{safe_dir}"', launch_opts
+    return f'"{py}"', f'"{safe_core}"', launch_opts
+
+
+def _package_root() -> Path:
+    """Returns the directory that contains the nebula_app package (e.g. <AppDir>\\core on Windows)."""
+    return Path(__file__).resolve().parent.parent.parent
 
 
 def _find_cached_cover(game_key: str, product_id: int = 0, install_dir: Path | None = None) -> Path | None:
