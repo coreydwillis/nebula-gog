@@ -167,6 +167,15 @@ struct LoginUrlPayload: Decodable {
     let success_prefix: String
 }
 
+struct StoreVideoItem: Identifiable, Decodable {
+    var id: String { video_url }
+    let video_url: String
+    let watch_url: String?
+    let thumbnail_url: String?
+    let provider: String?
+    let title: String?
+}
+
 struct StoreMeta: Decodable {
     let summary: String?
     let description: String?
@@ -177,6 +186,7 @@ struct StoreMeta: Decodable {
     let icon_url: String?
     let logo_url: String?
     let screenshot_urls: [String]?
+    let videos: [StoreVideoItem]?
 }
 
 struct RemoteInstallerItem: Identifiable, Decodable {

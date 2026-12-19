@@ -77,8 +77,10 @@ from ..core.gog_auth import (  # noqa: E402
 )
 from ..core.gog_metadata import (  # noqa: E402
     StoreMetadata,
+    StoreVideo,
     _strip_html,
     fetch_cached_screenshot,
+    fetch_cached_video_thumbnail,
     fetch_store_metadata,
 )
 from ..core.library import GameEntry, fetch_cached_cover, uninstall_game  # noqa: E402
@@ -465,6 +467,59 @@ class GameDetailView(Gtk.ScrolledWindow):
             )
             rows.append(action_row("Store Page", "Open product page in your browser", store_btn))
 
+        if meta.videos:
+            vids = list(meta.videos[:6])
+            t_strip = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=12,
+                margin_top=10,
+                margin_bottom=10,
+                margin_start=12,
+                margin_end=12,
+            )
+            for idx, vid in enumerate(vids):
+                ov = Gtk.Overlay()
+                pic = Gtk.Picture(
+                    content_fit=Gtk.ContentFit.COVER,
+                    can_shrink=True,
+                    css_classes=["gog-cover"],
+                )
+                pic.set_size_request(220, 124)
+                ov.set_child(pic)
+                play_badge = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")
+                play_badge.set_pixel_size(28)
+                play_badge.set_halign(Gtk.Align.CENTER)
+                play_badge.set_valign(Gtk.Align.CENTER)
+                play_badge.add_css_class("osd")
+                play_badge.add_css_class("circular")
+                ov.add_overlay(play_badge)
+
+                card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                card_box.append(ov)
+                card_box.append(
+                    Gtk.Label(
+                        label=vid.title or f"Trailer {idx + 1}",
+                        xalign=0,
+                        css_classes=["caption", "dim-label"],
+                    )
+                )
+                t_btn = Gtk.Button(
+                    child=card_box,
+                    css_classes=["flat"],
+                    tooltip_text=f"Play {vid.title}",
+                )
+                t_btn.set_cursor_from_name("pointer")
+                t_btn.connect("clicked", lambda _b, v=vid: self._open_trailer_player(v))
+                t_strip.append(t_btn)
+                if vid.thumbnail_url:
+                    self._load_trailer_thumb_async(meta.product_id, idx, vid.thumbnail_url, pic, gen)
+            t_scroll = Gtk.ScrolledWindow(
+                vscrollbar_policy=Gtk.PolicyType.NEVER,
+                min_content_height=168,
+                child=t_strip,
+            )
+            rows.append(Adw.PreferencesRow(activatable=False, child=t_scroll))
+
         if meta.screenshot_urls:
             shots = list(meta.screenshot_urls[:6])
             strip = Gtk.Box(
@@ -506,6 +561,47 @@ class GameDetailView(Gtk.ScrolledWindow):
         if rows:
             self.store_box.append(group("About This Game", "", *rows))
         return False
+
+    def _load_trailer_thumb_async(
+        self, product_id: int, idx: int, url: str, pic: Gtk.Picture, gen: int
+    ) -> None:
+        def worker() -> None:
+            p = fetch_cached_video_thumbnail(product_id, idx, url)
+            if p:
+                GLib.idle_add(self._apply_screenshot, pic, p, gen)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_trailer_player(self, vid: StoreVideo) -> None:
+        try:
+            gi.require_version("WebKit", "6.0")
+            from gi.repository import WebKit  # type: ignore
+        except Exception:
+            open_uri(vid.watch_url or vid.video_url)
+            return
+
+        win = Adw.Window(
+            transient_for=self.get_root() if isinstance(self.get_root(), Gtk.Window) else None,
+            modal=True,
+            title=f"{self.entry.title} - {vid.title}",
+            default_width=880,
+            default_height=540,
+        )
+        tb = Adw.ToolbarView()
+        hb = Adw.HeaderBar()
+        ext_btn = button(
+            "Open in Browser",
+            lambda: open_uri(vid.watch_url or vid.video_url),
+            icon="external-link-symbolic",
+        )
+        hb.pack_end(ext_btn)
+        tb.add_top_bar(hb)
+
+        wv = WebKit.WebView()
+        wv.load_uri(vid.video_url)
+        tb.set_content(wv)
+        win.set_content(tb)
+        win.present()
 
     def _load_screenshot_async(
         self, product_id: int, idx: int, url: str, pic: Gtk.Picture, gen: int

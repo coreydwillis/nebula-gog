@@ -1666,6 +1666,7 @@ struct GameDetailPane: View {
     @State private var launchArgsDraft = ""
     @State private var envVarsDraft = ""
     @State private var lightboxIndex: Int? = nil
+    @State private var activeTrailer: StoreVideoItem? = nil
 
     var body: some View {
         ScrollView {
@@ -1831,11 +1832,12 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // Store metadata + clickable screenshots lightbox
+                // Store metadata + clickable trailers & screenshots lightbox
                 if let store = vm.detailPayload?.store {
                     let bodyText = (store.summary?.isEmpty == false ? store.summary : store.description) ?? ""
                     let shots = store.screenshot_urls ?? []
-                    if !bodyText.isEmpty || !shots.isEmpty {
+                    let vids = store.videos ?? []
+                    if !bodyText.isEmpty || !shots.isEmpty || !vids.isEmpty {
                         GroupBox("About This Game") {
                             VStack(alignment: .leading, spacing: 10) {
                                 if let dev = store.developer, let pub = store.publisher, (!dev.isEmpty || !pub.isEmpty) {
@@ -1844,6 +1846,45 @@ struct GameDetailPane: View {
                                 }
                                 if !bodyText.isEmpty {
                                     Text(bodyText).font(.body).lineLimit(8)
+                                }
+                                if !vids.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(vids.count > 1 ? "Trailers" : "Trailer")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 12) {
+                                                ForEach(vids.prefix(6)) { vid in
+                                                    Button { activeTrailer = vid } label: {
+                                                        VStack(alignment: .leading, spacing: 4) {
+                                                            ZStack {
+                                                                CachedCoverImage(urlString: vid.thumbnail_url ?? "", contentMode: .fill)
+                                                                    .frame(width: 210, height: 118)
+                                                                    .clipped()
+                                                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                                                Circle()
+                                                                    .fill(.ultraThinMaterial)
+                                                                    .frame(width: 44, height: 44)
+                                                                    .overlay(
+                                                                        Image(systemName: "play.fill")
+                                                                            .font(.system(size: 16, weight: .bold))
+                                                                            .foregroundStyle(.white)
+                                                                            .offset(x: 1.5)
+                                                                    )
+                                                                    .shadow(radius: 4)
+                                                            }
+                                                            Text(vid.title ?? "Trailer")
+                                                                .font(.caption)
+                                                                .foregroundStyle(.secondary)
+                                                                .lineLimit(1)
+                                                        }
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                    .help("Watch \(vid.title ?? "Trailer")")
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 if !shots.isEmpty {
                                     ScrollView(.horizontal, showsIndicators: false) {
@@ -2283,6 +2324,11 @@ struct GameDetailPane: View {
             }
         } message: {
             Text("Local and GOG Cloud copies both changed recently for: \(vm.pendingCloudConflictFiles.joined(separator: ", ")).")
+        }
+        .sheet(item: $activeTrailer) { vid in
+            TrailerPlayerSheet(gameTitle: game.title, video: vid) {
+                activeTrailer = nil
+            }
         }
         .sheet(isPresented: Binding(
             get: { lightboxIndex != nil },

@@ -1357,11 +1357,77 @@ public partial class MainWindow : Window
                         catch { }
                     }
                     var body = !string.IsNullOrEmpty(det.Store.Summary) ? det.Store.Summary : det.Store.Description;
-                    if (!string.IsNullOrEmpty(body) || det.Store.ScreenshotUrls.Count > 0)
+                    if (!string.IsNullOrEmpty(body) || det.Store.ScreenshotUrls.Count > 0 || det.Store.Videos.Count > 0)
                     {
                         var aboutBody = new StackPanel();
                         if (!string.IsNullOrEmpty(body))
-                            aboutBody.Children.Add(new TextBlock { Text = body.Length > 500 ? body[..500] + "…" : body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 8) });
+                            aboutBody.Children.Add(new TextBlock { Text = body.Length > 500 ? body[..500] + "…" : body, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (Brush)FindResource("TextMuted"), Margin = new Thickness(0, 0, 0, 10) });
+                        if (det.Store.Videos.Count > 0)
+                        {
+                            aboutBody.Children.Add(new TextBlock
+                            {
+                                Text = det.Store.Videos.Count > 1 ? "Trailers" : "Trailer",
+                                FontWeight = FontWeights.SemiBold,
+                                FontSize = 12,
+                                Foreground = (Brush)FindResource("TextMuted"),
+                                Margin = new Thickness(0, 2, 0, 6),
+                            });
+                            var tStrip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+                            foreach (var vid in det.Store.Videos.Take(6))
+                            {
+                                var v = vid;
+                                var tGrid = new Grid { Width = 210, Height = 118 };
+                                if (!string.IsNullOrEmpty(v.ThumbnailUrl) && Uri.TryCreate(v.ThumbnailUrl, UriKind.Absolute, out var turi))
+                                {
+                                    var tImg = new Image { Source = new BitmapImage(turi), Stretch = Stretch.UniformToFill };
+                                    RenderOptions.SetBitmapScalingMode(tImg, BitmapScalingMode.HighQuality);
+                                    tGrid.Children.Add(tImg);
+                                }
+                                var playCircle = new Border
+                                {
+                                    Width = 44,
+                                    Height = 44,
+                                    CornerRadius = new CornerRadius(22),
+                                    Background = new SolidColorBrush(Color.FromArgb(190, 18, 18, 22)),
+                                    BorderBrush = new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)),
+                                    BorderThickness = new Thickness(1.5),
+                                    HorizontalAlignment = HorizontalAlignment.Center,
+                                    VerticalAlignment = VerticalAlignment.Center,
+                                    Child = new TextBlock
+                                    {
+                                        Text = "▶",
+                                        FontSize = 16,
+                                        Foreground = Brushes.White,
+                                        HorizontalAlignment = HorizontalAlignment.Center,
+                                        VerticalAlignment = VerticalAlignment.Center,
+                                        Margin = new Thickness(3, 0, 0, 0),
+                                    },
+                                };
+                                tGrid.Children.Add(playCircle);
+                                var thumbCard = new Border
+                                {
+                                    CornerRadius = new CornerRadius(8),
+                                    ClipToBounds = true,
+                                    Background = (Brush)FindResource("DividerBrush"),
+                                    BorderBrush = (Brush)FindResource("CardBorder"),
+                                    BorderThickness = new Thickness(1),
+                                    Child = tGrid,
+                                };
+                                var tileStack = new StackPanel { Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
+                                tileStack.Children.Add(thumbCard);
+                                tileStack.Children.Add(new TextBlock
+                                {
+                                    Text = string.IsNullOrEmpty(v.Title) ? "Trailer" : v.Title,
+                                    FontSize = 11.5,
+                                    Foreground = (Brush)FindResource("TextMuted"),
+                                    Margin = new Thickness(2, 4, 0, 0),
+                                });
+                                tileStack.ToolTip = $"Watch {v.Title}";
+                                tileStack.MouseLeftButtonUp += (_, _) => OpenTrailerPlayer(game.Title, v);
+                                tStrip.Children.Add(tileStack);
+                            }
+                            aboutBody.Children.Add(tStrip);
+                        }
                         if (det.Store.ScreenshotUrls.Count > 0)
                         {
                             var shots = det.Store.ScreenshotUrls.Take(6).ToList();
@@ -2838,6 +2904,90 @@ public partial class MainWindow : Window
         dock.Children.Add(img);
         dlg.Content = dock;
         Show(idx);
+        dlg.ShowDialog();
+    }
+
+    private void OpenTrailerPlayer(string gameTitle, StoreVideoRecord video)
+    {
+        var watchUrl = !string.IsNullOrEmpty(video.WatchUrl) ? video.WatchUrl : video.VideoUrl;
+        if (!Uri.TryCreate(video.VideoUrl, UriKind.Absolute, out var embedUri))
+        {
+            if (Uri.TryCreate(watchUrl, UriKind.Absolute, out _))
+                Process.Start(new ProcessStartInfo(watchUrl) { UseShellExecute = true });
+            return;
+        }
+
+        var dlg = new Window
+        {
+            Title = $"{gameTitle} - {(string.IsNullOrEmpty(video.Title) ? "Trailer" : video.Title)}",
+            Width = 900,
+            Height = 560,
+            MinWidth = 640,
+            MinHeight = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = Brushes.Black,
+        };
+        StyleDialog(dlg);
+
+        var dock = new DockPanel();
+        var topBar = new DockPanel
+        {
+            Background = (Brush)FindResource("SidebarBg"),
+            LastChildFill = true,
+        };
+        var topBorder = new Border
+        {
+            BorderBrush = (Brush)FindResource("DividerBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(14, 8, 14, 8),
+            Child = topBar,
+        };
+        var closeBtn = new Button { Content = "Close", Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(6, 0, 0, 0), IsCancel = true };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        topBar.Children.Add(closeBtn);
+
+        if (Uri.TryCreate(watchUrl, UriKind.Absolute, out _))
+        {
+            var openBtn = new Button { Content = "Open in Browser", Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5) };
+            openBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(watchUrl) { UseShellExecute = true });
+            DockPanel.SetDock(openBtn, Dock.Right);
+            topBar.Children.Add(openBtn);
+        }
+
+        topBar.Children.Add(new TextBlock
+        {
+            Text = $"{gameTitle}  •  {(string.IsNullOrEmpty(video.Title) ? "Official Trailer" : video.Title)}",
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13.5,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        DockPanel.SetDock(topBorder, Dock.Top);
+        dock.Children.Add(topBorder);
+
+        var web = new Microsoft.Web.WebView2.Wpf.WebView2();
+        dock.Children.Add(web);
+        dlg.Content = dock;
+        dlg.Loaded += async (_, _) =>
+        {
+            try
+            {
+                await web.EnsureCoreWebView2Async();
+                web.CoreWebView2.Navigate(embedUri.ToString());
+            }
+            catch
+            {
+                if (Uri.TryCreate(watchUrl, UriKind.Absolute, out _))
+                    Process.Start(new ProcessStartInfo(watchUrl) { UseShellExecute = true });
+                dlg.Close();
+            }
+        };
+        dlg.Closed += (_, _) =>
+        {
+            try { web.Dispose(); } catch { }
+        };
         dlg.ShowDialog();
     }
 

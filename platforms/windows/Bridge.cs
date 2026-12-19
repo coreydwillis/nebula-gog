@@ -143,6 +143,15 @@ public sealed class LoginUrlResponse
     [JsonPropertyName("success_prefix")] public string SuccessPrefix { get; set; } = "https://embed.gog.com/on_login_success";
 }
 
+public sealed class StoreVideoRecord
+{
+    [JsonPropertyName("video_url")] public string VideoUrl { get; set; } = "";
+    [JsonPropertyName("watch_url")] public string WatchUrl { get; set; } = "";
+    [JsonPropertyName("thumbnail_url")] public string ThumbnailUrl { get; set; } = "";
+    [JsonPropertyName("provider")] public string Provider { get; set; } = "youtube";
+    [JsonPropertyName("title")] public string Title { get; set; } = "Trailer";
+}
+
 public sealed class StoreMetaRecord
 {
     [JsonPropertyName("summary")] public string Summary { get; set; } = "";
@@ -153,6 +162,7 @@ public sealed class StoreMetaRecord
     [JsonPropertyName("icon_url")] public string IconUrl { get; set; } = "";
     [JsonPropertyName("logo_url")] public string LogoUrl { get; set; } = "";
     [JsonPropertyName("screenshot_urls")] public List<string> ScreenshotUrls { get; set; } = new();
+    [JsonPropertyName("videos")] public List<StoreVideoRecord> Videos { get; set; } = new();
 }
 
 public sealed class AccountDetailsRecord

@@ -15,6 +15,15 @@ USER_AGENT = "Nebula/0.1 (Linux)"
 
 
 @dataclass
+class StoreVideo:
+    video_url: str
+    watch_url: str
+    thumbnail_url: str = ""
+    provider: str = "youtube"
+    title: str = "Trailer"
+
+
+@dataclass
 class StoreMetadata:
     product_id: int
     title: str = ""
@@ -26,6 +35,7 @@ class StoreMetadata:
     icon_url: str = ""
     logo_url: str = ""
     screenshot_urls: list[str] = field(default_factory=list)
+    videos: list[StoreVideo] = field(default_factory=list)
 
 
 def _strip_html(raw: str) -> str:
@@ -102,6 +112,38 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
         if url:
             screenshot_urls.append(url)
 
+    videos: list[StoreVideo] = []
+    seen_videos: set[str] = set()
+    raw_videos = data.get("videos") or []
+    for idx, vid in enumerate(raw_videos[:6]):
+        if not isinstance(vid, dict):
+            continue
+        raw_url = _norm_img(vid.get("video_url"))
+        if not raw_url or not raw_url.startswith(("https://", "http://")):
+            continue
+        if raw_url in seen_videos:
+            continue
+        seen_videos.add(raw_url)
+        provider = str(vid.get("provider") or "youtube").strip().lower()
+        thumb = _norm_img(vid.get("thumbnail_url"))
+        watch_url = raw_url
+        yt_match = re.search(r"youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{6,20})", raw_url)
+        if yt_match:
+            yt_id = yt_match.group(1)
+            watch_url = f"https://www.youtube.com/watch?v={yt_id}"
+            if not thumb:
+                thumb = f"https://img.youtube.com/vi/{yt_id}/hqdefault.jpg"
+        label = f"Trailer {idx + 1}" if len(raw_videos) > 1 else "Official Trailer"
+        videos.append(
+            StoreVideo(
+                video_url=raw_url,
+                watch_url=watch_url,
+                thumbnail_url=thumb,
+                provider=provider,
+                title=label,
+            )
+        )
+
     return StoreMetadata(
         product_id=product_id,
         title=str(data.get("title") or ""),
@@ -113,6 +155,7 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
         icon_url=icon_url,
         logo_url=logo_url,
         screenshot_urls=screenshot_urls,
+        videos=videos,
     )
 
 
@@ -124,12 +167,12 @@ def fetch_store_metadata(product_id: int, force_refresh: bool = False) -> StoreM
     if not force_refresh and cache_file.is_file():
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
-            if isinstance(cached, dict):
+            if isinstance(cached, dict) and "videos" in cached:
                 return _parse_product_payload(product_id, cached)
         except (OSError, ValueError):
             pass
 
-    url = f"https://api.gog.com/products/{product_id}?expand=description,screenshots"
+    url = f"https://api.gog.com/products/{product_id}?expand=description,screenshots,videos"
     req = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
@@ -150,6 +193,24 @@ def fetch_cached_screenshot(product_id: int, index: int, url: str) -> Path | Non
     if not url:
         return None
     d = cache_dir() / "screenshots"
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / f"{product_id}_{index}.jpg"
+    if dest.is_file():
+        return dest
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            dest.write_bytes(resp.read())
+        return dest
+    except Exception:
+        return None
+
+
+def fetch_cached_video_thumbnail(product_id: int, index: int, url: str) -> Path | None:
+    """Downloads and caches a GOG store trailer thumbnail."""
+    if not url:
+        return None
+    d = cache_dir() / "trailers"
     d.mkdir(parents=True, exist_ok=True)
     dest = d / f"{product_id}_{index}.jpg"
     if dest.is_file():
