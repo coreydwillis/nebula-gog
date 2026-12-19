@@ -61,6 +61,19 @@ jobs:
           path: captures/
           if-no-files-found: warn
 
+  flatpak-builder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from the Flatpak manifest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --install --force-clean --state-dir="$RUNNER_TEMP/builder" "$RUNNER_TEMP/app" packaging/io.github.coreydwillis.Nebula.json
+          flatpak run --user io.github.coreydwillis.Nebula --help
+
   windows-native:
     runs-on: windows-latest
     steps:

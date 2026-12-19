@@ -1,0 +1,37 @@
+{
+  "app-id": "io.github.coreydwillis.Nebula",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "command": "nebula",
+  "finish-args": [
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--socket=pulseaudio",
+    "--device=dri",
+    "--share=network",
+    "--talk-name=org.freedesktop.Flatpak",
+    "--filesystem=~/Games:create",
+    "--filesystem=xdg-download:ro",
+    "--filesystem=~/.local/share/Steam/compatibilitytools.d:ro",
+    "--filesystem=~/.steam/root/compatibilitytools.d:ro",
+    "--filesystem=~/.local/share/Steam/userdata:rw",
+    "--filesystem=~/.config/lgogdownloader:ro"
+  ],
+  "modules": [
+    {
+      "name": "nebula-gog",
+      "buildsystem": "simple",
+      "build-commands": [
+        "sh packaging/install-app.sh /app"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".."
+        }
+      ]
+    }
+  ]
+}

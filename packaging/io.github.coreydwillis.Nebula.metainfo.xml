@@ -20,6 +20,12 @@
     <p>GOG and GOG Galaxy are trademarks of GOG sp. z o.o. Nebula is an independent community project and is not affiliated with GOG.</p>
   </description>
   <launchable type="desktop-id">io.github.coreydwillis.Nebula.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Sign in or choose a local game installer</caption>
+      <image type="source">https://raw.githubusercontent.com/coreydwillis/nebula-gog/v0.4.48/packaging/linux.png</image>
+    </screenshot>
+  </screenshots>
   <branding>
     <color type="primary" scheme_preference="light">#e4dcf7</color>
     <color type="primary" scheme_preference="dark">#3c2469</color>

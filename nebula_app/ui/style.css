@@ -208,7 +208,6 @@ button.gog-filter-chip.suggested-action {
 
 .gog-hero-banner {
   border-radius: 14px;
-  overflow: hidden;
   outline: 1px solid alpha(currentColor, 0.10);
   outline-offset: -1px;
   box-shadow: 0 4px 16px alpha(black, 0.18);
