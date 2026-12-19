@@ -68,22 +68,28 @@ final class NebulaViewModel: ObservableObject {
 
     final class ResumableDownloadEntry: Identifiable, ObservableObject {
         let id = UUID().uuidString
-        var title: String
+        @Published var title: String
         var destDir: String
         var url: URL?
         var authHeader: String
-        var status: String = "Downloading…"
-        var progress: Double = 0.0
-        var isPaused: Bool = false
-        var isDone: Bool = false
+        @Published var status: String = "Downloading…"
+        @Published var progress: Double = 0.0
+        @Published var bytesDownloaded: Int64 = 0
+        @Published var totalBytes: Int64 = 0
+        @Published var speedBytesPerSec: Double = 0.0
+        @Published var isPaused: Bool = false
+        @Published var isDone: Bool = false
         var task: URLSessionDownloadTask? = nil
         var resumeData: Data? = nil
         var observation: NSKeyValueObservation? = nil
+        var lastSampleTime: Date? = nil
+        var lastSampleBytes: Int64 = 0
+        var openWhenDone: Bool = false
         var productId: Int = 0
         var gameTitle: String = ""
         var batchGroupId: String = ""
-        var savedFileURL: URL? = nil
-        var didFail: Bool = false
+        @Published var savedFileURL: URL? = nil
+        @Published var didFail: Bool = false
 
         init(title: String, destDir: String = "", url: URL? = nil, authHeader: String = "", status: String = "Downloading…") {
             self.title = title
@@ -1124,11 +1130,33 @@ final class NebulaViewModel: ObservableObject {
             }
         }
         entry.task = task
+        entry.openWhenDone = openWhenDone
         entry.isPaused = false
+        entry.isDone = false
+        entry.didFail = false
+        entry.lastSampleTime = Date()
+        entry.lastSampleBytes = entry.bytesDownloaded
         entry.status = "Downloading…"
         entry.observation = task.progress.observe(\.fractionCompleted) { [weak self] prog, _ in
             DispatchQueue.main.async {
+                let now = Date()
+                let done = prog.completedUnitCount
+                let total = prog.totalUnitCount
                 entry.progress = prog.fractionCompleted
+                if done >= 0 { entry.bytesDownloaded = done }
+                if total > 0 { entry.totalBytes = total }
+                if let prevT = entry.lastSampleTime {
+                    let dt = now.timeIntervalSince(prevT)
+                    if dt >= 0.35 {
+                        let delta = max(0, done - entry.lastSampleBytes)
+                        let instant = Double(delta) / dt
+                        entry.speedBytesPerSec = entry.speedBytesPerSec > 0
+                            ? (entry.speedBytesPerSec * 0.65 + instant * 0.35)
+                            : instant
+                        entry.lastSampleTime = now
+                        entry.lastSampleBytes = done
+                    }
+                }
                 entry.status = "Downloading (\(Int(prog.fractionCompleted * 100))%)"
                 self?.objectWillChange.send()
             }
@@ -1172,6 +1200,13 @@ final class NebulaViewModel: ObservableObject {
             }
             guard let dest = movedDest else { return }
             entry.progress = 1.0
+            entry.speedBytesPerSec = 0
+            if entry.totalBytes <= 0,
+               let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path),
+               let sz = attrs[.size] as? NSNumber {
+                entry.totalBytes = sz.int64Value
+                entry.bytesDownloaded = sz.int64Value
+            }
             entry.savedFileURL = dest
             entry.status = "Completed (\(movedName))"
             entry.isDone = true
@@ -1227,6 +1262,7 @@ final class NebulaViewModel: ObservableObject {
 
     func pauseDownload(_ entry: ResumableDownloadEntry) {
         entry.isPaused = true
+        entry.speedBytesPerSec = 0
         entry.status = "Paused (\(Int(entry.progress * 100))%)"
         entry.task?.cancel { [weak self] data in
             DispatchQueue.main.async {
@@ -1237,9 +1273,74 @@ final class NebulaViewModel: ObservableObject {
         objectWillChange.send()
     }
 
+    func pauseAllDownloads() {
+        for d in downloads where !d.isDone && !d.isPaused {
+            pauseDownload(d)
+        }
+    }
+
+    func resumeAllDownloads() {
+        for d in downloads where !d.isDone && d.isPaused {
+            startResumableDownload(d, openWhenDone: d.openWhenDone)
+        }
+    }
+
+    func retryDownload(_ entry: ResumableDownloadEntry) {
+        entry.resumeData = nil
+        entry.bytesDownloaded = 0
+        entry.progress = 0
+        entry.speedBytesPerSec = 0
+        entry.didFail = false
+        entry.isDone = false
+        entry.isPaused = false
+        startResumableDownload(entry, openWhenDone: entry.openWhenDone)
+    }
+
+    func openDownloadedEntry(_ entry: ResumableDownloadEntry) {
+        guard let url = entry.savedFileURL else { return }
+        let ext = url.pathExtension.lowercased()
+        if ext == "exe" {
+            let cleanTitle = (entry.gameTitle.isEmpty ? entry.title : entry.gameTitle)
+                .replacingOccurrences(of: "/", with: "-")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let installDest = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Games/GOG/\(cleanTitle.isEmpty ? "Game" : cleanTitle)").path
+            let gKey = entry.productId > 0 ? "gog-\(entry.productId)" : ""
+            runMacWindowsInstaller(
+                exeURL: url,
+                installDest: installDest,
+                gameKey: gKey,
+                productId: entry.productId,
+                gameTitle: cleanTitle
+            )
+        } else {
+            if ext == "dmg" || ext == "pkg" || ext == "app" {
+                pendingInstallerRefresh = true
+            }
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealDownloadedEntry(_ entry: ResumableDownloadEntry) {
+        if let url = entry.savedFileURL, FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            openDownloadsFolder()
+        }
+    }
+
+    func openDownloadsFolder() {
+        let dir = downloads.first(where: { !$0.destDir.isEmpty })?.destDir
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Games/Nebula Downloads").path
+        let url = URL(fileURLWithPath: dir)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
+    }
+
     func cancelDownload(_ entry: ResumableDownloadEntry) {
         entry.isPaused = false
         entry.isDone = true
+        entry.speedBytesPerSec = 0
         entry.status = "Cancelled"
         entry.task?.cancel()
         entry.task = nil
@@ -2538,41 +2639,7 @@ struct ContentView: View {
             .onAppear { vm.loadFriends() }
         }
         .sheet(isPresented: $vm.showDownloadsSheet) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Downloads").font(.title2.bold())
-                    Spacer()
-                    Button("Clear Finished") {
-                        vm.downloads.removeAll { $0.isDone }
-                    }
-                    Button("Done") { vm.showDownloadsSheet = false }.buttonStyle(.borderedProminent)
-                }
-                if vm.downloads.isEmpty {
-                    ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
-                } else {
-                    List(vm.downloads) { d in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(d.title).font(.headline).lineLimit(1)
-                                Spacer()
-                                if !d.isDone {
-                                    Button(d.isPaused ? "Resume" : "Pause") {
-                                        if d.isPaused { vm.startResumableDownload(d) } else { vm.pauseDownload(d) }
-                                    }
-                                    .controlSize(.small)
-                                    Button("Cancel") { vm.cancelDownload(d) }.controlSize(.small)
-                                }
-                            }
-                            Text(d.status).font(.caption).foregroundStyle(.secondary)
-                            if !d.isDone {
-                                ProgressView(value: d.progress).progressViewStyle(.linear)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(20)
-            .frame(width: 500, height: 440)
+            DownloadsSheetView(vm: vm)
         }
         .sheet(isPresented: $vm.showBulkBackupSheet) {
             VStack(alignment: .leading, spacing: 12) {
