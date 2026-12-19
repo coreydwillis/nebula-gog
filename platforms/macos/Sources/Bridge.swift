@@ -8,6 +8,45 @@ struct CompanionItem: Identifiable, Decodable, Hashable {
     let is_gog_mod: Bool
     let gog_product_id: Int
     let repo_url: String
+    let installed: Bool
+    let installed_version: String
+    let can_install: Bool
+    let use_on_play: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, description, badge, is_gog_mod, gog_product_id, repo_url
+        case installed, installed_version, can_install, use_on_play
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        badge = try c.decodeIfPresent(String.self, forKey: .badge) ?? ""
+        is_gog_mod = try c.decodeIfPresent(Bool.self, forKey: .is_gog_mod) ?? false
+        gog_product_id = try c.decodeIfPresent(Int.self, forKey: .gog_product_id) ?? 0
+        repo_url = try c.decodeIfPresent(String.self, forKey: .repo_url) ?? ""
+        installed = try c.decodeIfPresent(Bool.self, forKey: .installed) ?? false
+        installed_version = try c.decodeIfPresent(String.self, forKey: .installed_version) ?? ""
+        can_install = try c.decodeIfPresent(Bool.self, forKey: .can_install) ?? false
+        use_on_play = try c.decodeIfPresent(Bool.self, forKey: .use_on_play) ?? false
+    }
+}
+
+struct CompanionInstallPayload: Decodable {
+    let ok: Bool
+    let id: String
+    let name: String
+    let version: String
+    let installed: Bool
+    let message: String
+}
+
+struct CompanionUpdatePayload: Decodable {
+    let update_available: Bool
+    let installed_version: String
+    let latest_tag: String
 }
 
 struct GameItem: Identifiable, Decodable, Hashable {

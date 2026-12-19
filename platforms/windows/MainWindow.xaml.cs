@@ -620,7 +620,12 @@ public partial class MainWindow : Window
         // Recommended Enhancements & Official GOG Mods
         if (game.Companions.Count > 0)
         {
-            DetailPanel.Children.Add(new TextBlock { Text = "Recommended Enhancements", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 6, 0, 4) });
+            DetailPanel.Children.Add(new TextBlock
+            {
+                Text = game.Companions.Count > 1 ? "Recommended Enhancements" : "Recommended Enhancement",
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(0, 6, 0, 4),
+            });
             foreach (var comp in game.Companions)
             {
                 var c = comp;
@@ -636,20 +641,163 @@ public partial class MainWindow : Window
                 var csp = new StackPanel();
                 var titleLine = string.IsNullOrEmpty(c.Badge) ? c.Name : $"{c.Name}  [{c.Badge}]";
                 csp.Children.Add(new TextBlock { Text = titleLine, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                csp.Children.Add(new TextBlock { Text = c.Description, FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
-                var btnBar = new StackPanel { Orientation = Orientation.Horizontal };
+                var descText = c.Installed
+                    ? (string.IsNullOrEmpty(c.InstalledVersion) ? $"Installed • {c.Description}" : $"Installed ({c.InstalledVersion}) • {c.Description}")
+                    : c.Description;
+                var descBlock = new TextBlock
+                {
+                    Text = descText,
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("TextMuted"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 6),
+                };
+                csp.Children.Add(descBlock);
+                var btnBar = new WrapPanel();
                 if (c.IsGogMod && c.GogProductId > 0)
                 {
-                    var dlBtn = new Button { Content = "Download & Install", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 0) };
+                    var dlBtn = new Button { Content = "Download & Install", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 4) };
                     dlBtn.Click += async (_, _) => await DownloadAndInstallAsync(c.GogProductId, c.Name);
                     btnBar.Children.Add(dlBtn);
-                    var gogBtn = new Button { Content = "Get on GOG", Padding = new Thickness(8, 3, 8, 3) };
+                    var gogBtn = new Button { Content = "Get on GOG", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 4) };
                     gogBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(c.RepoUrl) { UseShellExecute = true });
                     btnBar.Children.Add(gogBtn);
                 }
+                else if (c.Installed)
+                {
+                    var openBtn = new Button
+                    {
+                        Content = "Open",
+                        FontWeight = FontWeights.SemiBold,
+                        Padding = new Thickness(10, 3, 10, 3),
+                        Margin = new Thickness(0, 0, 6, 4),
+                    };
+                    openBtn.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            StatusText.Text = $"Launching {c.Name}…";
+                            await NebulaBridge.RunAsync<ActionResultResponse>(
+                                "launch-companion", c.Id, "--game-dir", game.InstallDir ?? "", "--game-key", game.Key);
+                            StatusText.Text = $"Launched {c.Name}.";
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(ex.Message, $"Could Not Launch {c.Name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    };
+                    btnBar.Children.Add(openBtn);
+
+                    var updateBtn = new Button
+                    {
+                        Content = "Reinstall / Update",
+                        Padding = new Thickness(8, 3, 8, 3),
+                        Margin = new Thickness(0, 0, 6, 4),
+                    };
+                    updateBtn.Click += async (_, _) =>
+                    {
+                        updateBtn.IsEnabled = false;
+                        openBtn.IsEnabled = false;
+                        updateBtn.Content = "Installing…";
+                        StatusText.Text = $"Downloading and installing {c.Name}…";
+                        try
+                        {
+                            var res = await NebulaBridge.RunAsync<CompanionInstallResponse>(
+                                "install-companion", c.Id, "--game-dir", game.InstallDir ?? "");
+                            StatusText.Text = res.Message;
+                            await RefreshAsync(sync: false);
+                        }
+                        catch (Exception ex)
+                        {
+                            updateBtn.IsEnabled = true;
+                            openBtn.IsEnabled = true;
+                            updateBtn.Content = "Reinstall / Update";
+                            MessageBox.Show(ex.Message, $"Could Not Install {c.Name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    };
+                    btnBar.Children.Add(updateBtn);
+
+                    var ghBtn = new Button { Content = "GitHub", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 4) };
+                    ghBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(c.RepoUrl) { UseShellExecute = true });
+                    btnBar.Children.Add(ghBtn);
+
+                    var useCb = new CheckBox
+                    {
+                        Content = $"Launch {c.Name} when pressing Play",
+                        IsChecked = c.UseOnPlay,
+                        Margin = new Thickness(0, 4, 0, 0),
+                    };
+                    useCb.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            await NebulaBridge.RunAsync<Dictionary<string, object>>(
+                                "set-companion-pref", game.Key, c.Id, useCb.IsChecked == true ? "true" : "false");
+                            await RefreshAsync(sync: false);
+                        }
+                        catch { }
+                    };
+                    csp.Children.Add(btnBar);
+                    csp.Children.Add(useCb);
+
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var upd = await NebulaBridge.RunAsync<CompanionUpdateResponse>(
+                                "check-companion-update", c.Id, "--game-dir", game.InstallDir ?? "");
+                            if (upd.UpdateAvailable && !string.IsNullOrEmpty(upd.LatestTag))
+                            {
+                                Dispatcher.Invoke(() =>
+                                {
+                                    updateBtn.Content = $"Update ({upd.LatestTag})";
+                                    updateBtn.FontWeight = FontWeights.SemiBold;
+                                    var note = string.IsNullOrEmpty(upd.InstalledVersion)
+                                        ? $"New release {upd.LatestTag}"
+                                        : $"{upd.InstalledVersion} -> {upd.LatestTag}";
+                                    descBlock.Text = $"Update available ({note}) • {c.Description}";
+                                });
+                            }
+                        }
+                        catch { }
+                    });
+                    box.Child = csp;
+                    DetailPanel.Children.Add(box);
+                    continue;
+                }
                 else
                 {
-                    var ghBtn = new Button { Content = "Open on GitHub", Padding = new Thickness(8, 3, 8, 3) };
+                    if (c.CanInstall)
+                    {
+                        var instBtn = new Button
+                        {
+                            Content = "Install",
+                            FontWeight = FontWeights.SemiBold,
+                            Padding = new Thickness(12, 3, 12, 3),
+                            Margin = new Thickness(0, 0, 6, 4),
+                        };
+                        instBtn.Click += async (_, _) =>
+                        {
+                            instBtn.IsEnabled = false;
+                            instBtn.Content = "Installing…";
+                            StatusText.Text = $"Downloading and installing {c.Name}…";
+                            try
+                            {
+                                var res = await NebulaBridge.RunAsync<CompanionInstallResponse>(
+                                    "install-companion", c.Id, "--game-dir", game.InstallDir ?? "");
+                                StatusText.Text = res.Message;
+                                await RefreshAsync(sync: false);
+                            }
+                            catch (Exception ex)
+                            {
+                                instBtn.IsEnabled = true;
+                                instBtn.Content = "Install";
+                                MessageBox.Show(ex.Message, $"Could Not Install {c.Name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                            }
+                        };
+                        btnBar.Children.Add(instBtn);
+                    }
+                    var ghBtn = new Button { Content = "GitHub", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 4) };
                     ghBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(c.RepoUrl) { UseShellExecute = true });
                     btnBar.Children.Add(ghBtn);
                 }

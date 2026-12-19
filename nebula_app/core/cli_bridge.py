@@ -31,7 +31,19 @@ from .cloud_saves import (
     sync_cloud_saves,
 )
 from .comet import comet_status, download_comet, ensure_comet_ready_async, ensure_comet_running, stop_comet
-from .companions import find_companion_for_game, find_companions_for_game
+from .companions import (
+    check_companion_update,
+    download_and_install_companion,
+    find_companion_by_id,
+    find_companion_for_game,
+    find_companions_for_game,
+    get_installed_companion_version,
+    get_use_companion_on_play,
+    is_companion_installed,
+    launch_companion,
+    set_use_companion_on_play,
+    should_launch_with_companion,
+)
 from .config import (
     ALL_DETAILS_COLUMNS,
     default_offline_installers_dir,
@@ -213,10 +225,16 @@ def _cmd_library(args: argparse.Namespace) -> Any:
             except Exception:
                 pass
     games = build_library(library_dir=cfg.get("library_dir", ""), remote_games=remote)
-    def _serialize_companion(c) -> dict[str, Any]:
+    def _serialize_companion(c, game_key: str, install_dir: str) -> dict[str, Any]:
+        gdir = Path(install_dir) if install_dir else None
+        inst = False if c.is_gog_mod else is_companion_installed(c, game_dir=gdir)
         d = asdict(c)
         d["is_gog_mod"] = c.is_gog_mod
         d["repo_url"] = c.repo_url
+        d["installed"] = inst
+        d["installed_version"] = get_installed_companion_version(c, game_dir=gdir) if inst else ""
+        d["can_install"] = bool(not c.is_gog_mod and c.github_repo and c.asset_suffix_for_platform())
+        d["use_on_play"] = get_use_companion_on_play(game_key, default=c.recommended_by_default, spec_id=c.id)
         return d
 
     return {
@@ -224,8 +242,8 @@ def _cmd_library(args: argparse.Namespace) -> Any:
             {
                 **asdict(g),
                 "playtime_text": format_playtime(g.playtime_seconds),
-                "companion": _serialize_companion(c) if (c := find_companion_for_game(g.title, g.product_id)) else None,
-                "companions": [_serialize_companion(c) for c in find_companions_for_game(g.title, g.product_id)],
+                "companion": _serialize_companion(c, g.key, g.install_dir) if (c := find_companion_for_game(g.title, g.product_id)) else None,
+                "companions": [_serialize_companion(c, g.key, g.install_dir) for c in find_companions_for_game(g.title, g.product_id)],
             }
             for g in games
         ],
@@ -727,6 +745,54 @@ def _cmd_dosbox_status(_args: argparse.Namespace) -> Any:
     return dosbox_staging_status()
 
 
+def _cmd_install_companion(args: argparse.Namespace) -> Any:
+    spec = find_companion_by_id(args.companion_id)
+    if spec is None:
+        raise RuntimeError(f"Unknown companion: {args.companion_id}")
+    gdir = Path(args.game_dir) if args.game_dir else None
+    tag = download_and_install_companion(spec, game_dir=gdir)
+    return {
+        "ok": True,
+        "id": spec.id,
+        "name": spec.name,
+        "version": tag,
+        "installed": is_companion_installed(spec, force_refresh=True, game_dir=gdir),
+        "message": f"Installed {spec.name} ({tag}).",
+    }
+
+
+def _cmd_launch_companion(args: argparse.Namespace) -> Any:
+    from .playtime import mark_played
+
+    spec = find_companion_by_id(args.companion_id)
+    if spec is None:
+        raise RuntimeError(f"Unknown companion: {args.companion_id}")
+    gdir = Path(args.game_dir) if args.game_dir else None
+    proc = launch_companion(spec, game_dir=gdir)
+    if args.game_key:
+        mark_played(args.game_key)
+    return {"ok": True, "pid": proc.pid, "message": f"Launched {spec.name}."}
+
+
+def _cmd_set_companion_pref(args: argparse.Namespace) -> Any:
+    enabled = str(args.enabled).strip().lower() in ("1", "true", "yes", "on")
+    set_use_companion_on_play(args.game_key, enabled, spec_id=args.companion_id)
+    return {"ok": True, "use_on_play": enabled}
+
+
+def _cmd_check_companion_update(args: argparse.Namespace) -> Any:
+    spec = find_companion_by_id(args.companion_id)
+    if spec is None:
+        raise RuntimeError(f"Unknown companion: {args.companion_id}")
+    gdir = Path(args.game_dir) if args.game_dir else None
+    outdated, installed_ver, latest_tag = check_companion_update(spec, game_dir=gdir)
+    return {
+        "update_available": outdated,
+        "installed_version": installed_ver,
+        "latest_tag": latest_tag,
+    }
+
+
 def _cmd_install_dosbox_staging(_args: argparse.Namespace) -> Any:
     return install_dosbox_staging()
 
@@ -812,14 +878,19 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
         exe_relpath = rec.get("exe_relpath") or ""
     if pid_num:
         auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
-    proc = launch_installed_game(
-        Path(args.install_dir),
-        runner_kind=runner_kind,
-        runner_path=runner_path,
-        exe_relpath=exe_relpath,
-        extra_args=um.launch_args,
-        extra_env=parse_env_vars(um.env_vars),
-    )
+    gdir = Path(args.install_dir) if args.install_dir else None
+    companion = should_launch_with_companion(title, args.game_key, pid_num, game_dir=gdir) if title else None
+    if companion is not None:
+        proc = launch_companion(companion, gdir)
+    else:
+        proc = launch_installed_game(
+            Path(args.install_dir),
+            runner_kind=runner_kind,
+            runner_path=runner_path,
+            exe_relpath=exe_relpath,
+            extra_args=um.launch_args,
+            extra_env=parse_env_vars(um.env_vars),
+        )
     if getattr(args, "wait", False):
         # Synchronous lifecycle for macOS/Windows background tasks: wait for exit,
         # record playtime, push cloud playtime, and sync cloud saves back to GOG.
@@ -1169,6 +1240,28 @@ def main(argv: list[str] | None = None) -> int:
     p_rd.add_argument("--title", default="")
     p_rd.add_argument("--dest-dir", default="")
     p_rd.set_defaults(fn=_cmd_resolve_download)
+
+    p_ic = sub.add_parser("install-companion")
+    p_ic.add_argument("companion_id")
+    p_ic.add_argument("--game-dir", default="")
+    p_ic.set_defaults(fn=_cmd_install_companion)
+
+    p_lc = sub.add_parser("launch-companion")
+    p_lc.add_argument("companion_id")
+    p_lc.add_argument("--game-dir", default="")
+    p_lc.add_argument("--game-key", default="")
+    p_lc.set_defaults(fn=_cmd_launch_companion)
+
+    p_scp = sub.add_parser("set-companion-pref")
+    p_scp.add_argument("game_key")
+    p_scp.add_argument("companion_id")
+    p_scp.add_argument("enabled")
+    p_scp.set_defaults(fn=_cmd_set_companion_pref)
+
+    p_ccu = sub.add_parser("check-companion-update")
+    p_ccu.add_argument("companion_id")
+    p_ccu.add_argument("--game-dir", default="")
+    p_ccu.set_defaults(fn=_cmd_check_companion_update)
 
     args = parser.parse_args(argv)
     try:

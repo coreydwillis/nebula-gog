@@ -1577,7 +1577,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             margin_end=16,
         )
 
-        # Header line: Title + optional status/Early Preview badge + Update badge + GitHub link
+        # Header line: Title + optional badge + Update badge + GitHub link
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         hdr.append(Gtk.Label(label=spec.name, css_classes=["heading"], xalign=0))
 

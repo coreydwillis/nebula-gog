@@ -14,6 +14,27 @@ public sealed class CompanionRecord
     [JsonPropertyName("is_gog_mod")] public bool IsGogMod { get; set; }
     [JsonPropertyName("gog_product_id")] public int GogProductId { get; set; }
     [JsonPropertyName("repo_url")] public string RepoUrl { get; set; } = "";
+    [JsonPropertyName("installed")] public bool Installed { get; set; }
+    [JsonPropertyName("installed_version")] public string InstalledVersion { get; set; } = "";
+    [JsonPropertyName("can_install")] public bool CanInstall { get; set; }
+    [JsonPropertyName("use_on_play")] public bool UseOnPlay { get; set; }
+}
+
+public sealed class CompanionInstallResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("version")] public string Version { get; set; } = "";
+    [JsonPropertyName("installed")] public bool Installed { get; set; }
+    [JsonPropertyName("message")] public string Message { get; set; } = "";
+}
+
+public sealed class CompanionUpdateResponse
+{
+    [JsonPropertyName("update_available")] public bool UpdateAvailable { get; set; }
+    [JsonPropertyName("installed_version")] public string InstalledVersion { get; set; } = "";
+    [JsonPropertyName("latest_tag")] public string LatestTag { get; set; } = "";
 }
 
 public sealed class GameRecord

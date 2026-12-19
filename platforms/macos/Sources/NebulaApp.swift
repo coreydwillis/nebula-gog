@@ -141,6 +141,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var detailLoading = false
     @Published var detailPayload: GameDetailsPayload? = nil
     @Published var detailStatus = ""
+    @Published var installingCompanionIds: Set<String> = []
+    @Published var companionUpdates: [String: CompanionUpdatePayload] = [:]
     @Published var leaderboardScopes: [String: String] = [:]
     @Published var leaderboardOverrides: [String: [LeaderboardEntryItem]] = [:]
     @Published var pendingCloudConflictGame: GameItem? = nil
@@ -920,6 +922,88 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    func installCompanion(_ comp: CompanionItem, game: GameItem) {
+        guard !installingCompanionIds.contains(comp.id) else { return }
+        installingCompanionIds.insert(comp.id)
+        detailStatus = "Downloading and installing \(comp.name)…"
+        let compId = comp.id
+        let compName = comp.name
+        let installDir = game.install_dir
+        Task.detached {
+            do {
+                let res = try NebulaBridge.shared.run(
+                    ["install-companion", compId, "--game-dir", installDir],
+                    as: CompanionInstallPayload.self
+                )
+                await MainActor.run {
+                    self.installingCompanionIds.remove(compId)
+                    self.companionUpdates.removeValue(forKey: compId)
+                    self.detailStatus = res.message
+                    self.load(sync: false)
+                }
+            } catch {
+                await MainActor.run {
+                    self.installingCompanionIds.remove(compId)
+                    self.detailStatus = "Could not install \(compName): \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func launchCompanion(_ comp: CompanionItem, game: GameItem) {
+        detailStatus = "Launching \(comp.name)…"
+        let compId = comp.id
+        let compName = comp.name
+        let installDir = game.install_dir
+        let gameKey = game.key
+        Task.detached {
+            do {
+                let res = try NebulaBridge.shared.run(
+                    ["launch-companion", compId, "--game-dir", installDir, "--game-key", gameKey],
+                    as: ActionResultPayload.self
+                )
+                await MainActor.run {
+                    self.detailStatus = res.message ?? "Launched \(compName)."
+                }
+            } catch {
+                await MainActor.run {
+                    self.detailStatus = "Could not launch \(compName): \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func setCompanionPref(_ comp: CompanionItem, game: GameItem, enabled: Bool) {
+        let gameKey = game.key
+        let compId = comp.id
+        let flag = enabled ? "true" : "false"
+        Task.detached {
+            _ = try? NebulaBridge.shared.run(
+                ["set-companion-pref", gameKey, compId, flag],
+                as: ActionResultPayload.self
+            )
+            await MainActor.run {
+                self.load(sync: false)
+            }
+        }
+    }
+
+    func checkCompanionUpdate(_ comp: CompanionItem, game: GameItem) {
+        guard comp.installed, companionUpdates[comp.id] == nil else { return }
+        let compId = comp.id
+        let installDir = game.install_dir
+        Task.detached {
+            if let upd = try? NebulaBridge.shared.run(
+                ["check-companion-update", compId, "--game-dir", installDir],
+                as: CompanionUpdatePayload.self
+            ) {
+                await MainActor.run {
+                    self.companionUpdates[compId] = upd
+                }
+            }
+        }
+    }
+
     func startBulkDownloads(_ items: [BulkBackupItem]) {
         guard !items.isEmpty else { return }
         var pairs: [(ResumableDownloadEntry, BulkBackupItem)] = []
@@ -1687,6 +1771,9 @@ struct GameDetailPane: View {
                     GroupBox(game.companions.count > 1 ? "Recommended Enhancements" : "Recommended Enhancement") {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(game.companions) { comp in
+                                let isInstalling = vm.installingCompanionIds.contains(comp.id)
+                                let upd = vm.companionUpdates[comp.id]
+                                let hasUpdate = (upd?.update_available == true) && !(upd?.latest_tag.isEmpty ?? true)
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
                                         Text(comp.name).font(.headline)
@@ -1697,9 +1784,23 @@ struct GameDetailPane: View {
                                                 .background(Color.orange.opacity(0.2), in: Capsule())
                                                 .foregroundStyle(.orange)
                                         }
+                                        if hasUpdate, let latest = upd?.latest_tag {
+                                            Text("Update \(latest)")
+                                                .font(.caption2.bold())
+                                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                                .background(Color.accentColor.opacity(0.2), in: Capsule())
+                                                .foregroundStyle(Color.accentColor)
+                                        }
                                         Spacer()
                                     }
-                                    Text(comp.description).font(.caption).foregroundStyle(.secondary)
+                                    if comp.installed {
+                                        let verNote = comp.installed_version.isEmpty
+                                            ? "Installed"
+                                            : "Installed (\(comp.installed_version))"
+                                        Text("\(verNote) • \(comp.description)").font(.caption).foregroundStyle(.secondary)
+                                    } else {
+                                        Text(comp.description).font(.caption).foregroundStyle(.secondary)
+                                    }
                                     HStack(spacing: 8) {
                                         if comp.is_gog_mod && comp.gog_product_id > 0 {
                                             Button("Download & Install") {
@@ -1711,13 +1812,47 @@ struct GameDetailPane: View {
                                                 if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
                                             }
                                             .controlSize(.small)
-                                        } else {
-                                            Button("Open on GitHub") {
-                                                if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
+                                        } else if comp.installed {
+                                            Button("Open") {
+                                                vm.launchCompanion(comp, game: game)
                                             }
                                             .buttonStyle(.borderedProminent)
                                             .controlSize(.small)
+                                            .disabled(isInstalling)
+                                            Button(isInstalling ? "Installing…" : (hasUpdate ? "Update" : "Reinstall / Update")) {
+                                                vm.installCompanion(comp, game: game)
+                                            }
+                                            .controlSize(.small)
+                                            .disabled(isInstalling)
+                                            Button("GitHub") {
+                                                if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
+                                            }
+                                            .controlSize(.small)
+                                        } else {
+                                            if comp.can_install {
+                                                Button(isInstalling ? "Installing…" : "Install") {
+                                                    vm.installCompanion(comp, game: game)
+                                                }
+                                                .buttonStyle(.borderedProminent)
+                                                .controlSize(.small)
+                                                .disabled(isInstalling)
+                                            }
+                                            Button("GitHub") {
+                                                if let u = URL(string: comp.repo_url) { NSWorkspace.shared.open(u) }
+                                            }
+                                            .controlSize(.small)
                                         }
+                                    }
+                                    if comp.installed && !comp.is_gog_mod {
+                                        Toggle(
+                                            "Launch \(comp.name) when pressing Play",
+                                            isOn: Binding(
+                                                get: { comp.use_on_play },
+                                                set: { vm.setCompanionPref(comp, game: game, enabled: $0) }
+                                            )
+                                        )
+                                        .font(.caption)
+                                        .onAppear { vm.checkCompanionUpdate(comp, game: game) }
                                     }
                                 }
                                 if comp.id != game.companions.last?.id { Divider() }

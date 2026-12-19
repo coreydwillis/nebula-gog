@@ -7,14 +7,17 @@ extend this list via ~/.config/nebula/companions.json.
 from __future__ import annotations
 
 import json
+import os
+import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -41,7 +44,12 @@ class CompanionSpec:
     badge: str = ""
     gog_product_id: int = 0
     macos_asset_suffix: str = ""
+    macos_app_name: str = ""
     windows_asset_suffix: str = ""
+    windows_exe_name: str = ""
+    windows_install_subdir: str = ""
+    windows_uninstall_key: str = ""
+    windows_install_into_game_dir: bool = False
 
     def asset_suffix_for_platform(self, platform_name: str | None = None) -> str:
         plat = (platform_name or sys.platform).lower()
@@ -69,8 +77,8 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         id="psychonauts-launcher",
         name="Psychonauts Launcher",
         description=(
-            "Configure resolution, fullscreen, VSync, shadows, anti-aliasing, gamma, "
-            "and SDL video driver before launching Psychonauts."
+            "Configure display resolution, fullscreen, VSync, graphics quality, camera and "
+            "controller remapping, and modern compatibility fixes before launching Psychonauts (2005)."
         ),
         github_repo="coreydwillis/psychonauts-launcher",
         flatpak_app_id="io.github.coreydwillis.PsychonautsLauncher",
@@ -80,15 +88,19 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         recommended_by_default=True,
         passes_game_dir_flag=True,
         macos_asset_suffix=".dmg",
+        macos_app_name="Psychonauts Launcher.app",
         windows_asset_suffix=".exe",
+        windows_exe_name="PsychonautsLauncher.exe",
+        windows_install_subdir="Psychonauts Launcher",
+        windows_uninstall_key=r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PsychonautsLauncher",
     ),
     CompanionSpec(
         id="psycoopdx",
-        name="psycoopdx Multiplayer Mod",
+        name="PsyCoopDX Multiplayer Mod",
         description=(
-            "Early Preview: online co-op campaign, Hide & Seek, and Tag multiplayer mod "
-            "for Psychonauts (2005) with shared progression and LAN/Invite Code lobbies. "
-            "Under active development; expect rough edges."
+            "Online cooperative and multiplayer mod for Psychonauts (2005) with shared campaign "
+            "progression, 60 playable characters, 15 game modes (Co-op, Hide & Seek, Tag, Races, "
+            "and more), and LAN or PsyNet Relay lobbies."
         ),
         github_repo="coreydwillis/psycoopdx",
         flatpak_app_id="io.github.coreydwillis.PsyCoopDX",
@@ -97,16 +109,20 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
         recommended_by_default=False,
         passes_game_dir_flag=True,
-        badge="Early Preview",
+        badge="",
         macos_asset_suffix=".dmg",
+        macos_app_name="psycoopdx.app",
         windows_asset_suffix=".exe",
+        windows_exe_name="PsyCoopDX.exe",
+        windows_install_subdir="PsyCoopDX",
+        windows_uninstall_key=r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PsyCoopDX",
     ),
     CompanionSpec(
         id="dcote-launcher",
         name="Dark Corners of the Earth Launcher",
         description=(
-            "Native Linux enhancement launcher with widescreen, modern controller support, "
-            "graphics fixes, and mod packs for Call of Cthulhu: Dark Corners of the Earth."
+            "Enhanced launcher with widescreen, modern controller support, graphics fixes, "
+            "multiplayer, and mod packs for Call of Cthulhu: Dark Corners of the Earth."
         ),
         github_repo="coreydwillis/DCotE-Launcher",
         flatpak_app_id="io.github.coreydwillis.DCoTELauncher",
@@ -119,7 +135,10 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         recommended_by_default=True,
         passes_game_dir_flag=False,
         macos_asset_suffix=".dmg",
+        macos_app_name="Dark Corners of the Earth Launcher.app",
         windows_asset_suffix=".exe",
+        windows_exe_name=r"Engine\DCotELauncher.exe",
+        windows_install_into_game_dir=True,
     ),
     # ---- Official GOG Mods (https://www.gog.com/en/games/tags/mod) ----
     CompanionSpec(
@@ -524,6 +543,13 @@ def all_companions() -> list[CompanionSpec]:
                             website=str(entry.get("website") or ""),
                             badge=str(entry.get("badge") or ""),
                             gog_product_id=int(entry.get("gog_product_id") or 0),
+                            macos_asset_suffix=str(entry.get("macos_asset_suffix") or ""),
+                            macos_app_name=str(entry.get("macos_app_name") or ""),
+                            windows_asset_suffix=str(entry.get("windows_asset_suffix") or ""),
+                            windows_exe_name=str(entry.get("windows_exe_name") or ""),
+                            windows_install_subdir=str(entry.get("windows_install_subdir") or ""),
+                            windows_uninstall_key=str(entry.get("windows_uninstall_key") or ""),
+                            windows_install_into_game_dir=bool(entry.get("windows_install_into_game_dir", False)),
                         )
                     )
         except (OSError, ValueError):
@@ -587,11 +613,84 @@ def record_companion_version(spec_id: str, tag: str) -> None:
     _atomic_write_json(companion_versions_path(), versions)
 
 
-def get_installed_companion_version(spec: CompanionSpec) -> str:
+def find_companion_by_id(spec_id: str) -> CompanionSpec | None:
+    """Finds a companion spec by its unique id."""
+    for spec in all_companions():
+        if spec.id == spec_id:
+            return spec
+    return None
+
+
+def _windows_reg_value(subkey: str, value_name: str) -> str:
+    if not sys.platform.startswith("win") or not subkey:
+        return ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+            val, _ = winreg.QueryValueEx(key, value_name)
+            return str(val or "").strip()
+    except OSError:
+        return ""
+
+
+def find_companion_binary(spec: CompanionSpec, game_dir: Path | None = None) -> Path | None:
+    """Locates the installed Windows executable or macOS .app bundle for a companion."""
+    if spec.is_gog_mod:
+        return None
+    if sys.platform.startswith("win"):
+        if spec.windows_install_into_game_dir and spec.windows_exe_name:
+            if game_dir:
+                candidate = Path(game_dir) / spec.windows_exe_name
+                if candidate.is_file():
+                    return candidate
+        if spec.windows_uninstall_key and spec.windows_exe_name:
+            loc = _windows_reg_value(spec.windows_uninstall_key, "InstallLocation")
+            if loc:
+                candidate = Path(loc) / spec.windows_exe_name
+                if candidate.is_file():
+                    return candidate
+        if spec.windows_install_subdir and spec.windows_exe_name:
+            local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+            candidate = Path(local_app) / "Programs" / spec.windows_install_subdir / spec.windows_exe_name
+            if candidate.is_file():
+                return candidate
+        return None
+    if sys.platform == "darwin":
+        if spec.macos_app_name:
+            for root in (Path("/Applications"), Path.home() / "Applications"):
+                candidate = root / spec.macos_app_name
+                if candidate.is_dir():
+                    return candidate
+        return None
+    return None
+
+
+def get_installed_companion_version(spec: CompanionSpec, game_dir: Path | None = None) -> str:
     """Returns the installed tag/version for a companion, or empty string if unknown."""
     saved = _load_companion_versions().get(spec.id, "")
     if saved:
         return saved
+    if sys.platform.startswith("win"):
+        if spec.windows_uninstall_key:
+            ver = _windows_reg_value(spec.windows_uninstall_key, "DisplayVersion")
+            if ver:
+                return ver
+        return ""
+    if sys.platform == "darwin":
+        app_path = find_companion_binary(spec, game_dir)
+        if app_path:
+            plist_path = app_path / "Contents" / "Info.plist"
+            if plist_path.is_file():
+                try:
+                    with open(plist_path, "rb") as fp:
+                        info = plistlib.load(fp)
+                    ver = str(info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or "").strip()
+                    if ver:
+                        return ver
+                except Exception:
+                    pass
+        return ""
     if not spec.flatpak_app_id:
         return ""
     cmd = wrap_host_command(["flatpak", "info", "--show-version", spec.flatpak_app_id])
@@ -634,9 +733,9 @@ def is_version_outdated(installed: str, latest: str) -> bool:
     return lat_t > inst_t
 
 
-def check_companion_update(spec: CompanionSpec) -> tuple[bool, str, str]:
+def check_companion_update(spec: CompanionSpec, game_dir: Path | None = None) -> tuple[bool, str, str]:
     """Returns (update_available, installed_version, latest_tag)."""
-    installed = get_installed_companion_version(spec)
+    installed = get_installed_companion_version(spec, game_dir=game_dir)
     latest_tag, _, _ = fetch_latest_companion_asset(spec)
     return is_version_outdated(installed, latest_tag), installed, latest_tag
 
@@ -652,7 +751,13 @@ def invalidate_companion_cache(spec_id: str | None = None) -> None:
         _INSTALL_CACHE.clear()
 
 
-def is_companion_installed(spec: CompanionSpec, force_refresh: bool = False) -> bool:
+def is_companion_installed(
+    spec: CompanionSpec, force_refresh: bool = False, game_dir: Path | None = None
+) -> bool:
+    if spec.is_gog_mod:
+        return False
+    if sys.platform.startswith("win") or sys.platform == "darwin":
+        return find_companion_binary(spec, game_dir) is not None
     if not spec.flatpak_app_id:
         return False
     now = time.monotonic()
@@ -697,7 +802,7 @@ def fetch_latest_companion_asset(spec: CompanionSpec) -> tuple[str, str, str]:
                 return tag, name, dl
 
     raise RuntimeError(
-        f"No downloadable '{spec.asset_suffix}' release asset found in {spec.github_repo}."
+        f"No downloadable '{suffix}' release asset found in {spec.github_repo}."
     )
 
 
@@ -706,11 +811,14 @@ def download_and_install_companion(
     on_progress: Callable[[float, str], None] | None = None,
     on_log: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
+    game_dir: Path | None = None,
 ) -> str:
-    """Downloads the latest Flatpak release of a companion and installs it for the user."""
+    """Downloads the latest release of a companion and installs it natively for the current OS."""
     if on_progress:
         on_progress(0.0, f"Checking latest {spec.name} release…")
     tag, filename, dl_url = fetch_latest_companion_asset(spec)
+    if not dl_url.startswith("https://"):
+        raise RuntimeError(f"Refusing to download {spec.name} over non-HTTPS URL.")
     if on_log:
         on_log(f"Downloading {spec.name} ({tag}): {filename}")
 
@@ -738,28 +846,105 @@ def download_and_install_companion(
 
         if on_progress:
             on_progress(0.75, f"Installing {spec.name}…")
-        if on_log:
-            on_log(f"Installing Flatpak bundle {filename}…")
 
-        install_args = ["flatpak", "install", "--user", "-y", "--noninteractive"]
-        if is_companion_installed(spec):
-            install_args.append("--reinstall")
-        install_args.append(str(bundle_path))
-        cmd = wrap_host_command(install_args)
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
-        )
-        if proc.stdout and on_log:
-            for line in proc.stdout.splitlines():
-                on_log(line)
-        if proc.returncode != 0:
-            detail = (proc.stdout or "").strip().splitlines()
-            reason = detail[-1] if detail else f"flatpak exited {proc.returncode}"
-            raise RuntimeError(f"Failed to install {spec.name}: {reason}")
+        lower_name = filename.lower()
+        if sys.platform.startswith("win") and lower_name.endswith(".exe"):
+            if on_log:
+                on_log(f"Running Windows Setup installer {filename}…")
+            cmd = [str(bundle_path), "/install", "/silent"]
+            if spec.windows_install_into_game_dir and game_dir:
+                cmd.append(f"/dir={game_dir}")
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.stdout and on_log:
+                for line in proc.stdout.splitlines():
+                    on_log(line)
+            if proc.returncode != 0:
+                if spec.windows_install_into_game_dir and not game_dir:
+                    # Fall back to interactive Setup window if game directory was not auto-detected.
+                    setup_copy = stage_parent / filename
+                    shutil.copy2(bundle_path, setup_copy)
+                    subprocess.Popen([str(setup_copy)])
+                    if on_progress:
+                        on_progress(1.0, f"Opened {spec.name} Setup")
+                    return tag
+                detail = (proc.stdout or "").strip().splitlines()
+                reason = detail[-1] if detail else f"installer exited {proc.returncode}"
+                raise RuntimeError(f"Failed to install {spec.name}: {reason}")
+        elif sys.platform == "darwin" and lower_name.endswith(".dmg"):
+            if on_log:
+                on_log(f"Mounting macOS disk image {filename}…")
+            mnt = Path(tmp) / "mnt"
+            mnt.mkdir(parents=True, exist_ok=True)
+            attach = subprocess.run(
+                ["hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", str(mnt), str(bundle_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if attach.returncode != 0:
+                raise RuntimeError(f"Could not mount {filename}: {(attach.stdout or '').strip()}")
+            try:
+                src_app = mnt / spec.macos_app_name if spec.macos_app_name else None
+                if not src_app or not src_app.is_dir():
+                    apps = list(mnt.glob("*.app"))
+                    if not apps:
+                        raise RuntimeError(f"{filename} did not contain a macOS .app bundle.")
+                    src_app = apps[0]
+                apps_root = Path("/Applications") if os.access("/Applications", os.W_OK) else (Path.home() / "Applications")
+                apps_root.mkdir(parents=True, exist_ok=True)
+                target_app = apps_root / src_app.name
+                staged_app = apps_root / f".{src_app.name}.new"
+                backup_app = apps_root / f".{src_app.name}.old"
+                if staged_app.exists():
+                    subprocess.run(["rm", "-rf", str(staged_app)], check=False)
+                cp = subprocess.run(
+                    ["ditto", str(src_app), str(staged_app)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    check=False,
+                )
+                if cp.returncode != 0:
+                    raise RuntimeError(f"Could not copy {src_app.name}: {(cp.stdout or '').strip()}")
+                if backup_app.exists():
+                    subprocess.run(["rm", "-rf", str(backup_app)], check=False)
+                if target_app.exists():
+                    target_app.rename(backup_app)
+                staged_app.rename(target_app)
+                if backup_app.exists():
+                    subprocess.run(["rm", "-rf", str(backup_app)], check=False)
+            finally:
+                subprocess.run(["hdiutil", "detach", "-quiet", str(mnt)], check=False)
+        else:
+            if on_log:
+                on_log(f"Installing Flatpak bundle {filename}…")
+            install_args = ["flatpak", "install", "--user", "-y", "--noninteractive"]
+            if is_companion_installed(spec):
+                install_args.append("--reinstall")
+            install_args.append(str(bundle_path))
+            cmd = wrap_host_command(install_args)
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+            if proc.stdout and on_log:
+                for line in proc.stdout.splitlines():
+                    on_log(line)
+            if proc.returncode != 0:
+                detail = (proc.stdout or "").strip().splitlines()
+                reason = detail[-1] if detail else f"flatpak exited {proc.returncode}"
+                raise RuntimeError(f"Failed to install {spec.name}: {reason}")
 
     record_companion_version(spec.id, tag)
     invalidate_companion_cache(spec.id)
@@ -814,7 +999,7 @@ def set_use_companion_on_play(
 
 
 def should_launch_with_companion(
-    title: str, game_key: str, product_id: int = 0
+    title: str, game_key: str, product_id: int = 0, game_dir: Path | None = None
 ) -> CompanionSpec | None:
     """Returns the CompanionSpec if Play should launch it instead of the raw game."""
     specs = find_companions_for_game(title, product_id)
@@ -826,20 +1011,36 @@ def should_launch_with_companion(
         return None
     if isinstance(pref, str):
         for spec in specs:
-            if spec.id == pref and is_companion_installed(spec):
+            if spec.id == pref and is_companion_installed(spec, game_dir=game_dir):
                 return spec
         return None
     for spec in specs:
-        if spec.recommended_by_default and is_companion_installed(spec):
+        if spec.recommended_by_default and is_companion_installed(spec, game_dir=game_dir):
             return spec
     for spec in specs:
-        if is_companion_installed(spec):
+        if is_companion_installed(spec, game_dir=game_dir):
             return spec
     return None
 
 
 def launch_companion(spec: CompanionSpec, game_dir: Path | None = None) -> subprocess.Popen:
-    """Launches an installed companion Flatpak."""
+    """Launches an installed companion app natively on Windows, macOS, or Linux."""
+    if sys.platform.startswith("win"):
+        exe = find_companion_binary(spec, game_dir)
+        if not exe:
+            raise RuntimeError(f"{spec.name} is not installed.")
+        cmd = [str(exe)]
+        if spec.passes_game_dir_flag and game_dir:
+            cmd.extend(["--game-dir", str(game_dir)])
+        return subprocess.Popen(cmd, cwd=str(exe.parent))
+    if sys.platform == "darwin":
+        app_path = find_companion_binary(spec, game_dir)
+        if not app_path:
+            raise RuntimeError(f"{spec.name} is not installed.")
+        cmd = ["open", "-a", str(app_path)]
+        if spec.passes_game_dir_flag and game_dir:
+            cmd.extend(["--args", "--game-dir", str(game_dir)])
+        return subprocess.Popen(cmd)
     raw = ["flatpak", "run", spec.flatpak_app_id]
     if spec.passes_game_dir_flag and game_dir:
         raw.extend(["--game-dir", str(game_dir)])

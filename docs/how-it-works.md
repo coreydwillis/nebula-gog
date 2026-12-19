@@ -175,7 +175,7 @@ Nebula can add installed games to Steam as non-Steam shortcuts, which is great f
 
 ## Recommended Enhancements
 
-Nebula keeps a list of community tools and official GOG mods that improve specific games, such as [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher), [psycoopdx](https://github.com/coreydwillis/psycoopdx), and the [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher).
+Nebula keeps a list of community tools and official GOG mods that improve specific games, such as [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher), [PsyCoopDX Multiplayer Mod](https://github.com/coreydwillis/psycoopdx), and the [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher).
 
 - **Matching:** each entry matches games by GOG product ID or by title, with exclusions (so Psychonauts tools don't show up for *Psychonauts 2*).
 - **Install and update:** Nebula downloads the latest release from the tool's GitHub repository, installs it, and shows an **Update** badge when a newer version is out.

@@ -6,6 +6,8 @@ import tempfile
 import unittest
 
 from nebula_app.core.companions import (
+    find_companion_binary,
+    find_companion_by_id,
     find_companion_for_game,
     find_companions_for_game,
     get_use_companion_on_play,
@@ -53,13 +55,19 @@ class TestCompanions(unittest.TestCase):
         ids = [c.id for c in all_psy]
         self.assertEqual(ids, ["psychonauts-launcher", "psycoopdx"])
         coop = all_psy[1]
-        self.assertEqual(coop.badge, "Early Preview")
+        self.assertEqual(coop.name, "PsyCoopDX Multiplayer Mod")
+        self.assertEqual(coop.badge, "")
+        self.assertNotIn("early preview", coop.description.lower())
         self.assertFalse(coop.recommended_by_default)
         self.assertEqual(c1.asset_suffix_for_platform("darwin"), ".dmg")
         self.assertEqual(c1.asset_suffix_for_platform("win32"), ".exe")
+        self.assertEqual(c1.windows_exe_name, "PsychonautsLauncher.exe")
+        self.assertEqual(c1.macos_app_name, "Psychonauts Launcher.app")
         self.assertEqual(coop.asset_suffix_for_platform("linux"), ".flatpak")
         self.assertEqual(coop.asset_suffix_for_platform("darwin"), ".dmg")
         self.assertEqual(coop.asset_suffix_for_platform("win32"), ".exe")
+        self.assertEqual(coop.windows_exe_name, "PsyCoopDX.exe")
+        self.assertEqual(coop.macos_app_name, "psycoopdx.app")
 
         c2 = find_companion_for_game("Psychonauts 2")
         self.assertIsNone(c2)
@@ -74,6 +82,36 @@ class TestCompanions(unittest.TestCase):
 
     def test_returns_none_for_unlinked_game(self) -> None:
         self.assertIsNone(find_companion_for_game("Some Random Indie Game"))
+
+    def test_find_companion_by_id_and_windows_detection(self) -> None:
+        from pathlib import Path
+        from unittest import mock
+
+        psy = find_companion_by_id("psychonauts-launcher")
+        coop = find_companion_by_id("psycoopdx")
+        dcote = find_companion_by_id("dcote-launcher")
+        self.assertIsNotNone(psy)
+        self.assertIsNotNone(coop)
+        self.assertIsNotNone(dcote)
+        assert psy is not None and coop is not None and dcote is not None
+        self.assertEqual(coop.badge, "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "Programs" / "PsyCoopDX" / "PsyCoopDX.exe"
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            exe.write_bytes(b"MZ")
+            with mock.patch("nebula_app.core.companions.sys.platform", "win32"), \
+                 mock.patch("nebula_app.core.companions._windows_reg_value", return_value=""), \
+                 mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}):
+                found = find_companion_binary(coop)
+                self.assertEqual(found, exe)
+
+            dcote_game = Path(tmp) / "dcote"
+            dcote_exe = dcote_game / "Engine" / "DCotELauncher.exe"
+            dcote_exe.parent.mkdir(parents=True, exist_ok=True)
+            dcote_exe.write_bytes(b"MZ")
+            with mock.patch("nebula_app.core.companions.sys.platform", "win32"):
+                self.assertEqual(find_companion_binary(dcote, dcote_game), dcote_exe)
 
     def test_matches_official_gog_mods(self) -> None:
         from nebula_app.core.companions import BUILTIN_COMPANIONS

@@ -48,6 +48,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.44" date="2026-12-19">
+      <description>
+        <p>Updated Psychonauts Launcher and PsyCoopDX Multiplayer Mod descriptions across Linux, macOS, and Windows, removed the Early Preview badge from PsyCoopDX Multiplayer Mod, and added direct in-app installation, launching, update checks, and Launch-on-Play support for community companions on Windows and macOS matching Linux.</p>
+      </description>
+    </release>
     <release version="0.4.43" date="2026-12-19">
       <description>
         <p>Fixed a Windows startup crash in MainWindow.FilterList_SelectionChanged when initializing before SavedViewsList was created, improved Windows dark-mode text/card contrast, prevented stdout/stderr bridge deadlocks, added crash logging to %LOCALAPPDATA%\Nebula\crash.log, and added an automated --smoke-test launch check to Windows CI and release workflows.</p>
