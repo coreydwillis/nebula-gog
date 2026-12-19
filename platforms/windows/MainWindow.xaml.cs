@@ -22,7 +22,10 @@ public partial class MainWindow : Window
     private SavedViewRecord? _activeSavedView;
     private string? _selectedTagFilter;
     private string _viewMode = "grid";
+    private string _sortBy = "installed";
+    private bool _displayLoaded;
     private GameRecord? _selectedGame;
+    private int _detailRevision;
     private string _updateReleaseUrl = "";
     private readonly List<(Border Card, Border ImgBox)> _gridCardRefs = new();
     private readonly List<Border> _mosaicTileRefs = new();
@@ -37,6 +40,20 @@ public partial class MainWindow : Window
         UpdateViewModeButtons();
         Loaded += async (_, _) =>
         {
+            if (App.IsNavigationTest)
+            {
+                try
+                {
+                    await RunNavigationTestAsync();
+                    Application.Current.Shutdown(0);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex);
+                    Application.Current.Shutdown(1);
+                }
+                return;
+            }
             await RefreshAsync(sync: false);
             if (App.IsSmokeTest)
             {
@@ -119,6 +136,64 @@ public partial class MainWindow : Window
         dlg.SourceInitialized += (_, _) => StyleWindowHandle(dlg, dark);
     }
 
+    private void MainMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = MainMenuButton };
+        void Add(string label, Action action)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("Install Local File…", () =>
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "Choose a GOG Windows Installer",
+                Filter = "Windows installers (*.exe)|*.exe",
+                CheckFileExists = true
+            };
+            if (picker.ShowDialog(this) == true)
+                LaunchDownloadedInstallerAndRefresh(picker.FileName, Path.GetFileNameWithoutExtension(picker.FileName));
+        });
+        if (_signedIn)
+        {
+            if (_accounts.Count > 1)
+            {
+                var accounts = new MenuItem { Header = "Switch Account" };
+                foreach (var account in _accounts)
+                {
+                    var item = new MenuItem { Header = account.Username, IsChecked = account.Active };
+                    item.IsEnabled = !account.Active;
+                    item.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            await NebulaBridge.RunAsync<Dictionary<string, object>>("account-switch", account.UserId);
+                            ShowLibraryPage();
+                            await RefreshAsync(sync: true);
+                        }
+                        catch (Exception ex) { StatusText.Text = ex.Message; }
+                    };
+                    accounts.Items.Add(item);
+                }
+                menu.Items.Add(accounts);
+            }
+            Add("Add Another GOG Account…", () => { _ = SignInNewAccountAsync(); });
+            Add("Sign Out", () => AuthButton_Click(this, new RoutedEventArgs()));
+            Add("GOG Friends…", () => FriendsButton_Click(this, new RoutedEventArgs()));
+            Add("Bulk Offline Backup…", OpenBulkBackupWindow);
+            Add("Sync GOG Library", () => { _ = RefreshAsync(sync: true); });
+        }
+        else
+            Add("Sign In to GOG…", () => { _ = SignInNewAccountAsync(); });
+        menu.Items.Add(new Separator());
+        Add("Downloads", () => DownloadsButton_Click(this, new RoutedEventArgs()));
+        Add("Preferences…", () => PreferencesButton_Click(this, new RoutedEventArgs()));
+        Add("Check for Updates", () => { _ = CheckForUpdateAsync(silent: false); });
+        menu.IsOpen = true;
+    }
+
     private async Task AutoSetupCometAsync()
     {
         if (!_signedIn) return;
@@ -152,6 +227,13 @@ public partial class MainWindow : Window
                 _autoFetchBonus = lib.Config.AutoFetchBonusContent;
                 _theme = string.IsNullOrEmpty(lib.Config.Theme) ? "system" : lib.Config.Theme;
                 ApplyTheme(_theme);
+                if (!_displayLoaded)
+                {
+                    _viewMode = ValidViewMode(lib.Config.ViewMode);
+                    _sortBy = lib.Config.SortBy;
+                    _displayLoaded = true;
+                    UpdateViewModeButtons();
+                }
                 ThumbSlider.Value = Math.Clamp(lib.Config.GridThumbSize, 120, 360);
                 ThumbSizeLabel.Text = $"{(int)Math.Round(ThumbSlider.Value)} px";
                 if (lib.Config.DetailsColumns is not null)
@@ -178,6 +260,8 @@ public partial class MainWindow : Window
                 var refreshed = _allGames.FirstOrDefault(g => g.Key == _selectedGame.Key);
                 if (refreshed is not null)
                     await ShowGameDetailAsync(refreshed, includeAccount: false);
+                else
+                    ShowLibraryPage();
             }
         }
         catch (Exception ex)
@@ -385,23 +469,23 @@ public partial class MainWindow : Window
             EmptyDescText is null || GamesWrapPanel is null || ThumbSlider is null)
             return;
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
+        string filter = _activeSavedView?.BaseFilter ?? _activeFilter;
         var filtered = _allGames.Where(g =>
         {
             if (_activeSavedView is not null)
             {
-                if (g.Hidden) return false;
-                if (_activeSavedView.BaseFilter == "installed" && !g.Installed) return false;
-                if (_activeSavedView.Tags.Count > 0 && !g.Tags.Any(t => _activeSavedView.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)))
-                    return false;
+                if (_activeSavedView.Tags.Count > 0)
+                {
+                    bool Matches(string tag) => g.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+                    if (_activeSavedView.MatchAllTags
+                        ? !_activeSavedView.Tags.All(Matches)
+                        : !_activeSavedView.Tags.Any(Matches)) return false;
+                }
             }
-            else
-            {
-                if (_activeFilter == "hidden" && !g.Hidden) return false;
-                if (_activeFilter != "hidden" && g.Hidden) return false;
-                if (_activeFilter == "recent" && g.LastPlayed <= 0) return false;
-                if (_activeFilter == "installed" && !g.Installed) return false;
-                if (_activeFilter == "windows" && !g.WorksOnWindows) return false;
-            }
+            if (filter == "installed" && !g.Installed) return false;
+            if (filter == "recent" && g.LastPlayed <= 0) return false;
+            if (filter == "windows" && !g.WorksOnWindows) return false;
+            if (filter == "hidden" ? !g.Hidden : g.Hidden) return false;
             if (!string.IsNullOrEmpty(_selectedTagFilter) && !g.Tags.Any(t => t.Equals(_selectedTagFilter, StringComparison.OrdinalIgnoreCase)))
                 return false;
             if (!string.IsNullOrEmpty(query))
@@ -412,6 +496,17 @@ public partial class MainWindow : Window
             return true;
         }).ToList();
 
+        var byTitle = StringComparer.CurrentCultureIgnoreCase;
+        filtered = filter == "recent" || _sortBy == "recent"
+            ? filtered.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Title, byTitle).ToList()
+            : _sortBy switch
+            {
+                "rating" => filtered.OrderByDescending(g => g.Rating).ThenBy(g => g.Title, byTitle).ToList(),
+                "title_asc" => filtered.OrderBy(g => g.Title, byTitle).ToList(),
+                "title_desc" => filtered.OrderByDescending(g => g.Title, byTitle).ToList(),
+                "linux_first" => filtered.OrderByDescending(g => g.WorksOnLinux).ThenByDescending(g => g.Installed).ThenBy(g => g.Title, byTitle).ToList(),
+                _ => filtered.OrderByDescending(g => g.Installed).ThenBy(g => g.Title, byTitle).ToList()
+            };
         StatusText.Text = $"{filtered.Count} {(filtered.Count == 1 ? "game" : "games")}";
         ThumbSliderBox.Visibility = (_viewMode == "grid" || _viewMode == "mosaic") ? Visibility.Visible : Visibility.Collapsed;
         DetailsColumnsBtn.Visibility = _viewMode == "details" ? Visibility.Visible : Visibility.Collapsed;
@@ -482,6 +577,7 @@ public partial class MainWindow : Window
             var g = game;
             var card = new Border
             {
+                Focusable = true,
                 Width = cardW,
                 Margin = new Thickness(0, 0, 12, 12),
                 Padding = new Thickness(6),
@@ -580,10 +676,19 @@ public partial class MainWindow : Window
             sp.Children.Add(footer);
 
             card.Child = sp;
+            System.Windows.Automation.AutomationProperties.SetName(card, g.Title);
+            card.KeyDown += async (_, e) =>
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Space)
+                {
+                    e.Handled = true;
+                    await OpenGamePageAsync(g);
+                }
+            };
             card.MouseLeftButtonUp += async (_, _) =>
             {
                 UpdateCardSelectionHighlight(g.Key);
-                await ShowGameDetailAsync(g, includeAccount: false);
+                await OpenGamePageAsync(g);
             };
             _gridCardRefs.Add((card, imgBox));
             GamesWrapPanel.Children.Add(card);
@@ -624,6 +729,16 @@ public partial class MainWindow : Window
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = g.Title,
+                Focusable = true,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(tile, g.Title);
+            tile.KeyDown += async (_, e) =>
+            {
+                if (e.Key == Key.Enter || e.Key == Key.Space)
+                {
+                    e.Handled = true;
+                    await OpenGamePageAsync(g);
+                }
             };
             var grid = new Grid();
             if (!string.IsNullOrEmpty(g.CoverUrl) && Uri.TryCreate(g.CoverUrl, UriKind.Absolute, out var uri))
@@ -672,14 +787,54 @@ public partial class MainWindow : Window
                 grid.Children.Add(pill);
             }
             tile.Child = grid;
-            tile.MouseLeftButtonUp += async (_, _) => await ShowGameDetailAsync(g, includeAccount: false);
+            tile.MouseLeftButtonUp += async (_, _) => await OpenGamePageAsync(g);
             _mosaicTileRefs.Add(tile);
             GamesWrapPanel.Children.Add(tile);
         }
     }
 
+    private async Task OpenGamePageAsync(GameRecord game)
+    {
+        _selectedGame = game;
+        LibraryPane.Visibility = Visibility.Collapsed;
+        GamePage.Visibility = Visibility.Visible;
+        GamePageTitle.Text = game.Title;
+        GamePageScroll.ScrollToTop();
+        BackToLibraryButton.Focus();
+        await ShowGameDetailAsync(game, includeAccount: false);
+    }
+
+    private void ShowLibraryPage()
+    {
+        ++_detailRevision;
+        var previous = _selectedGame;
+        _selectedGame = null;
+        GamePage.Visibility = Visibility.Collapsed;
+        LibraryPane.Visibility = Visibility.Visible;
+        DetailPanel.Children.Clear();
+        if (previous is not null)
+        {
+            if (_viewMode == "grid")
+                _gridCardRefs.FirstOrDefault(c => Equals(c.Card.Tag, previous.Key)).Card?.Focus();
+            else if (_viewMode == "list")
+                GamesListBox.Focus();
+            else if (_viewMode == "details")
+                GamesDataGrid.Focus();
+        }
+    }
+
+    private void BackToLibrary_Click(object sender, RoutedEventArgs e) => ShowLibraryPage();
+
+    private void SidebarNavigation_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (GamePage.Visibility == Visibility.Visible)
+            ShowLibraryPage();
+    }
+
     private async Task ShowGameDetailAsync(GameRecord game, bool includeAccount)
     {
+        if (_selectedGame?.Key != game.Key) return;
+        int revision = ++_detailRevision;
         _selectedGame = game;
         DetailPanel.Children.Clear();
 
@@ -687,7 +842,7 @@ public partial class MainWindow : Window
         var heroGrid = new Grid();
         var heroImgHost = new Border
         {
-            Height = 148,
+            Height = 240,
             CornerRadius = new CornerRadius(10),
             ClipToBounds = true,
             Background = (Brush)FindResource("CardBg"),
@@ -1112,7 +1267,7 @@ public partial class MainWindow : Window
                 var det = includeAccount
                     ? await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString(), "--include-account")
                     : await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString());
-                if (_selectedGame?.Key != game.Key) return;
+                if (_selectedGame?.Key != game.Key || revision != _detailRevision) return;
 
                 if (det.Store is not null)
                 {
@@ -1350,9 +1505,9 @@ public partial class MainWindow : Window
         await StartResumableDownloadAsync(productId, label, downlink: "", destDirOverride: "", openWhenDone: true);
     }
 
-    private async Task LaunchGameAsync(GameRecord g)
+    private Task LaunchGameAsync(GameRecord g)
     {
-        if (!g.Installed) return;
+        if (!g.Installed) return Task.CompletedTask;
         try
         {
             StatusText.Text = $"Syncing cloud saves and launching {g.Title}…";
@@ -1380,12 +1535,14 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(ex.Message, "Could Not Launch", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        return Task.CompletedTask;
     }
 
     private void FilterList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (FilterList?.SelectedItem is ListBoxItem item && item.Tag is string tag)
         {
+            if (GamePage?.Visibility == Visibility.Visible) ShowLibraryPage();
             _activeFilter = tag;
             _activeSavedView = null;
             if (SavedViewsList is not null)
@@ -1398,7 +1555,14 @@ public partial class MainWindow : Window
     {
         if (SavedViewsList?.SelectedItem is SavedViewRecord sv)
         {
+            if (GamePage?.Visibility == Visibility.Visible) ShowLibraryPage();
             _activeSavedView = sv;
+            FilterList.SelectedItem = null;
+            _selectedTagFilter = null;
+            _viewMode = ValidViewMode(sv.ViewMode);
+            _sortBy = sv.SortBy;
+            SearchBox.Text = sv.SearchText;
+            UpdateViewModeButtons();
             ApplyFilter();
         }
     }
@@ -1409,10 +1573,49 @@ public partial class MainWindow : Window
             SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
         ApplyFilter();
     }
-    private void ViewGrid_Click(object sender, RoutedEventArgs e) { _viewMode = "grid"; UpdateViewModeButtons(); ApplyFilter(); }
-    private void ViewMosaic_Click(object sender, RoutedEventArgs e) { _viewMode = "mosaic"; UpdateViewModeButtons(); ApplyFilter(); }
-    private void ViewList_Click(object sender, RoutedEventArgs e) { _viewMode = "list"; UpdateViewModeButtons(); ApplyFilter(); }
-    private void ViewDetails_Click(object sender, RoutedEventArgs e) { _viewMode = "details"; UpdateViewModeButtons(); ApplyFilter(); }
+    private static string ValidViewMode(string mode) =>
+        mode is "grid" or "mosaic" or "list" or "details" ? mode : "grid";
+
+    private async Task SaveDisplayOptionAsync(string option, string value)
+    {
+        try { await NebulaBridge.RunAsync<ConfigRecord>("config-set", option, value); }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
+    private void SetViewMode(string mode)
+    {
+        _viewMode = mode;
+        UpdateViewModeButtons();
+        ApplyFilter();
+        _ = SaveDisplayOptionAsync("--view-mode", mode);
+    }
+
+    private void ViewGrid_Click(object sender, RoutedEventArgs e) => SetViewMode("grid");
+    private void ViewMosaic_Click(object sender, RoutedEventArgs e) => SetViewMode("mosaic");
+    private void ViewList_Click(object sender, RoutedEventArgs e) => SetViewMode("list");
+    private void ViewDetails_Click(object sender, RoutedEventArgs e) => SetViewMode("details");
+
+    private void SortButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = SortButton };
+        foreach (var (key, label) in new (string, string)[]
+        {
+            ("installed", "Installed First"), ("title_asc", "Title (A–Z)"),
+            ("title_desc", "Title (Z–A)"), ("recent", "Recently Played"),
+            ("rating", "Rating"), ("linux_first", "Linux First")
+        })
+        {
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _sortBy == key };
+            item.Click += async (_, _) =>
+            {
+                _sortBy = key;
+                ApplyFilter();
+                await SaveDisplayOptionAsync("--sort-by", key);
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
 
     private void ThumbSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -1513,22 +1716,20 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    private async void GamesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void GamesListBox_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (GamesListBox.SelectedItem is GameRecord g)
-            await ShowGameDetailAsync(g, includeAccount: false);
+        if (e.OriginalSource is DependencyObject source &&
+            ItemsControl.ContainerFromElement(GamesListBox, source) is ListBoxItem item &&
+            item.DataContext is GameRecord game)
+            await OpenGamePageAsync(game);
     }
 
-    private async void GamesDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void GamesDataGrid_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (GamesDataGrid.SelectedItem is GameRecord g)
-            await ShowGameDetailAsync(g, includeAccount: false);
-    }
-
-    private async void GamesDataGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (GamesDataGrid.SelectedItem is GameRecord g)
-            await LaunchGameAsync(g);
+        if (e.OriginalSource is DependencyObject source &&
+            ItemsControl.ContainerFromElement(GamesDataGrid, source) is DataGridRow row &&
+            row.Item is GameRecord game)
+            await OpenGamePageAsync(game);
     }
 
     private void DismissOnboarding_Click(object sender, RoutedEventArgs e)
@@ -1565,7 +1766,33 @@ public partial class MainWindow : Window
     private async void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         var ctrl = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
-        if (ctrl && e.Key == System.Windows.Input.Key.F)
+        if (GamePage.Visibility == Visibility.Visible &&
+            (e.Key == Key.Escape || (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)))
+        {
+            ShowLibraryPage();
+            e.Handled = true;
+        }
+        else if (GamePage.Visibility == Visibility.Visible && ctrl && e.Key == Key.F)
+        {
+            ShowLibraryPage();
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (GamePage.Visibility == Visibility.Visible && ctrl && e.Key == Key.OemComma)
+        {
+            e.Handled = true;
+            PreferencesButton_Click(sender, new RoutedEventArgs());
+        }
+        else if (LibraryPane.Visibility == Visibility.Visible && e.Key == Key.Enter &&
+            ((GamesListBox.IsKeyboardFocusWithin && GamesListBox.SelectedItem is GameRecord) ||
+             (GamesDataGrid.IsKeyboardFocusWithin && GamesDataGrid.SelectedItem is GameRecord)))
+        {
+            var game = GamesListBox.IsKeyboardFocusWithin ? GamesListBox.SelectedItem : GamesDataGrid.SelectedItem;
+            if (game is GameRecord selected) await OpenGamePageAsync(selected);
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == System.Windows.Input.Key.F)
         {
             SearchBox.Focus();
             SearchBox.SelectAll();
@@ -1590,12 +1817,56 @@ public partial class MainWindow : Window
 
     private async void SyncButton_Click(object sender, RoutedEventArgs e) => await RefreshAsync(sync: true);
 
+    private void SavedViewsList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var source = Mouse.DirectlyOver as DependencyObject;
+        var container = source is null ? null : ItemsControl.ContainerFromElement(SavedViewsList, source) as ListBoxItem;
+        var view = container?.DataContext as SavedViewRecord ?? SavedViewsList.SelectedItem as SavedViewRecord;
+        if (view is null || SavedViewsList.ContextMenu is not ContextMenu menu)
+        {
+            e.Handled = true;
+            return;
+        }
+        menu.Items.Clear();
+        var item = new MenuItem { Header = "Delete View…" };
+        item.Click += async (_, _) => await DeleteSavedViewAsync(view);
+        menu.Items.Add(item);
+    }
+
+    private async Task DeleteSavedViewAsync(SavedViewRecord view)
+    {
+        if (MessageBox.Show($"Delete the saved view \"{view.Name}\"?", "Delete View",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            await NebulaBridge.RunAsync<Dictionary<string, object>>("saved-view", "--delete", view.Id);
+            if (_activeSavedView?.Id == view.Id)
+            {
+                _activeSavedView = null;
+                FilterList.SelectedItem = FilterList.Items[0];
+            }
+            await RefreshAsync(sync: false);
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
     private async void SaveViewButton_Click(object sender, RoutedEventArgs e)
     {
         var name = PromptInput("Save Current View", "Enter a name for this saved view:");
         if (string.IsNullOrWhiteSpace(name)) return;
-        await NebulaBridge.RunAsync<Dictionary<string, object>>("saved-view", "--name", name, "--filter", _activeFilter, "--tags", _selectedTagFilter ?? "", "--view-mode", _viewMode);
-        await RefreshAsync(sync: false);
+        var tags = _activeSavedView?.Tags.ToList() ?? new List<string>();
+        if (!string.IsNullOrEmpty(_selectedTagFilter) && !tags.Contains(_selectedTagFilter, StringComparer.OrdinalIgnoreCase))
+            tags.Add(_selectedTagFilter);
+        var args = new List<string> { "saved-view", "--name", name,
+            "--filter", _activeSavedView?.BaseFilter ?? _activeFilter, "--tags", string.Join(",", tags),
+            "--view-mode", _viewMode, "--sort-by", _sortBy, "--search-text", SearchBox.Text };
+        if (_activeSavedView?.MatchAllTags == true) args.Add("--match-all-tags");
+        try
+        {
+            await NebulaBridge.RunAsync<Dictionary<string, object>>(args.ToArray());
+            await RefreshAsync(sync: false);
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
     private sealed class ResumableDownloadItem
@@ -2053,7 +2324,7 @@ public partial class MainWindow : Window
     }
 
 
-    private async void FriendsButton_Click(object sender, RoutedEventArgs e)
+    private void FriendsButton_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Window
         {
@@ -2235,6 +2506,8 @@ public partial class MainWindow : Window
             rmBtn.Click += async (_, _) =>
             {
                 await NebulaBridge.RunAsync<AuthStatusResponse>("account-remove", a.UserId);
+                ShowLibraryPage();
+                _activeSavedView = null;
                 dlg.Close();
                 await RefreshAsync(sync: false);
             };
@@ -2246,6 +2519,8 @@ public partial class MainWindow : Window
                 swBtn.Click += async (_, _) =>
                 {
                     await NebulaBridge.RunAsync<Dictionary<string, object>>("account-switch", a.UserId);
+                    ShowLibraryPage();
+                    _activeSavedView = null;
                     dlg.Close();
                     await RefreshAsync(sync: true);
                 };
@@ -2370,7 +2645,7 @@ public partial class MainWindow : Window
             try { await NebulaBridge.RunAsync<Dictionary<string, bool>>("reset-all"); }
             catch { }
             _dismissedOnboarding = false;
-            _selectedGame = null;
+            ShowLibraryPage();
             _dockedChatFriend = null;
             DockedChatPanel.Visibility = Visibility.Collapsed;
             DockedChatSplitter.Visibility = Visibility.Collapsed;
@@ -2424,6 +2699,8 @@ public partial class MainWindow : Window
         if (_signedIn)
         {
             await NebulaBridge.RunAsync<Dictionary<string, bool>>("sign-out");
+            ShowLibraryPage();
+            _activeSavedView = null;
             await RefreshAsync(sync: false);
             return;
         }

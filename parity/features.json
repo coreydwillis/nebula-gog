@@ -1,0 +1,352 @@
+{
+  "features": {
+    "library navigation": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "_open_detail"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "GameDetailPane"
+        ],
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "Back to Library"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "OpenGamePageAsync"
+        ],
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "ShowLibraryPage"
+        ]
+      ]
+    },
+    "saved views": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "_apply_saved_view"
+        ],
+        [
+          "nebula_app/ui/window.py",
+          "_delete_saved_view"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "deleteSavedView"
+        ],
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "savedViews"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "SavedViewsList_SelectionChanged"
+        ],
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "DeleteSavedViewAsync"
+        ]
+      ]
+    },
+    "downloads": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_download_and_install"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "startResumableDownload"
+        ],
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "pauseDownload"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "StartResumableDownloadAsync"
+        ],
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "RunDownloadLoopAsync"
+        ]
+      ]
+    },
+    "cloud saves": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_run_cloud_sync"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "cloudSync"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "\"cloud-sync\""
+        ]
+      ]
+    },
+    "friends and chat": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "_refresh_sidebar_friends"
+        ],
+        [
+          "nebula_app/ui/window.py",
+          "_open_friend_chat_dialog"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "loadFriends"
+        ],
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "openChat"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "RefreshSidebarFriendsAsync"
+        ],
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "OpenDockedChatAsync"
+        ]
+      ]
+    },
+    "bulk backup": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "open_bulk_backup_dialog"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "scanBulkInstallers"
+        ],
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "startBulkDownloads"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "OpenBulkBackupWindow"
+        ],
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "bulk-scan-installers"
+        ]
+      ]
+    },
+    "launch": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "launch_installed_game"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "func launch("
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "LaunchGameAsync"
+        ]
+      ]
+    },
+    "updates": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "_open_update_dialog"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "checkForUpdate"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "CheckForUpdateAsync"
+        ]
+      ]
+    },
+    "preferences": {
+      "linux": [
+        [
+          "nebula_app/ui/window.py",
+          "open_preferences"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "showPrefsSheet"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "PreferencesButton_Click"
+        ]
+      ]
+    },
+    "tags and personal metadata": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_build_tags_group"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "addTag("
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "set-meta"
+        ]
+      ]
+    },
+    "installation verification": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_on_verify"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "verifyGame"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "verify"
+        ]
+      ]
+    },
+    "game builds": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_pin_build"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "pinBuild"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "pin-build"
+        ]
+      ]
+    },
+    "DLC and language": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_render_dlcs_and_language"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "downloadDlc"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "set-game-language"
+        ]
+      ]
+    },
+    "companions": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_install_companion"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "installCompanion"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "install-companion"
+        ]
+      ]
+    },
+    "achievements": {
+      "linux": [
+        [
+          "nebula_app/ui/game_detail.py",
+          "_render_achievements"
+        ]
+      ],
+      "macos": [
+        [
+          "platforms/macos/Sources/NebulaApp.swift",
+          "clearAchievement"
+        ]
+      ],
+      "windows": [
+        [
+          "platforms/windows/MainWindow.xaml.cs",
+          "clear-achievement"
+        ]
+      ]
+    }
+  }
+}

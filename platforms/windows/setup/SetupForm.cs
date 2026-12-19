@@ -81,7 +81,7 @@ namespace NebulaSetup
             Controls.Add(options);
 
             y += 126;
-            note = Theme.Label("Installs " + ProductInfo.Name + " as a self-contained Windows app (bundled .NET 9 + Python runtime). Your GOG library, saves, and settings are kept in AppData.", Theme.Caption, Ink.Secondary);
+            note = Theme.Label("Installs " + ProductInfo.Name + " as a self-contained Windows app (bundled .NET 10 + Python runtime). Your GOG library, saves, and settings are kept in AppData.", Theme.Caption, Ink.Secondary);
             note.MaximumSize = new Size(W - 2 * M, 0);
             note.Location = new Point(M, y);
             Controls.Add(note);

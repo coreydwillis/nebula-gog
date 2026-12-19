@@ -40,7 +40,7 @@ nebula-gog/
 ├── platforms/
 │   ├── shared/                 # Shared product.json and companions.json
 │   ├── macos/                  # Native SwiftUI app (Package.swift, build.sh)
-│   └── windows/                # Native .NET 9 Fluent WPF app & single-file Setup installer (Nebula.csproj, build.ps1)
+│   └── windows/                # Native .NET 10 Fluent WPF app & single-file Setup installer (Nebula.csproj, build.ps1)
 ├── packaging/                  # Linux Flatpak & AppImage build scripts and AppStream files
 └── tests/                      # Unit test suite (including cross-OS parity enforcement)
 ```
@@ -89,7 +89,7 @@ Requires macOS 14+ and Swift 5.9+:
 
 ### Windows Installer (`_Windows_Setup.exe`)
 
-Requires .NET 9 SDK:
+Requires .NET 10 SDK:
 
 ```powershell
 .\platforms\windows\build.ps1

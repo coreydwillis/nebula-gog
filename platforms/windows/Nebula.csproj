@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Nebula</AssemblyName>
     <ApplicationIcon>Nebula.ico</ApplicationIcon>
-    <Version>0.4.45</Version>
+    <Version>0.4.47</Version>
     <Product>Nebula</Product>
     <Authors>Corey Willis</Authors>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>

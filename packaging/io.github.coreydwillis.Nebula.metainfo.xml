@@ -48,6 +48,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.47" date="2026-12-19">
+      <description><p>Windows game details now open as a full page. Added library navigation, menu actions, and cross-platform parity checks.</p></description>
+    </release>
     <release version="0.4.45" date="2026-12-19">
       <description>
         <p>Polished the Windows Fluent UI to match macOS and Linux (centered Welcome onboarding with app icon, WinUI 3 rounded navigation pills, full-width sidebar buttons, search placeholder, highlighted active view switcher, hero banner and grouped inspector cards with labeled Personal fields, and dark/light themed dialogs), fixed multi-part GOG Windows installer downloads (.exe + .bin companion parts with live Downloads Manager progress), and added automatic Windows GOG game discovery and goggame-.info executable detection.</p>

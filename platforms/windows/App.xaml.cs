@@ -16,7 +16,10 @@ public partial class App : Application
         };
     }
 
-    internal static bool IsSmokeTest =>
+    internal static bool IsNavigationTest =>
+        Environment.GetCommandLineArgs().Contains("--navigation-test", StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsSmokeTest => IsNavigationTest ||
         Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--smoke-test", StringComparison.OrdinalIgnoreCase));
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
