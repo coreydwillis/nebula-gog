@@ -5,7 +5,8 @@
 <h1 align="center">Nebula</h1>
 
 <p align="center">
-  A native GOG companion and game library for Linux, macOS, and Windows.
+  <b>Your GOG game library, everywhere.</b><br>
+  A free app for browsing, installing, and playing your GOG games on Linux, Steam Deck, Mac, and Windows.
 </p>
 
 <p align="center">
@@ -14,57 +15,97 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-0078d4" alt="Platforms: Linux, macOS, and Windows">
 </p>
 
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#getting-started">Getting Started</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="docs/README.md">Full Documentation</a>
+</p>
+
+---
+
 ## What Is Nebula?
 
-Nebula is a lightweight desktop client for your GOG game library. It fills the gap while waiting for an official GOG Galaxy client on Linux, and gives you a clean native app on Linux, macOS, and Windows backed by one shared core.
+GOG Galaxy doesn't run on Linux or the Steam Deck. **Nebula** fills that gap, and it also works on Mac and Windows if you want something lighter. Sign in with your GOG account and your whole library is there, ready to download, install, and play.
 
-## Features
+### What it can do
 
-- **Clean Linux `.sh` Installer Wizard** - Opens GOG Linux offline installers directly without `chmod +x`, legacy GTK2, or terminal EULA loops. Displays a single scrollable EULA, checks disk space, tracks byte-accurate progress, and reassembles `support/split_files` natively.
-- **Bulk Offline Installer Backup** - Scans all owned GOG games for offline installers, calculates total required disk space, and lets you search, sort (Name / Largest / Smallest), and pick exactly which games to back up in a granular checklist queued into the Downloads Manager.
-- **Native GOG Account & Multi-Account Support** - Signs in via GOG OAuth2, supports multiple GOG accounts, caches your library locally for instant startup, and fetches high-res cover/hero key art, store descriptions, clickable `ggvgl_2x` screenshot lightboxes, DLCs, bonus content, serial keys, changelogs, reviews, and Galaxy builds with version pinning.
-- **GOG Friends, Chat & Comet SDK Bridge** - Includes an inline bottom-left **GOG Friends** drawer with live presence and friend requests, a non-blocking **Chat** side panel (with game invites and user blocking), and built-in **Comet** daemon integration for in-game achievements (including achievement reset), stats, scoped leaderboards (**Global / Around Me / Friends**), cloud playtime sync, and GOG Galaxy multiplayer/matchmaking.
-- **Official GOG Cloud Saves** - Auto-syncs saves on game launch and exit through GOG Galaxy Cloud Storage with cloud quota usage display, interactive conflict prompts (Keep Local / Keep Cloud), and automatic local backups before overwriting any file.
-- **Flexible Library Views & Themes** - Switch between **Cover Art Grid**, **Art Mosaic**, **Compact List**, and a customizable **Details** table (**Title**, **Genre**, **Rating**, **Playtime**, **Tags**, **Platform**, **Status**, **Version**, **Location**), with a live **Thumbnail Size** slider (`120–360 px`), quick tag filter pills, and **Follow System / Light / Dark** themes.
-- **Downloads Manager & Self-Updater** - Pause, resume, or cancel active downloads in the built-in Downloads Manager, and check for/install new Nebula releases directly from the app.
-- **Tags, Saved Views, Backup & Cross-Device Sync** - Tag games, save custom filtered views to the sidebar, rate games 1 to 5 stars, keep personal notes, export/restore `.zip` backups, sync GOG tags & hidden state, or reset everything to default.
-- **Recommended Enhancements & Mods** - Automatically recommends and installs linked community launchers and official GOG mods (such as [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher), [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher), and PsyCoopDX), flags out-of-date versions against GitHub, and launches them when you press **Play**.
-- **Linux Proton, macOS Metal & DOSBox Staging** - Discovers Steam, Heroic, and system Wine/Proton builds with a built-in **GE-Proton** downloader on Linux; discovers Wine engines and installs open-source **DXVK** (DX8/9 → Metal), **DXMT** (DX10/11 → Metal), and **Kegworks Wine** on macOS while flagging **32-bit** and **Intel-only (macOS 28)** `.app` binaries; and detects classic DOSBox games with a one-click **DOSBox Staging** installer for Apple Silicon, Windows x64, and Linux.
-- **Verify, Repair, Steam Shortcuts & Playtime** - Verifies installed files and script permissions, exports installed games to Steam (`shortcuts.vdf` + cover/hero grid art for SteamOS / Bazzite Gaming Mode), supports per-game launch arguments and environment variables, and tracks playtime locally and in GOG Cloud.
+- **Your whole library in one place.** See every game you own with big cover art. Sort, search, tag your favorites, rate games, and make custom lists.
+- **One-click installs.** Download and install any game straight from your library. You can also drag in a GOG installer file you already downloaded.
+- **Cloud saves.** Your saves sync with GOG's cloud, so you can pick up where you left off on another computer. Nebula backs up your local saves before it ever overwrites them.
+- **Achievements, friends, and chat.** See your GOG achievements, compare with friends, check leaderboards, and chat with your GOG friends list.
+- **Play Windows games on Linux and Mac.** Nebula can set up Proton on Linux, or Wine with Metal graphics on Mac, with one click. It also sets up DOSBox Staging for classic DOS games.
+- **Add games to Steam.** Send your GOG games to Steam so they show up in Steam Deck Gaming Mode, complete with artwork.
+- **Back up your collection.** Download offline installers for all (or just some) of your games in one go, so you always have a copy.
+- **Recommended fixes and mods.** For some older games, Nebula suggests community tools that make them run better, like [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher), and installs them for you.
 
-See [Features](docs/features.md) for a full walkthrough.
+> [!NOTE]
+> Nebula is an independent community project. It is not made by or affiliated with GOG. It never sees your GOG password: you sign in on GOG's own page.
 
-## Install on Linux (Bazzite, SteamOS, and Flatpak Desktops)
+## Install
 
-Download the latest `.flatpak` bundle from [Releases](https://github.com/coreydwillis/nebula-gog/releases):
+Download the right file for your computer from the **[Releases page](https://github.com/coreydwillis/nebula-gog/releases)**.
 
-```bash
-flatpak install --user Nebula_<version>_Linux.flatpak
-flatpak run io.github.coreydwillis.Nebula
-```
+### Linux and Steam Deck
 
-An `.AppImage` is also provided on [Releases](https://github.com/coreydwillis/nebula-gog/releases) for systems without Flatpak.
+1. Download **`Nebula_<version>_Linux.flatpak`**.
+2. Double-click it to install with your software center, or run:
+   ```bash
+   flatpak install --user Nebula_<version>_Linux.flatpak
+   ```
+3. Open **Nebula** from your app menu.
 
-## Install on macOS
+No Flatpak? Download the **`.AppImage`** instead, make it executable, and run it.
 
-Download `Nebula_<version>_macOS.dmg` from [Releases](https://github.com/coreydwillis/nebula-gog/releases), open it, and drag **Nebula** to **Applications**. Requires macOS 14 or later and Python 3.
+### Mac
 
-## Install on Windows
+1. Download **`Nebula_<version>_macOS.dmg`**, open it, and drag **Nebula** into **Applications**.
+2. Requires macOS 14 or later and Python 3.
 
-Download `Nebula_<version>_Windows_Setup.exe` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and run it. The single-file Fluent installer bundles the self-contained Windows 11 Fluent app and Python runtime with zero extra installs required, creates Start Menu / Desktop shortcuts, and registers a clean uninstaller in Windows Apps & Features.
+### Windows
+
+1. Download and run **`Nebula_<version>_Windows_Setup.exe`**.
+2. Open **Nebula** from your Start Menu or Desktop. Nothing else to install.
+
+## Getting Started
+
+1. **Sign in.** Open Nebula and click **Sign In to GOG**. Log in on GOG's sign-in page.
+2. **Find a game.** Your library loads automatically. Click any game to see its details.
+3. **Install it.** Click **Download & Install** and pick where to put it.
+4. **Play!** Click **Play**. That's it.
+
+The full walkthrough, with tips for Steam Deck, is in [Getting Started](docs/getting-started.md).
+
+## FAQ
+
+**Is Nebula free?**
+Yes. It's free and open source.
+
+**Do I need GOG Galaxy installed?**
+No. Nebula talks to GOG directly.
+
+**Is my account safe?**
+Nebula never sees your password. You sign in on GOG's own website, and Nebula only keeps the login token GOG gives it, stored privately on your computer.
+
+**Can I use more than one GOG account?**
+Yes. Nebula supports multiple accounts.
+
+**Will uninstalling Nebula delete my games?**
+No. Your installed games stay where they are.
+
+**A Windows game won't start on Linux or Mac.**
+Open **Preferences** and install the compatibility tools (GE-Proton on Linux, or the Metal tools on Mac). See [Troubleshooting](docs/troubleshooting.md) for more help.
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md) - Install, sign in to GOG, and install your first game.
-- [Features](docs/features.md) - Library views, tags, saved views, cloud saves, achievements, and verify/repair.
-- [Recommended Enhancements](docs/companions.md) - Linked game launchers and how to add your own.
-- [Development](docs/development.md) - Architecture, running tests, and building packages for Linux, macOS, and Windows.
-- [Troubleshooting](docs/troubleshooting.md) - Known issues, Flatpak permissions, and fixes.
-- [Roadmap](docs/roadmap.md) - What works today and what is planned.
+- **[Documentation Home](docs/README.md)** has every guide in one place.
+- **[Features](docs/features.md)** is a tour of everything Nebula can do.
+- **[How Nebula Works](docs/how-it-works.md)** explains the technical details for the curious: architecture, GOG APIs, cloud saves, compatibility layers, and more.
+- **[Troubleshooting](docs/troubleshooting.md)** covers known issues and fixes.
 
 ## Contributing
 
-Bug reports, suggestions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, suggestions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Development guide](docs/development.md).
 
 ## About AI
 
