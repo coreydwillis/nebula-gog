@@ -4,9 +4,9 @@ The guides are split into two groups. **Using Nebula** is for everyone. **Under 
 
 ## Using Nebula
 
-- [Getting Started](getting-started.md): install Nebula, sign in to GOG, and install your first game.
-- [Features](features.md): library views, tags, saved views, cloud saves, achievements, and more.
-- [Recommended Enhancements](companions.md): community launchers and mods Nebula can install for you, and how to add your own.
+- [Getting Started](getting-started.md): install Nebula on Linux, macOS, or Windows, sign in to GOG, and install your first game.
+- [Features](features.md): library views, game trailers, Downloads Manager, tags, saved views, cloud saves, achievements, and more.
+- [Recommended Enhancements](companions.md): companion launchers and mods Nebula can install directly, and how to add your own.
 - [Troubleshooting](troubleshooting.md): known issues, Flatpak permissions, and fixes.
 
 ## Under the Hood

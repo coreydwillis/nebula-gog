@@ -1,6 +1,6 @@
-# Recommended Enhancements
+# Companion Launchers and Mods (Recommended Enhancements)
 
-Nebula can link GOG games to community launchers and enhancement apps hosted on GitHub Releases, similar to GOG Galaxy's one-click mods.
+Nebula links GOG games to community launchers and mods hosted on GitHub Releases, with direct install, update checks, and launch integration across Linux, macOS, and Windows.
 
 ## Built-In Enhancements
 
@@ -12,14 +12,14 @@ Nebula can link GOG games to community launchers and enhancement apps hosted on 
 
 ## How It Works
 
-1. **During installation:** When you install a linked game in Nebula's installer wizard on Linux, the **Recommended Enhancement** switch is checked by default. Nebula downloads the latest release from GitHub and installs it right after the game finishes installing.
-2. **On the game page (Linux, macOS, and Windows):** The **Recommended Enhancements** card lets you **Install**, **Open**, or **Update** the app directly from Nebula (`.flatpak` on Linux, `.dmg` into Applications on macOS, or `*_Windows_Setup.exe` on Windows).
-3. **Automatic update checks:** Nebula compares your installed enhancement version against GitHub Releases and flags when a newer version is available.
-4. **Launch on Play:** Check **Launch \<Enhancement\> when pressing Play** so clicking **Play** in Nebula opens the enhancement automatically instead of the raw game binary.
+1. **Direct install on the game page (Linux, macOS, and Windows):** The **Recommended Enhancements** card lets you **Install**, **Open**, or **Update** the companion app or mod directly from Nebula (`.flatpak` on Linux, `.dmg` into Applications on macOS, or `_Windows_Setup.exe` on Windows).
+2. **During installation (Linux):** When you install a linked game in Nebula's installer wizard on Linux, recommended enhancements are selected by default and installed automatically after the game finishes installing.
+3. **Automatic update checks:** Nebula compares your installed version against GitHub Releases and shows when a newer version is available.
+4. **Launch on Play:** Check **Launch \<Enhancement\> when pressing Play** so clicking **Play** in Nebula opens the companion launcher or mod instead of the raw game binary.
 
 ## Adding Your Own Enhancements
 
-You can link additional games without modifying Nebula's source code by creating `~/.config/nebula/companions.json` (or editing `platforms/shared/companions.json` in a pull request):
+You can link additional games without modifying Nebula's source code by creating `companions.json` in Nebula's settings folder (for example, `~/.config/nebula/companions.json` on Linux) or editing `platforms/shared/companions.json` in a pull request:
 
 ```json
 [

@@ -30,9 +30,9 @@ GOG Galaxy doesn't run on Linux or the Steam Deck. **Nebula** fills that gap, an
 
 ### What it can do
 
-- **Your whole library in one place.** See every game you own with big cover art. Sort, search, tag your favorites, rate games, and make custom lists.
-- **One-click installs.** Download and install any game straight from your library. You can also drag in a GOG installer file you already downloaded.
-- **Cloud saves.** Your saves sync with GOG's cloud, so you can pick up where you left off on another computer. Nebula backs up your local saves before it ever overwrites them.
+- **Your whole library in one place.** See every game you own with cover art, descriptions, screenshots, and in-app game trailers. Sort, search, tag your favorites, rate games, and make custom lists.
+- **One-click installs and Downloads Manager.** Download and install any game straight from your library, or drag in a GOG installer file you already have. Track progress across Linux, macOS, and Windows with resumable downloads, live speed and ETA, grouped cards, Open/Reveal, and Retry/Cancel.
+- **Cloud saves.** Sync saves with GOG's cloud across native Windows, macOS, Linux, and Wine/Proton setups. Nebula uses gzipped ETag diffing to skip unchanged files and backs up your local saves before overwriting them.
 - **Achievements, friends, and chat.** See your GOG achievements, compare with friends, check leaderboards, and chat with your GOG friends list.
 - **Play Windows games on Linux and Mac.** Nebula can set up Proton on Linux, or Wine with Metal graphics on Mac, with one click. It also sets up DOSBox Staging for classic DOS games.
 - **Add games to Steam.** Send your GOG games to Steam so they show up in Steam Deck Gaming Mode, complete with artwork.
@@ -46,7 +46,7 @@ GOG Galaxy doesn't run on Linux or the Steam Deck. **Nebula** fills that gap, an
 
 Download the right file for your computer from the **[Releases page](https://github.com/coreydwillis/nebula-gog/releases)**.
 
-### Linux and Steam Deck
+### Linux and Steam Deck (GTK4 / libadwaita)
 
 - **Ubuntu, Debian, and Linux Mint:** Download **`Nebula_<version>_Linux_all.deb`** and double-click it, or run:
   ```bash
@@ -64,12 +64,12 @@ Download the right file for your computer from the **[Releases page](https://git
 
 Then open **Nebula** from your app menu.
 
-### Mac
+### macOS (SwiftUI)
 
 1. Download **`Nebula_<version>_macOS.dmg`**, open it, and drag **Nebula** into **Applications**.
 2. Requires macOS 14 or later and Python 3.
 
-### Windows
+### Windows (WPF Fluent)
 
 1. Download and run **`Nebula_<version>_Windows_Setup.exe`**.
 2. Open **Nebula** from your Start Menu or Desktop. Nothing else to install.

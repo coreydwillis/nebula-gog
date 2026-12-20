@@ -11,7 +11,7 @@ Switch views from the header bar:
 
 The library sub-toolbar adapts to the active view:
 - **Quick Tag Filter Pills** (`All`, plus your custom tags) let you filter the library in one click.
-- **Thumbnail Size Slider** (`120–360 px`) appears in **Grid** and **Art Mosaic** views for smooth live scaling.
+- **Thumbnail Size Slider** (`120-360 px`) appears in **Grid** and **Art Mosaic** views for live scaling.
 - **Columns** selector appears in **Details** view to show/hide columns.
 - **Theme Preference** in **Preferences** supports **Follow System**, **Light**, and **Dark** across Linux, macOS, and Windows.
 
@@ -30,11 +30,21 @@ Open **Bulk Offline Backup…** from **Preferences** (or the main menu) to archi
 2. Calculates the total disk space required and displays per-game installer sizes in a granular checklist with live search filtering and **Name / Largest / Smallest** sorting.
 3. Lets you select or deselect individual games, pick a destination folder (defaults to `~/Games/GOG/Offline Installers`), and queue all chosen offline installers into the built-in Downloads Manager so you can keep using Nebula while they download.
 
-## Store Info, DLCs, Bonus Content, and Achievements
+## Downloads Manager
+
+Nebula includes a built-in **Downloads Manager** across Linux, macOS, and Windows:
+
+- **Resumable downloads:** Interrupted downloads resume using HTTP range requests and `.part` files.
+- **Live progress:** Displays live transfer speed, ETA, and byte progress for active downloads.
+- **Grouped cards:** Groups multi-part installers and related downloads cleanly.
+- **Quick actions:** Supports **Open** / **Reveal** in your file manager for completed files, plus **Retry**, **Pause/Resume**, and **Cancel**.
+
+## Store Info, Game Trailers, DLCs, Bonus Content, and Achievements
 
 When signed in to GOG, opening a game page loads:
 
 - **About This Game** - Summary, release date, supported languages, GOG store link, and a scrollable **Screenshots** strip.
+- **Game Trailers** - Watch official game trailers directly inside the Game Detail page using each platform's native web view (WebKitGTK on Linux, WKWebView on macOS, and WebView2 on Windows).
 - **GOG Achievements & Leaderboards** - Progress bar and collapsible list of unlocked and locked achievements with unlock dates, player rarity, friend comparison, and a **Reset** action on unlocked achievements (`IStats::ClearAchievement`), plus game stats and scoped leaderboards (**Global**, **Around Me**, and **Friends**).
 - **Serial Key** - Copyable CD key for games that provide one.
 - **Download from GOG** - Offline installers with update notices when a newer version is available than your installed copy.
@@ -46,9 +56,10 @@ When signed in to GOG, opening a game page loads:
 
 Under **GOG Cloud Saves** on a game page:
 
-1. For Windows games installed with Wine or Proton, Nebula resolves the save folder automatically when possible. For native Linux ports, click **Choose Folder...** once to point Nebula to the game's save directory.
-2. Click **Sync Now**, **Download**, or **Upload**. If both local and cloud copies changed since your last sync, Nebula prompts you to **Keep Local (Upload)**, **Keep Cloud (Download)**, or **Cancel**.
-3. After syncing, Nebula displays your GOG Cloud Storage usage/quota and writes a timestamped local backup to `~/.local/share/nebula/cloud_backups/` before overwriting any file.
+1. **Cross-platform save path resolution:** Nebula automatically resolves GOG save path templates for native Windows (`%LOCALAPPDATA%`, `%APPDATA%`, `LocalLow`, `Documents`, `Saved Games`, `ProgramData`), macOS (`~/Library/Application Support`, `Preferences`, `Documents`), Linux XDG (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `~`), and Wine/Proton prefixes. If a game does not specify a matching path for your OS, click **Choose Folder...** once to pick the save directory manually.
+2. **Gzipped ETag diffing:** Nebula compares GOG's gzip-compressed cloud ETag against both the gzipped and raw MD5 of local files so unchanged saves are skipped instead of re-uploaded.
+3. **Sync and conflict handling:** Click **Sync Now**, **Download**, or **Upload**. If both local and cloud copies changed since your last sync, Nebula prompts you to **Keep Local (Upload)**, **Keep Cloud (Download)**, or **Cancel**.
+4. **Quota and local backups:** After syncing, Nebula displays your GOG Cloud Storage usage/quota and writes a timestamped local backup in Nebula's data directory (`cloud_backups/`) before overwriting any file.
 
 ## Personalization and Game Maintenance
 
@@ -62,6 +73,7 @@ Under **GOG Cloud Saves** on a game page:
 - **Playtime:** Automatically records session length and last-played time when you launch a game.
 - **Backup, Sync & Reset:** Open **Preferences** -> **Backup & Cross-Device Sync** to export or restore a portable `.zip` backup (tags, saved views, ratings, notes, custom covers, playtime, cloud-save folders, and preferences), sync GOG account tags & hidden state, sync a shared folder across devices, or **Reset Everything to Default** to clear cached data and sign in fresh.
 - **GOG Friends, Chat & Comet:** Use the bottom-left **GOG Friends** drawer to view online/in-game status, accept/send friend requests, invite friends to your current game, block users, and chat in the non-blocking **Chat** side panel. **Comet** runs automatically in the background to power achievements (including achievement reset), stats, scoped leaderboards (**Global / Around Me / Friends**), cloud playtime, and GOG Galaxy multiplayer.
+- **Companion Launchers & Mods:** Direct install, open, and update for community launchers and mods like Psychonauts Launcher, PsyCoopDX Multiplayer Mod, and Dark Corners of the Earth Launcher across Linux, macOS, and Windows. See [Recommended Enhancements](companions.md).
 - **DOSBox Staging (Apple Silicon, Windows & Linux):** Automatically detects installed DOSBox GOG games and offers one-click **DOSBox Staging** installation in Preferences so classic DOS games run natively on Apple Silicon, modern Windows x64, and Linux.
 - **High-Res GOG Artwork & Hero Backdrops:** Fetches full-resolution master covers, `ggvgl_2x` screenshots, and widescreen `background_url` hero key-art banners across Linux, macOS, and Windows.
 - **macOS Metal Compatibility & 32-bit / macOS 28 Warnings:** On macOS, Nebula discovers Wine engines (Nebula Kegworks Wine, Kegworks, Sikarugir, Wineskin, Whisky, Homebrew, CrossOver) and provides one-click open-source installers for **DXVK** (DX8/9 → Metal) and **DXMT** (DX10/11 → Metal) in **Preferences → Windows Compatibility (Metal)**. Installed macOS `.app` bundles are automatically detected in `/Applications`, `~/Applications`, and `~/Games` and checked for **32-bit** or **Intel-only (macOS 28)** compatibility.

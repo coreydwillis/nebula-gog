@@ -11,8 +11,8 @@ nebula-gog/
 │   ├── core/                   # Shared Python backend (Linux, macOS, Windows)
 │   │   ├── config.py           # Cross-platform config/data/cache paths & Reset All
 │   │   ├── gog_auth.py         # Multi-account GOG OAuth2, library, downloads, DLCs, extras
-│   │   ├── gog_metadata.py     # High-res covers, hero art, store descriptions & screenshots
-│   │   ├── cloud_saves.py      # Official GOG Galaxy Cloud Saves, quota, conflicts & backups
+│   │   ├── gog_metadata.py     # High-res covers, hero art, store descriptions, screenshots & trailers
+│   │   ├── cloud_saves.py      # Official GOG Galaxy Cloud Saves, cross-OS paths, gzipped ETag diffing & backups
 │   │   ├── achievements.py     # GOG Achievements, rarity, comparison & ClearAchievement
 │   │   ├── galaxy_social.py    # Friends, presence, invitations, chat, stats, leaderboards, block
 │   │   ├── galaxy_builds.py    # GOG Galaxy build listing & version pinning
@@ -41,7 +41,7 @@ nebula-gog/
 │   ├── shared/                 # Shared product.json and companions.json
 │   ├── macos/                  # Native SwiftUI app (Package.swift, build.sh)
 │   └── windows/                # Native .NET 10 Fluent WPF app & single-file Setup installer (Nebula.csproj, build.ps1)
-├── packaging/                  # Linux Flatpak & AppImage build scripts and AppStream files
+├── packaging/                  # Linux Flatpak, AppImage, .deb, and Arch .pkg.tar.zst build scripts & AppStream files
 └── tests/                      # Unit test suite (including cross-OS parity enforcement)
 ```
 
@@ -59,9 +59,28 @@ Requires Python 3, PyGObject, GTK4 (`>= 4.10`), and libadwaita (`>= 1.6`):
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 scripts/check_parity.py
 ```
 
 ## Building Packages
+
+### Linux `.deb` (Ubuntu, Debian, and Linux Mint)
+
+```bash
+./packaging/deb.sh
+```
+
+Builds `out/Nebula_<version>_Linux_all.deb`.
+
+### Arch Linux (`.pkg.tar.zst`)
+
+Runs `makepkg` natively on Arch, or inside the `archlinux:base-devel` Docker image:
+
+```bash
+./packaging/arch.sh
+```
+
+Builds `out/nebula-gog-<version>-1-any.pkg.tar.zst`.
 
 ### Linux Flatpak
 

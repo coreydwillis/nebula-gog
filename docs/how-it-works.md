@@ -7,6 +7,7 @@ This page is for the curious. It explains what Nebula does behind the scenes: ho
 - [Architecture](#architecture)
 - [Where Nebula Keeps Your Data](#where-nebula-keeps-your-data)
 - [Signing In](#signing-in)
+- [Game Trailers](#game-trailers)
 - [Downloading and Installing Games](#downloading-and-installing-games)
 - [Cloud Saves](#cloud-saves)
 - [Achievements, Friends, and Multiplayer (Comet)](#achievements-friends-and-multiplayer-comet)
@@ -71,15 +72,23 @@ If an embedded web view isn't available, Nebula falls back to opening your brows
 
 **Multiple accounts** are stored in `accounts.json`, and the active account is mirrored to `tokens.json`. If you already use lgogdownloader, Nebula can pick up its existing Galaxy tokens.
 
+## Game Trailers
+
+When you open a game's detail page, Nebula fetches official trailer metadata from GOG alongside cover art and screenshots. Trailers play directly inside the Game Detail page using each platform's native web view:
+
+- **Linux:** WebKitGTK
+- **macOS:** WKWebView
+- **Windows:** WebView2
+
 ## Downloading and Installing Games
 
 Nebula supports two kinds of GOG downloads.
 
-### Offline installers
+### Offline installers and Downloads Manager
 
 These are the classic `.sh`, `.exe`, and `.pkg` installers from your GOG account page. Nebula reads the game's details from GOG, including installers, extras, DLCs, changelog, and serial keys. It prefers the installer for your OS and language. Multi-part Windows installers (`.exe` plus `.bin` files) are grouped automatically.
 
-On Linux, the **Downloads Manager** resumes interrupted downloads using HTTP range requests and `.part` files. Your GOG login token is only ever sent to GOG's own servers.
+Across Linux, macOS, and Windows, the built-in **Downloads Manager** resumes interrupted downloads using HTTP range requests and `.part` files, tracks live speed, ETA, and byte progress in grouped cards, and provides **Open / Reveal**, **Retry**, and **Cancel** actions. Your GOG login token is only ever sent to GOG's own servers.
 
 ### Linux `.sh` installers
 
@@ -114,9 +123,9 @@ Choosing an older build and pinning it is how rollback works.
 
 Nebula uses GOG Galaxy's **cloud storage** service directly:
 
-1. Nebula gets a game-specific token and asks GOG where that game keeps its saves.
-2. It maps GOG's save path templates (like `<?INSTALL?>` or `<?SAVED_GAMES?>`) to real folders. For Wine and Proton games, those folders are inside the game's prefix. You can also choose a save folder manually for any game.
-3. It compares local files to the cloud copy by MD5 hash and modified time. Matching files are skipped. Otherwise the newer side wins: newer local files are uploaded (gzip-compressed), and newer cloud files are downloaded.
+1. Nebula gets a game-specific token and asks GOG where that game keeps its saves, selecting the right platform build order (native Windows, macOS, Linux, or Windows when running under Wine/Proton).
+2. It maps GOG's save path templates (such as `<?INSTALL?>`, `<?APPLICATION_DATA_LOCAL?>`, `<?APPLICATION_DATA_ROAMING?>`, `<?APPLICATION_SUPPORT?>`, `<?DOCUMENTS?>`, `<?SAVED_GAMES?>`, and `<?HOME?>`) to real folders: native Windows directories, macOS `~/Library` paths, Linux XDG (`XDG_DATA_HOME` / `XDG_CONFIG_HOME`) paths, or the game's Wine/Proton prefix. You can also choose a save folder manually for any game.
+3. It compares local files to the cloud copy using **gzipped ETag diffing** (comparing GOG's gzip-compressed cloud ETag against both the gzipped and raw local MD5 hash) and modified times. Matching files are skipped instead of re-uploaded. Otherwise the newer side wins: newer local files are uploaded (gzip-compressed), and newer cloud files are downloaded.
 4. **Before any local file is overwritten**, a timestamped copy is saved in `cloud_backups/<game>/` in Nebula's data folder.
 5. If both copies changed at nearly the same time, Nebula asks you whether to **Keep Local** or **Keep Cloud** instead of guessing.
 

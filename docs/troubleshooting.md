@@ -20,9 +20,13 @@
 ## GOG Cloud Saves
 
 - **"GOG Cloud Saves are not enabled for this game":** Only games that support GOG Galaxy Cloud Saves on GOG's servers can sync.
-- **Native Linux save folder not auto-detected:** Many older GOG games only list Windows save paths in GOG's cloud configuration. Click **Choose Folder...** on the **GOG Cloud Saves** card once to select your local Linux save directory.
+- **Save folder not auto-detected:** Nebula resolves native Windows, macOS, Linux XDG, and Wine/Proton save paths automatically when GOG's cloud config defines one for your platform. If an older game only lists paths for another OS, click **Choose Folder...** on the **GOG Cloud Saves** card once to select your local save directory.
 - **Cloud save conflict prompt:** When both your local save file and the GOG Cloud copy changed since your last sync, Nebula asks whether to **Keep Local (Upload)** or **Keep Cloud (Download)** so you never lose progress silently.
-- **Restoring a backup:** Before overwriting any local save file during download, Nebula saves a copy in `~/.local/share/nebula/cloud_backups/<game_key>/`.
+- **Restoring a backup:** Before overwriting any local save file during download, Nebula saves a timestamped copy in `cloud_backups/<game_key>/` inside Nebula's data directory (for example `~/.local/share/nebula/cloud_backups/` on Linux, `~/Library/Application Support/Nebula/Data/cloud_backups/` on macOS, or `%LOCALAPPDATA%\Nebula\cloud_backups\` on Windows).
+
+## Game Trailers
+
+- **Trailer does not play in-app:** In-app trailer playback uses WebKitGTK on Linux, WKWebView on macOS, and WebView2 on Windows. On Windows, make sure the Microsoft Edge WebView2 Runtime is installed (included by default on Windows 11 and most Windows 10 systems). On Linux outside Flatpak, install the WebKitGTK 6.0 package for your distribution.
 
 ## Flatpak Permissions on Bazzite / Bazaar
 

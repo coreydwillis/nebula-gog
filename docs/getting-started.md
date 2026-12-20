@@ -4,7 +4,23 @@ This guide covers installing Nebula, signing in to GOG, and installing your firs
 
 ## Install Nebula
 
-### Linux (Bazzite, SteamOS, and Flatpak)
+### Linux (Ubuntu, Debian, and Linux Mint `.deb`)
+
+Download `Nebula_<version>_Linux_all.deb` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and double-click it, or install from the terminal:
+
+```bash
+sudo apt install ./Nebula_<version>_Linux_all.deb
+```
+
+### Linux (Arch Linux `.pkg.tar.zst`)
+
+Download `nebula-gog-<version>-1-any.pkg.tar.zst` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and install it with `pacman`:
+
+```bash
+sudo pacman -U nebula-gog-<version>-1-any.pkg.tar.zst
+```
+
+### Linux (Steam Deck, Bazzite, and Flatpak)
 
 Download `Nebula_<version>_Linux.flatpak` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and install it for your user:
 
@@ -27,19 +43,19 @@ chmod +x Nebula-*.AppImage
 ./Nebula-*.AppImage
 ```
 
-### macOS
+### macOS (SwiftUI)
 
-Download `Nebula_<version>_macOS.dmg` from [Releases](https://github.com/coreydwillis/nebula-gog/releases), open it, and drag **Nebula** into **Applications**.
+Download `Nebula_<version>_macOS.dmg` from [Releases](https://github.com/coreydwillis/nebula-gog/releases), open it, and drag **Nebula** into **Applications**. Requires macOS 14 or later and Python 3.
 
-### Windows
+### Windows (WPF Fluent)
 
 Download `Nebula_<version>_Windows_Setup.exe` from [Releases](https://github.com/coreydwillis/nebula-gog/releases) and run it. No separate .NET or Python installation is required.
 
 ## Sign In to GOG
 
 1. On first launch, Nebula opens the welcome screen. Click **Sign In to GOG**.
-2. If embedded WebKit is available, sign in directly inside the window. Otherwise, click **Open GOG Sign-In in Browser**.
-3. After signing in on GOG, copy the full redirect URL starting with `https://embed.gog.com/on_login_success` from your browser address bar, paste it into Nebula, and click **Complete Sign-In**.
+2. Sign in directly inside Nebula's embedded web view (WebKitGTK on Linux, WKWebView on macOS, or WebView2 on Windows). If an embedded web view is unavailable, click **Open GOG Sign-In in Browser**.
+3. If using an external browser, copy the full redirect URL starting with `https://embed.gog.com/on_login_success` from your browser address bar, paste it into Nebula, and click **Complete Sign-In**.
 
 Nebula never sees your GOG password. It stores your OAuth2 token locally with `0600` permissions and caches your library so future launches open immediately.
 
@@ -54,5 +70,8 @@ For Linux `.sh` installers, Nebula reads the archive directly (no `chmod +x` nee
 
 ## Update or Uninstall
 
+- **Built-in updates:** Nebula checks GitHub Releases for new versions and updates Flatpak, AppImage, macOS, and Windows installs in place.
 - **Update (Flatpak):** Run `flatpak install --user --reinstall Nebula_<version>_Linux.flatpak`.
-- **Uninstall (Flatpak):** Run `flatpak uninstall --user io.github.coreydwillis.Nebula`. Your installed games in `~/Games/GOG` are not deleted.
+- **Update (Debian/Ubuntu/Mint):** Run `sudo apt install ./Nebula_<version>_Linux_all.deb`.
+- **Update (Arch Linux):** Run `sudo pacman -U nebula-gog-<version>-1-any.pkg.tar.zst`.
+- **Uninstall:** Remove the package using your system package manager (`flatpak uninstall --user io.github.coreydwillis.Nebula`, `sudo apt remove nebula-gog`, `sudo pacman -R nebula-gog`), drag Nebula to Trash on macOS, or uninstall via Windows Settings. Your installed games in `~/Games/GOG` are not deleted.
