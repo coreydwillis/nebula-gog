@@ -148,7 +148,7 @@ class TestCloudSaves(unittest.TestCase):
             os.environ["XDG_CONFIG_HOME"] = tmp
             try:
                 # Native Windows
-                with mock.patch("nebula_app.core.cloud_saves.os.name", "nt"), mock.patch(
+                with mock.patch(
                     "nebula_app.core.cloud_saves.sys.platform", "win32"
                 ), mock.patch.dict(
                     os.environ,
