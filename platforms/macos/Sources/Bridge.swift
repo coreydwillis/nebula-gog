@@ -135,7 +135,7 @@ struct SavedViewItem: Identifiable, Decodable, Hashable {
 
 struct ConfigPayload: Decodable {
     let auto_fetch_bonus_content: Bool?
-    let grid_thumb_size: Int?
+    let thumbnail_size: Int?
     let details_columns: [String]?
     let theme: String?
     let install_root: String?
@@ -612,10 +612,17 @@ final class NebulaBridge {
         proc.standardError = errPipe
         try proc.run()
 
-        // Drain stdout/stderr before waitUntilExit() to prevent a 64 KB pipe buffer deadlock
-        // on large payloads like the full GOG library JSON.
+        // Drain stdout and stderr concurrently before waitUntilExit() to prevent a 64 KB
+        // pipe buffer deadlock when either stream produces large output.
+        var errData = Data()
+        let errGroup = DispatchGroup()
+        errGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            errGroup.leave()
+        }
         let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        errGroup.wait()
         proc.waitUntilExit()
 
         if data.isEmpty {

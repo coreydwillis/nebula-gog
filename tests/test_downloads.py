@@ -63,6 +63,48 @@ class TestDownloadManager(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertEqual(dm.list_tasks(), [])
 
+    def test_on_complete_exception_does_not_mark_download_failed(self) -> None:
+        import io
+        from unittest import mock
+
+        class _FakeResp:
+            status = 200
+            headers = {"Content-Length": "4"}
+
+            def __init__(self) -> None:
+                self._buf = io.BytesIO(b"data")
+
+            def geturl(self) -> str:
+                return "https://cdn.gog.com/game.bin"
+
+            def read(self, n: int = -1) -> bytes:
+                return self._buf.read(n)
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_a: object) -> None:
+                return None
+
+        dm = DownloadManager()
+        with tempfile.TemporaryDirectory() as tmp:
+            def _boom(_p: Path) -> None:
+                raise RuntimeError("callback failure")
+
+            task = DownloadTask(
+                id="t_cb",
+                title="Game",
+                url="https://cdn.gog.com/game.bin",
+                dest_dir=tmp,
+                use_gog_auth=False,
+                _on_complete=_boom,
+            )
+            with mock.patch("urllib.request.urlopen", return_value=_FakeResp()):
+                dm._run_download(task)
+            self.assertEqual(task.status, "completed")
+            self.assertEqual(task.error, "")
+            self.assertTrue((Path(tmp) / "game.bin").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

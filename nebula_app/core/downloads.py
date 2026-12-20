@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -189,33 +190,39 @@ class DownloadManager:
         return task
 
     def pause(self, task_id: str) -> bool:
-        task = self.get_task(task_id)
-        if not task or task.status != "downloading":
-            return False
-        task._pause_event.set()
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task or task.status != "downloading":
+                return False
+            task._pause_event.set()
         return True
 
     def resume(self, task_id: str) -> bool:
-        task = self.get_task(task_id)
-        if not task or task.status not in ("paused", "failed"):
-            return False
-        task._pause_event.clear()
-        task._cancel_event.clear()
-        task.error = ""
-        task.status = "queued"
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task or task.status not in ("paused", "failed"):
+                return False
+            task._pause_event.clear()
+            task._cancel_event.clear()
+            task.error = ""
+            task.status = "queued"
         self._notify(task)
         self._start_worker(task)
         return True
 
     def cancel(self, task_id: str) -> bool:
-        task = self.get_task(task_id)
-        if not task:
-            return False
-        task._cancel_event.set()
-        if task.status in ("paused", "queued", "failed"):
-            self._cleanup_part_file(task)
-            task.status = "cancelled"
-            task.speed_bps = 0.0
+        notify_now = False
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task:
+                return False
+            task._cancel_event.set()
+            if task.status in ("paused", "queued", "failed"):
+                self._cleanup_part_file(task)
+                task.status = "cancelled"
+                task.speed_bps = 0.0
+                notify_now = True
+        if notify_now:
             self._notify(task)
         return True
 
@@ -276,12 +283,30 @@ class DownloadManager:
                 if existing_bytes > 0:
                     headers["Range"] = f"bytes={existing_bytes}-"
 
+        completed_path: Path | None = None
         try:
             _require_https(task.url)
             req = urllib.request.Request(task.url, headers=headers)
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            try:
+                resp = urllib.request.urlopen(req, timeout=30)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 416 and "Range" in headers:
+                    if part_path is not None:
+                        try:
+                            part_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    headers.pop("Range", None)
+                    existing_bytes = 0
+                    req = urllib.request.Request(task.url, headers=headers)
+                    resp = urllib.request.urlopen(req, timeout=30)
+                else:
+                    raise
+
+            with resp:
                 status_code = getattr(resp, "status", 200)
                 final_url = resp.geturl()
+                _require_https(final_url)
                 if not task.filename:
                     raw_name = Path(urllib.parse.urlparse(final_url).path).name
                     task.filename = _sanitize_filename(raw_name, fallback=f"gog_{task.id}.bin")
@@ -338,9 +363,8 @@ class DownloadManager:
                 task.speed_bps = 0.0
                 if task.total_bytes == 0:
                     task.total_bytes = task.downloaded_bytes
+                completed_path = dest_path
                 self._notify(task)
-                if task._on_complete:
-                    task._on_complete(dest_path)
         except Exception as exc:
             if task._cancel_event.is_set():
                 self._cleanup_part_file(task)
@@ -352,6 +376,13 @@ class DownloadManager:
                 task.error = str(exc)
             task.speed_bps = 0.0
             self._notify(task)
+            return
+
+        if completed_path is not None and task._on_complete:
+            try:
+                task._on_complete(completed_path)
+            except Exception:
+                pass
 
 
 _MANAGER = DownloadManager()

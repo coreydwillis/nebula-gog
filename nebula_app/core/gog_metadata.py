@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import urllib.request
 from dataclasses import dataclass, field
@@ -159,12 +160,28 @@ def _parse_product_payload(product_id: int, data: dict[str, Any]) -> StoreMetada
     )
 
 
+def _atomic_write_bytes(dest: Path, data: bytes) -> bool:
+    if not data:
+        return False
+    tmp = dest.with_name(dest.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
+        return True
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 def fetch_store_metadata(product_id: int, force_refresh: bool = False) -> StoreMetadata | None:
     """Fetches and caches GOG public store metadata for product_id."""
     if not product_id:
         return None
     cache_file = _metadata_cache_path(product_id)
-    if not force_refresh and cache_file.is_file():
+    if not force_refresh and cache_file.is_file() and cache_file.stat().st_size > 0:
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             if isinstance(cached, dict) and "videos" in cached:
@@ -181,7 +198,7 @@ def fetch_store_metadata(product_id: int, force_refresh: bool = False) -> StoreM
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         if isinstance(data, dict):
-            cache_file.write_text(json.dumps(data), encoding="utf-8")
+            _atomic_write_bytes(cache_file, json.dumps(data).encode("utf-8"))
             return _parse_product_payload(product_id, data)
     except Exception:
         return None
@@ -195,13 +212,13 @@ def fetch_cached_screenshot(product_id: int, index: int, url: str) -> Path | Non
     d = cache_dir() / "screenshots"
     d.mkdir(parents=True, exist_ok=True)
     dest = d / f"{product_id}_{index}.jpg"
-    if dest.is_file():
+    if dest.is_file() and dest.stat().st_size > 0:
         return dest
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=12) as resp:
-            dest.write_bytes(resp.read())
-        return dest
+            data = resp.read()
+        return dest if _atomic_write_bytes(dest, data) else None
     except Exception:
         return None
 
@@ -213,12 +230,12 @@ def fetch_cached_video_thumbnail(product_id: int, index: int, url: str) -> Path 
     d = cache_dir() / "trailers"
     d.mkdir(parents=True, exist_ok=True)
     dest = d / f"{product_id}_{index}.jpg"
-    if dest.is_file():
+    if dest.is_file() and dest.stat().st_size > 0:
         return dest
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=12) as resp:
-            dest.write_bytes(resp.read())
-        return dest
+            data = resp.read()
+        return dest if _atomic_write_bytes(dest, data) else None
     except Exception:
         return None

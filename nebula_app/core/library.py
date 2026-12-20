@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import plistlib
 import re
 import shutil
 import struct
+import sys
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,8 +48,11 @@ class GameEntry:
     local_installers: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     rating: int = 0
+    notes: str = ""
     hidden: bool = False
     custom_cover: str = ""
+    launch_args: str = ""
+    env_vars: str = ""
     playtime_seconds: int = 0
     last_played: float = 0.0
     mac_arch: str = ""
@@ -238,7 +243,12 @@ def build_library(
         entry.runner_kind = str(rec.get("runner_kind") or "native")
         entry.runner_path = str(rec.get("runner_path") or "")
         if entry.runner_kind == "native":
-            entry.works_on_linux = True
+            if sys.platform.startswith("linux"):
+                entry.works_on_linux = True
+            elif os.name == "nt":
+                entry.works_on_windows = True
+            elif sys.platform == "darwin":
+                entry.works_on_mac = True
         else:
             entry.works_on_windows = True
         icon = Path(install_dir) / "support" / "icon.png"
@@ -394,8 +404,11 @@ def build_library(
         um = meta_map.get(key)
         if um:
             entry.rating = um.rating
+            entry.notes = um.notes
             entry.hidden = um.hidden
             entry.custom_cover = um.custom_cover
+            entry.launch_args = um.launch_args
+            entry.env_vars = um.env_vars
         pt, lp = playtime_map.get(key, (0, 0.0))
         entry.playtime_seconds = pt
         entry.last_played = lp
@@ -431,8 +444,12 @@ def save_install_record(
 def uninstall_game(entry: GameEntry) -> None:
     if entry.install_dir:
         target = Path(entry.install_dir).resolve()
-        # Safety guard against deleting home or root
-        if target not in (Path("/"), Path.home().resolve()) and target.is_dir():
+        # Safety guard against deleting home, filesystem root, or Windows drive roots
+        if (
+            target != target.parent
+            and target not in (Path("/"), Path.home().resolve())
+            and target.is_dir()
+        ):
             shutil.rmtree(target)
     remove_shortcut(entry.key)
     remove_installed_game(entry.key)
@@ -488,7 +505,7 @@ def cached_cover_path(entry: GameEntry) -> Path | None:
     if not entry.cover_url:
         return None
     dest = covers_cache_dir() / f"{entry.key}.jpg"
-    return dest if dest.is_file() else None
+    return dest if dest.is_file() and dest.stat().st_size > 0 else None
 
 
 def fetch_cached_cover(entry: GameEntry) -> Path | None:
@@ -499,13 +516,22 @@ def fetch_cached_cover(entry: GameEntry) -> Path | None:
     if not entry.cover_url:
         return None
     dest = covers_cache_dir() / f"{entry.key}.jpg"
+    tmp = dest.with_suffix(".jpg.tmp")
     try:
         req = urllib.request.Request(
             entry.cover_url,
             headers={"User-Agent": "Nebula/0.1 (Linux)"},
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
-            dest.write_bytes(resp.read())
+            data = resp.read()
+        if not data:
+            return None
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
         return dest
     except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None

@@ -427,7 +427,7 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         if meta.background_url and hasattr(self, "_hero_banner"):
             def _load_bg() -> None:
-                p = fetch_cached_screenshot(meta.background_url)
+                p = fetch_cached_screenshot(meta.product_id, -1, meta.background_url)
                 if p and p.is_file():
                     def _apply_bg() -> bool:
                         if gen == self._load_gen:
@@ -577,7 +577,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             gi.require_version("WebKit", "6.0")
             from gi.repository import WebKit  # type: ignore
         except Exception:
-            open_uri(vid.watch_url or vid.video_url)
+            open_uri(self.get_root(), vid.watch_url or vid.video_url)
             return
 
         win = Adw.Window(
@@ -591,7 +591,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         hb = Adw.HeaderBar()
         ext_btn = button(
             "Open in Browser",
-            lambda: open_uri(vid.watch_url or vid.video_url),
+            lambda: open_uri(self.get_root(), vid.watch_url or vid.video_url),
             icon="external-link-symbolic",
         )
         hb.pack_end(ext_btn)
@@ -1966,7 +1966,11 @@ class GameDetailView(Gtk.ScrolledWindow):
         def worker() -> None:
             if do_sync:
                 auto_sync_cloud_saves(
-                    entry.product_id, entry.key, entry.install_dir, mode="sync"
+                    entry.product_id,
+                    entry.key,
+                    entry.install_dir,
+                    runner_kind=entry.runner_kind,
+                    mode="sync",
                 )
             try:
                 um = get_user_meta(entry.key)
@@ -1983,6 +1987,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                     product_id=entry.product_id,
                     game_title=entry.title,
                     install_dir=entry.install_dir,
+                    runner_kind=entry.runner_kind,
                     on_cloud_synced=lambda up, down: (
                         GLib.idle_add(
                             self.on_toast,

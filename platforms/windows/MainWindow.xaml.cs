@@ -2151,7 +2151,9 @@ public partial class MainWindow : Window
         item.IsDone = false;
         item.DidFail = false;
         item.Status = "Connecting…";
-        item.Cts = new CancellationTokenSource();
+        try { item.Cts?.Dispose(); } catch { }
+        var cts = new CancellationTokenSource();
+        item.Cts = cts;
         NotifyDownloadsChanged();
 
         string partPath = string.IsNullOrEmpty(item.DestPath) ? "" : item.DestPath + ".part";
@@ -2266,6 +2268,12 @@ public partial class MainWindow : Window
             item.DidFail = true;
             NotifyDownloadsChanged();
         }
+        finally
+        {
+            if (ReferenceEquals(item.Cts, cts))
+                item.Cts = null;
+            try { cts.Dispose(); } catch { }
+        }
     }
 
     private void DownloadsButton_Click(object sender, RoutedEventArgs e)
@@ -2309,7 +2317,27 @@ public partial class MainWindow : Window
                 {
                     var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(6, 0, 0, 0) };
                     DockPanel.SetDock(cancelBtn, Dock.Right);
-                    cancelBtn.Click += (_, _) => { item.IsPaused = false; item.Cts?.Cancel(); Rebuild(); };
+                    cancelBtn.Click += (_, _) =>
+                    {
+                        if (item.IsPaused)
+                        {
+                            item.IsPaused = false;
+                            item.Status = "Cancelled";
+                            item.IsDone = true;
+                            item.DidFail = true;
+                            if (!string.IsNullOrEmpty(item.DestPath))
+                                try { File.Delete(item.DestPath + ".part"); } catch { }
+                            try { item.Cts?.Dispose(); } catch { }
+                            item.Cts = null;
+                            NotifyDownloadsChanged();
+                        }
+                        else
+                        {
+                            item.IsPaused = false;
+                            item.Cts?.Cancel();
+                        }
+                        Rebuild();
+                    };
                     top.Children.Add(cancelBtn);
 
                     var pauseBtn = new Button { Content = item.IsPaused ? "Resume" : "Pause", Padding = new Thickness(8, 2, 8, 2) };
@@ -2974,7 +3002,13 @@ public partial class MainWindow : Window
         {
             try
             {
-                await web.EnsureCoreWebView2Async();
+                var webViewDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Nebula",
+                    "WebView2"
+                );
+                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, webViewDir);
+                await web.EnsureCoreWebView2Async(env);
                 web.CoreWebView2.Navigate(embedUri.ToString());
             }
             catch

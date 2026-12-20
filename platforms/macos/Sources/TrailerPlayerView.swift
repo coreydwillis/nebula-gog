@@ -5,16 +5,26 @@ import WebKit
 struct TrailerWebView: NSViewRepresentable {
     let url: URL
 
+    final class Coordinator {
+        var lastRequestedURL: URL?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        context.coordinator.lastRequestedURL = url
         wv.load(URLRequest(url: url))
         return wv
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        if nsView.url != url {
+        if context.coordinator.lastRequestedURL != url {
+            context.coordinator.lastRequestedURL = url
             nsView.load(URLRequest(url: url))
         }
     }

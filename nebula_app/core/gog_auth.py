@@ -692,11 +692,17 @@ def download_installer(
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         final_url = resp.geturl()
-        filename = Path(urllib.parse.urlparse(final_url).path).name or "gog_installer.sh"
-        filename = urllib.parse.unquote(filename)
+        raw_name = Path(urllib.parse.urlparse(final_url).path).name or "gog_installer.sh"
+        filename = urllib.parse.unquote(raw_name).replace("\\", "/").split("/")[-1].strip()
+        if not filename or filename in (".", "..") or ".." in Path(filename).parts:
+            filename = "gog_installer.sh"
         total = int(resp.headers.get("Content-Length") or 0)
-        dest_path = dest_dir / filename
-        part_path = dest_dir / (filename + ".part")
+        dest_root = dest_dir.resolve()
+        dest_path = (dest_root / filename).resolve()
+        if not dest_path.is_relative_to(dest_root):
+            filename = "gog_installer.sh"
+            dest_path = dest_root / filename
+        part_path = dest_root / (filename + ".part")
         downloaded = 0
         with open(part_path, "wb") as out:
             while True:

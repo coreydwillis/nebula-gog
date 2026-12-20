@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -175,7 +176,10 @@ def _chmod_rmtree(path: Path) -> None:
         except OSError:
             pass
 
-    shutil.rmtree(path, onexc=_on_exc)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_on_exc)
+    else:
+        shutil.rmtree(path, onerror=_on_exc)
 
 
 def _extract_tar_writable(archive: Path, dest: Path) -> Path:
@@ -523,7 +527,11 @@ def launch_installed_game(
     except Exception:
         pass
     install_dir = Path(install_dir)
-    parsed_args = shlex.split(extra_args.strip()) if extra_args.strip() else []
+    parsed_args = (
+        shlex.split(extra_args.strip(), posix=(os.name != "nt"))
+        if extra_args.strip()
+        else []
+    )
     overrides = dict(extra_env or {})
 
     try:

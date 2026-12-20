@@ -636,7 +636,11 @@ class InstallWizard(Adw.Window):
 
                         on_log("Checking GOG Cloud Saves…")
                         res = auto_sync_cloud_saves(
-                            self.product_id, key, str(self.install_dir), mode="download"
+                            self.product_id,
+                            key,
+                            str(self.install_dir),
+                            runner_kind=runner_kind,
+                            mode="download",
                         )
                         if res and res[1] > 0:
                             on_log(f"Downloaded {res[1]} cloud save file(s) from GOG Cloud.")

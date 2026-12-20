@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -140,14 +141,27 @@ def _decompress_json(raw: bytes) -> Any:
     raise CloudSaveError("Could not decode GOG build manifest.")
 
 
-def parse_cloud_locations(config_data: dict[str, Any], client_id: str) -> list[CloudLocation]:
-    """Parses GOG remote-config cloudStorage locations."""
+def parse_cloud_locations(
+    config_data: dict[str, Any],
+    client_id: str,
+    runner_kind: str = "native",
+) -> list[CloudLocation]:
+    """Parses GOG remote-config cloudStorage locations for the active platform."""
     content = config_data.get("content")
     if not isinstance(content, dict):
         return []
 
+    if runner_kind in ("wine", "proton"):
+        os_order = ("Windows", "Linux", "OSX", "Mac")
+    elif sys.platform == "darwin":
+        os_order = ("OSX", "Mac", "Windows", "Linux")
+    elif os.name == "nt" or sys.platform.startswith("win"):
+        os_order = ("Windows", "Linux", "OSX", "Mac")
+    else:
+        os_order = ("Linux", "Windows", "OSX", "Mac")
+
     locations: list[CloudLocation] = []
-    for os_key in ("Linux", "Windows"):
+    for os_key in os_order:
         os_block = content.get(os_key)
         if not isinstance(os_block, dict):
             continue
@@ -175,13 +189,17 @@ def _resolve_location_dir(
     override = get_cloud_folder(game_key)
     if override:
         return override
-    if not install_dir:
-        return None
-    inst = Path(install_dir)
     if "<?INSTALL?>" in loc.template:
+        if not install_dir:
+            return None
+        inst = Path(install_dir)
         rel = loc.template.replace("<?INSTALL?>", "").lstrip("/\\").replace("\\", "/")
         return inst / rel if rel else inst
+
     if runner_kind in ("wine", "proton"):
+        if not install_dir:
+            return None
+        inst = Path(install_dir)
         pfx = inst / ("proton-prefix/pfx" if runner_kind == "proton" else "prefix")
         user_dir = pfx / "drive_c/users/steamuser"
         if not user_dir.is_dir():
@@ -192,12 +210,60 @@ def _resolve_location_dir(
             "<?APPLICATION_DATA_ROAMING?>": str(user_dir / "AppData/Roaming"),
             "<?DOCUMENTS?>": str(user_dir / "Documents"),
             "<?SAVED_GAMES?>": str(user_dir / "Saved Games"),
+            "<?COMMON_APPLICATION_DATA?>": str(pfx / "drive_c/ProgramData"),
         }
-        resolved = loc.template
-        for token, target in replacements.items():
-            if token in resolved:
-                resolved = resolved.replace(token, target).replace("\\", "/")
-                return Path(resolved)
+    else:
+        home = Path.home()
+        if sys.platform == "darwin":
+            app_support = home / "Library" / "Application Support"
+            replacements = {
+                "<?APPLICATION_SUPPORT?>": str(app_support),
+                "<?APPLICATION_DATA_LOCAL?>": str(app_support),
+                "<?APPLICATION_DATA_LOCAL_LOW?>": str(app_support),
+                "<?APPLICATION_DATA_ROAMING?>": str(app_support),
+                "<?DOCUMENTS?>": str(home / "Documents"),
+                "<?SAVED_GAMES?>": str(app_support),
+                "<?PREFERENCES?>": str(home / "Library" / "Preferences"),
+                "<?HOME?>": str(home),
+            }
+        elif os.name == "nt" or sys.platform.startswith("win"):
+            local_app = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
+            roaming_app = Path(os.environ.get("APPDATA") or (home / "AppData" / "Roaming"))
+            local_low = home / "AppData" / "LocalLow"
+            program_data = Path(os.environ.get("PROGRAMDATA") or r"C:\ProgramData")
+            replacements = {
+                "<?APPLICATION_DATA_LOCAL?>": str(local_app),
+                "<?APPLICATION_DATA_LOCAL_LOW?>": str(local_low),
+                "<?APPLICATION_DATA_ROAMING?>": str(roaming_app),
+                "<?DOCUMENTS?>": str(home / "Documents"),
+                "<?SAVED_GAMES?>": str(home / "Saved Games"),
+                "<?COMMON_APPLICATION_DATA?>": str(program_data),
+                "<?HOME?>": str(home),
+            }
+        else:
+            xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+            xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+            replacements = {
+                "<?XDG_DATA_HOME?>": str(xdg_data),
+                "<?XDG_CONFIG_HOME?>": str(xdg_config),
+                "<?APPLICATION_DATA_LOCAL?>": str(xdg_data),
+                "<?APPLICATION_DATA_LOCAL_LOW?>": str(xdg_data),
+                "<?APPLICATION_DATA_ROAMING?>": str(xdg_config),
+                "<?DOCUMENTS?>": str(home / "Documents"),
+                "<?SAVED_GAMES?>": str(xdg_data),
+                "<?HOME?>": str(home),
+            }
+
+    resolved = loc.template
+    for token, target in replacements.items():
+        if token in resolved:
+            resolved = resolved.replace(token, target)
+            if os.name != "nt":
+                resolved = resolved.replace("\\", "/")
+            return Path(resolved)
+
+    if resolved.startswith("~/"):
+        return Path(resolved).expanduser()
     return None
 
 
@@ -214,14 +280,26 @@ def open_cloud_session(
         raise CloudSaveError("Sign in to GOG first to use Cloud Saves.")
 
     # 1. Fetch newest Galaxy v2 build to get game's clientId & clientSecret
-    builds_url = f"https://content-system.gog.com/products/{product_id}/os/windows/builds?generation=2"
-    code, _, raw = _http_bytes(builds_url)
-    if code != 200:
-        raise CloudNotSupportedError("This game has no GOG Galaxy build with Cloud Saves.")
-    builds = _decompress_json(raw)
-    items = builds.get("items") if isinstance(builds, dict) else None
+    if runner_kind in ("wine", "proton") or os.name == "nt" or sys.platform.startswith("win"):
+        build_os_candidates = ("windows",)
+    elif sys.platform == "darwin":
+        build_os_candidates = ("osx", "windows")
+    else:
+        build_os_candidates = ("linux", "windows")
+
+    items = None
+    for os_slug in build_os_candidates:
+        builds_url = f"https://content-system.gog.com/products/{product_id}/os/{os_slug}/builds?generation=2"
+        code, _, raw = _http_bytes(builds_url)
+        if code != 200:
+            continue
+        builds = _decompress_json(raw)
+        cand_items = builds.get("items") if isinstance(builds, dict) else None
+        if cand_items:
+            items = cand_items
+            break
     if not items:
-        raise CloudNotSupportedError("This game does not support GOG Cloud Saves.")
+        raise CloudNotSupportedError("This game has no GOG Galaxy build with Cloud Saves.")
     manifest_url = str(items[0].get("link") or "")
     if not manifest_url:
         raise CloudNotSupportedError("Could not locate GOG Galaxy build manifest.")
@@ -262,7 +340,7 @@ def open_cloud_session(
     ccode, _, craw = _http_bytes(cfg_url)
     if ccode != 200:
         raise CloudNotSupportedError("GOG Cloud Saves are not configured for this game.")
-    locations = parse_cloud_locations(_decompress_json(craw), client_id)
+    locations = parse_cloud_locations(_decompress_json(craw), client_id, runner_kind=runner_kind)
     if not locations:
         raise CloudNotSupportedError("GOG Cloud Saves are not enabled for this game.")
 
@@ -291,6 +369,11 @@ def _parse_iso_time(val: str) -> float:
 def _gzip_and_md5(raw: bytes) -> tuple[bytes, str]:
     gz = gzip.compress(raw, mtime=0)
     return gz, hashlib.md5(gz).hexdigest()
+
+
+def _file_gzip_md5(path: Path) -> str:
+    _, gz_md5 = _gzip_and_md5(path.read_bytes())
+    return gz_md5
 
 
 def _file_md5(path: Path) -> str:
@@ -367,23 +450,24 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
                 continue
             rel = p.relative_to(loc.local_dir).as_posix()
             st = p.stat()
-            local_md5 = _file_md5(p)
+            local_gz_md5 = _file_gzip_md5(p)
+            local_raw_md5 = _file_md5(p)
             key = (loc.name, rel)
             if key not in by_key:
                 by_key[key] = CloudFileStatus(
                     location=loc.name,
                     rel_path=rel,
                     local_path=p,
-                    local_md5=local_md5,
+                    local_md5=local_gz_md5,
                     local_mtime=st.st_mtime,
                     action="upload",
                 )
             else:
                 entry = by_key[key]
                 entry.local_path = p
-                entry.local_md5 = local_md5
+                entry.local_md5 = local_gz_md5
                 entry.local_mtime = st.st_mtime
-                if entry.cloud_etag and entry.cloud_etag == local_md5:
+                if entry.cloud_etag and entry.cloud_etag in (local_gz_md5, local_raw_md5):
                     entry.action = "same"
                 elif abs(entry.local_mtime - entry.cloud_mtime) <= SAME_TIME_TOLERANCE:
                     entry.action = "same"
@@ -498,7 +582,7 @@ def fetch_cloud_quota(session: CloudSession) -> dict[str, Any]:
     file_count = int(hdrs.get("x-container-object-count") or 0)
     if code == 200 and raw:
         try:
-            items = json.loads(raw.decode("utf-8", errors="replace"))
+            items = _decompress_json(raw)
             if isinstance(items, list):
                 if not file_count:
                     file_count = len(items)
@@ -546,6 +630,7 @@ def auto_sync_cloud_saves(
     game_key: str,
     install_dir: str = "",
     *,
+    runner_kind: str = "native",
     mode: str = "sync",
 ) -> tuple[int, int] | None:
     """Best-effort automatic cloud save sync (on install, launch, or game exit).
@@ -562,6 +647,7 @@ def auto_sync_cloud_saves(
             product_id=product_id,
             game_key=game_key,
             install_dir=install_dir,
+            runner_kind=runner_kind,
         )
         return sync_cloud_saves(session, game_key, mode=mode)
     except Exception:

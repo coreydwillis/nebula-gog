@@ -19,6 +19,8 @@ public sealed class GogLoginWindow : Window
     private readonly string _successPrefix;
     private readonly Grid _root = new();
     private readonly TextBlock _status = new() { Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap };
+    private WebView2? _web;
+    private string? _tempDataDir;
     private bool _handled;
 
     /// <summary>The captured on_login_success redirect URL, or null if cancelled.</summary>
@@ -35,6 +37,7 @@ public sealed class GogLoginWindow : Window
         _successPrefix = successPrefix;
         Content = _root;
         Loaded += async (_, _) => await InitWebViewAsync();
+        Closed += (_, _) => CleanupWebView();
     }
 
     private async Task InitWebViewAsync()
@@ -43,8 +46,10 @@ public sealed class GogLoginWindow : Window
         {
             // Isolated, throwaway profile so a previous GOG web login never leaks in.
             var dataDir = Path.Combine(Path.GetTempPath(), "Nebula-GogLogin-" + Guid.NewGuid().ToString("N"));
+            _tempDataDir = dataDir;
             var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
             var web = new WebView2();
+            _web = web;
             _root.Children.Add(web);
             await web.EnsureCoreWebView2Async(env);
             web.CoreWebView2.NavigationStarting += OnNavigationStarting;
@@ -53,6 +58,33 @@ public sealed class GogLoginWindow : Window
         catch (Exception)
         {
             ShowBrowserFallback("Embedded sign-in needs the Microsoft Edge WebView2 Runtime, which ships with Windows 10 and 11. You can sign in with your browser instead.");
+        }
+    }
+
+    private void CleanupWebView()
+    {
+        try { _web?.Dispose(); } catch { }
+        _web = null;
+        var dir = _tempDataDir;
+        _tempDataDir = null;
+        if (!string.IsNullOrEmpty(dir))
+        {
+            _ = Task.Run(async () =>
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    try
+                    {
+                        if (Directory.Exists(dir))
+                            Directory.Delete(dir, recursive: true);
+                        break;
+                    }
+                    catch
+                    {
+                        await Task.Delay(300);
+                    }
+                }
+            });
         }
     }
 

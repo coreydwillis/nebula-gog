@@ -78,6 +78,7 @@ final class NebulaViewModel: ObservableObject {
         @Published var totalBytes: Int64 = 0
         @Published var speedBytesPerSec: Double = 0.0
         @Published var isPaused: Bool = false
+        @Published var isCancelled: Bool = false
         @Published var isDone: Bool = false
         var task: URLSessionDownloadTask? = nil
         var resumeData: Data? = nil
@@ -249,7 +250,7 @@ final class NebulaViewModel: ObservableObject {
                     self.savedViews = lib.saved_views
                     if let cfg = lib.config {
                         self.autoFetchBonusContent = cfg.auto_fetch_bonus_content ?? false
-                        if let sz = cfg.grid_thumb_size { self.thumbSize = Double(sz) }
+                        if let sz = cfg.thumbnail_size { self.thumbSize = Double(sz) }
                         if let cols = cfg.details_columns { self.detailsColumns = Set(cols) }
                         if let th = cfg.theme { self.theme = th }
                     }
@@ -1132,6 +1133,7 @@ final class NebulaViewModel: ObservableObject {
         entry.task = task
         entry.openWhenDone = openWhenDone
         entry.isPaused = false
+        entry.isCancelled = false
         entry.isDone = false
         entry.didFail = false
         entry.lastSampleTime = Date()
@@ -1171,6 +1173,15 @@ final class NebulaViewModel: ObservableObject {
         var movedDest: URL? = nil
         var movedName: String = ""
         var moveError: Error? = err
+        if moveError == nil,
+           let httpResp = resp as? HTTPURLResponse,
+           !(200...299).contains(httpResp.statusCode) {
+            moveError = NSError(
+                domain: "NebulaDownload",
+                code: httpResp.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(httpResp.statusCode)"]
+            )
+        }
         if moveError == nil, let tmpUrl {
             let fname = resp?.suggestedFilename ?? "\(entry.id).bin"
             let dir = URL(fileURLWithPath: entry.destDir)
@@ -1190,7 +1201,7 @@ final class NebulaViewModel: ObservableObject {
             entry.observation?.invalidate()
             entry.observation = nil
             entry.task = nil
-            if entry.isPaused { return }
+            if entry.isPaused || entry.isCancelled || entry.status == "Cancelled" { return }
             if let moveError {
                 entry.status = "Failed: \(moveError.localizedDescription)"
                 entry.didFail = true
@@ -1293,6 +1304,7 @@ final class NebulaViewModel: ObservableObject {
         entry.didFail = false
         entry.isDone = false
         entry.isPaused = false
+        entry.isCancelled = false
         startResumableDownload(entry, openWhenDone: entry.openWhenDone)
     }
 
@@ -1339,6 +1351,7 @@ final class NebulaViewModel: ObservableObject {
 
     func cancelDownload(_ entry: ResumableDownloadEntry) {
         entry.isPaused = false
+        entry.isCancelled = true
         entry.isDone = true
         entry.speedBytesPerSec = 0
         entry.status = "Cancelled"

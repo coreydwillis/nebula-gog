@@ -106,6 +106,7 @@ def track_process_playtime(
     product_id: int = 0,
     game_title: str = "",
     install_dir: str = "",
+    runner_kind: str = "native",
     on_cloud_synced: Any = None,
     on_finished: Any = None,
 ) -> None:
@@ -144,7 +145,11 @@ def track_process_playtime(
                 from .cloud_saves import auto_sync_cloud_saves
 
                 res = auto_sync_cloud_saves(
-                    product_id, game_key, install_dir, mode="sync"
+                    product_id,
+                    game_key,
+                    install_dir,
+                    runner_kind=runner_kind,
+                    mode="sync",
                 )
                 if res is not None:
                     up, down = res

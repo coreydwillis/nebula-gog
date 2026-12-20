@@ -1614,7 +1614,11 @@ class LauncherWindow(Adw.ApplicationWindow):
         def worker() -> None:
             if do_sync:
                 auto_sync_cloud_saves(
-                    entry.product_id, entry.key, entry.install_dir, mode="sync"
+                    entry.product_id,
+                    entry.key,
+                    entry.install_dir,
+                    runner_kind=entry.runner_kind,
+                    mode="sync",
                 )
             try:
                 um = get_user_meta(entry.key)
@@ -1631,6 +1635,7 @@ class LauncherWindow(Adw.ApplicationWindow):
                     product_id=entry.product_id,
                     game_title=entry.title,
                     install_dir=entry.install_dir,
+                    runner_kind=entry.runner_kind,
                     on_cloud_synced=lambda up, down: (
                         GLib.idle_add(
                             self.show_toast,

@@ -207,9 +207,9 @@ def _cmd_exchange_code(args: argparse.Namespace) -> Any:
 
 
 def _cmd_sign_out(_args: argparse.Namespace) -> Any:
-    clear_tokens()
     clear_cached_remote_games()
-    return {"signed_in": False}
+    clear_tokens()
+    return {"signed_in": load_tokens() is not None}
 
 
 def _cmd_library(args: argparse.Namespace) -> Any:
@@ -280,12 +280,20 @@ def _cmd_game_details(args: argparse.Namespace) -> Any:
         f_rev = pool.submit(fetch_game_reviews, pid) if pid else None
         f_bld = pool.submit(fetch_game_builds, pid) if pid else None
 
-        meta = f_meta.result() if f_meta else None
-        account = f_acc.result() if f_acc else None
-        achs = f_achs.result() if f_achs else []
-        stats, leaderboards = f_stats.result() if f_stats else ([], [])
-        reviews = f_rev.result() if f_rev else None
-        builds = f_bld.result() if f_bld else []
+        def _safe_res(fut: Any, default: Any) -> Any:
+            if not fut:
+                return default
+            try:
+                return fut.result()
+            except Exception:
+                return default
+
+        meta = _safe_res(f_meta, None)
+        account = _safe_res(f_acc, None)
+        achs = _safe_res(f_achs, [])
+        stats, leaderboards = _safe_res(f_stats, ([], []))
+        reviews = _safe_res(f_rev, None)
+        builds = _safe_res(f_bld, [])
 
     return {
         "store": asdict(meta) if meta else None,
@@ -373,7 +381,16 @@ def _cmd_apply_build(args: argparse.Namespace) -> Any:
     if not chosen:
         raise RuntimeError(f"Build {args.build_id} not found for product {args.product_id}.")
     dest = Path(args.dest_dir).expanduser()
-    apply_galaxy_build(chosen, dest)
+    res = apply_galaxy_build(chosen, dest)
+    if not isinstance(res, dict) or not res.get("ok"):
+        err = res.get("error") if isinstance(res, dict) else "Failed to apply Galaxy build."
+        return {
+            "ok": False,
+            "error": str(err or "Failed to apply Galaxy build."),
+            "build_id": chosen.build_id,
+            "version_name": chosen.version_name,
+            "dest_dir": str(dest),
+        }
     set_pinned_build(f"gog-{int(args.product_id)}", chosen)
     return {"ok": True, "build_id": chosen.build_id, "version_name": chosen.version_name, "dest_dir": str(dest)}
 
@@ -889,7 +906,13 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
             runner_path = rec["runner_path"]
         exe_relpath = rec.get("exe_relpath") or ""
     if pid_num:
-        auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
+        auto_sync_cloud_saves(
+            pid_num,
+            args.game_key,
+            args.install_dir,
+            runner_kind=runner_kind,
+            mode="sync",
+        )
     gdir = Path(args.install_dir) if args.install_dir else None
     companion = should_launch_with_companion(title, args.game_key, pid_num, game_dir=gdir) if title else None
     if companion is not None:
@@ -926,7 +949,13 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
                 report_playing_presence(pid_num, title, playing=False)
             if elapsed >= 60:
                 push_cloud_playtime_session(pid_num, start_iso, end_iso)
-            synced = auto_sync_cloud_saves(pid_num, args.game_key, args.install_dir, mode="sync")
+            synced = auto_sync_cloud_saves(
+                pid_num,
+                args.game_key,
+                args.install_dir,
+                runner_kind=runner_kind,
+                mode="sync",
+            )
         return {
             "pid": proc.pid,
             "elapsed_seconds": int(elapsed),
@@ -939,6 +968,7 @@ def _cmd_launch(args: argparse.Namespace) -> Any:
         product_id=pid_num,
         game_title=title,
         install_dir=args.install_dir,
+        runner_kind=runner_kind,
     )
     return {"pid": proc.pid}
 
