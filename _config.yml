@@ -1,0 +1,81 @@
+title: "Nebula"
+description: "Browse, install and play your GOG games on Linux, Steam Deck, Mac and Windows, with cloud saves, achievements and Steam shortcuts."
+url: "https://coreydwillis.github.io"
+baseurl: "/nebula-gog"
+repo_url: "https://github.com/coreydwillis/nebula-gog"
+releases_url: "https://github.com/coreydwillis/nebula-gog/releases/latest"
+icon: "/assets/icon.svg"
+social_image: "/docs/images/nebula-grid-dark.png"
+footer: "Nebula is GPL-3.0-or-later. Independent project, not affiliated with GOG"
+
+# Sidebar links, in order.
+nav:
+  - heading: "Use Nebula"
+    links:
+      - name: "Home"
+        url: "/"
+      - name: "Getting Started"
+        url: "/docs/getting-started.html"
+      - name: "Features"
+        url: "/docs/features.html"
+      - name: "Recommended Enhancements"
+        url: "/docs/companions.html"
+      - name: "Troubleshooting"
+        url: "/docs/troubleshooting.html"
+  - heading: "How It Works"
+    links:
+      - name: "Overview"
+        url: "/docs/how-it-works.html"
+      - name: "All Docs"
+        url: "/docs/"
+      - name: "Development"
+        url: "/docs/development.html"
+      - name: "Roadmap"
+        url: "/docs/roadmap.html"
+      - name: "Credits"
+        url: "/CREDITS.html"
+  - heading: "Related Projects"
+    links:
+      - name: "Psychonauts Launcher"
+        url: "https://coreydwillis.github.io/psychonauts-launcher/"
+      - name: "psycoopdx"
+        url: "https://coreydwillis.github.io/psycoopdx/"
+      - name: "Dark Corners of the Earth Launcher"
+        url: "https://coreydwillis.github.io/DCotE-Launcher/"
+      - name: "Linux &amp; Bazzite Configs"
+        url: "https://coreydwillis.github.io/my-linux-configs/"
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+
+plugins:
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+
+relative_links:
+  enabled: true
+  collections: true
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+  collections: true
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+
+# Links to these go to the file on GitHub instead.
+exclude:
+  - nebula
+  - nebula_app/
+  - packaging/
+  - parity/
+  - platforms/
+  - scripts/
+  - tests/
+  - .github/
