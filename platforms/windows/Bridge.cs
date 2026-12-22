@@ -108,6 +108,8 @@ public sealed class SavedViewRecord
 public sealed class ConfigRecord
 {
     [JsonPropertyName("auto_fetch_bonus_content")] public bool AutoFetchBonusContent { get; set; }
+    [JsonPropertyName("auto_cloud_sync")] public bool AutoCloudSync { get; set; } = true;
+    [JsonPropertyName("enable_notifications")] public bool EnableNotifications { get; set; } = true;
     [JsonPropertyName("thumbnail_size")] public int GridThumbSize { get; set; } = 220;
     [JsonPropertyName("view_mode")] public string ViewMode { get; set; } = "grid";
     [JsonPropertyName("sort_by")] public string SortBy { get; set; } = "installed";

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -252,6 +253,16 @@ class DownloadManager:
         threading.Thread(target=self._run_download, args=(task,), daemon=True).start()
 
     def _run_download(self, task: DownloadTask) -> None:
+        try:
+            self._download(task)
+        except Exception as exc:
+            # Setup can fail before opening a response (permissions or expired login).
+            task.status = "failed"
+            task.error = str(exc)
+            task.speed_bps = 0.0
+            self._notify(task)
+
+    def _download(self, task: DownloadTask) -> None:
         task.status = "downloading"
         task.speed_bps = 0.0
         self._notify(task)
@@ -314,10 +325,19 @@ class DownloadManager:
                 part_path = dest_dir / (task.filename + ".part")
 
                 content_len = int(resp.headers.get("Content-Length") or 0)
-                if status_code == 206 and existing_bytes > 0:
+                if status_code == 206:
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", resp.headers.get("Content-Range", ""))
+                    if not match:
+                        raise ValueError("Download server returned an invalid Content-Range.")
+                    start, end, size = map(int, match.groups())
+                    if start != existing_bytes or end < start or end >= size or end + 1 != size:
+                        raise ValueError("Download server returned an unexpected byte range.")
+                    if content_len and content_len != end - start + 1:
+                        raise ValueError("Download size does not match Content-Range.")
+                    content_len = end - start + 1
                     mode = "ab"
                     task.downloaded_bytes = existing_bytes
-                    task.total_bytes = existing_bytes + content_len if content_len > 0 else task.total_bytes
+                    task.total_bytes = size
                 else:
                     mode = "wb"
                     task.downloaded_bytes = 0
@@ -357,6 +377,8 @@ class DownloadManager:
                             bytes_since_tick = 0
                             self._notify(task)
 
+                if task.total_bytes and task.downloaded_bytes != task.total_bytes:
+                    raise IOError("Download was interrupted or its size changed. Retry to resume.")
                 os.replace(part_path, dest_path)
                 task.dest_path = str(dest_path)
                 task.status = "completed"

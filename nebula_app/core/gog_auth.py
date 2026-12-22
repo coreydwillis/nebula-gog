@@ -717,5 +717,7 @@ def download_installer(
                 downloaded += len(chunk)
                 if on_progress:
                     on_progress(downloaded, total, filename)
+        if total and downloaded != total:
+            raise GogAuthError("Download was interrupted or its size changed. Retry the download.")
         os.replace(part_path, dest_path)
         return dest_path

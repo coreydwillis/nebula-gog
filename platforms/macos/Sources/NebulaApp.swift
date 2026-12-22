@@ -1185,11 +1185,14 @@ final class NebulaViewModel: ObservableObject {
         if moveError == nil, let tmpUrl {
             let fname = resp?.suggestedFilename ?? "\(entry.id).bin"
             let dir = URL(fileURLWithPath: entry.destDir)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let dest = dir.appendingPathComponent(fname)
-            try? FileManager.default.removeItem(at: dest)
             do {
-                try FileManager.default.moveItem(at: tmpUrl, to: dest)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    _ = try FileManager.default.replaceItemAt(dest, withItemAt: tmpUrl)
+                } else {
+                    try FileManager.default.moveItem(at: tmpUrl, to: dest)
+                }
                 movedDest = dest
                 movedName = fname
             } catch {
