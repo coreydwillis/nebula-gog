@@ -110,6 +110,13 @@ class MetalCompatTests(unittest.TestCase):
         p = Path("/tmp/setup_9_years_of_shadows_v1.0.41_(64bit)_(82340).exe")
         self.assertEqual(library._pretty_title(p), "9 Years Of Shadows")
 
+    def test_pretty_title_handles_long_numeric_sequences_without_backtracking(self) -> None:
+        # A non-suffix at the end used to force exponential regex backtracking.
+        name = "setup_game" + "_0" * 5000 + "_bonus"
+        self.assertEqual(library._pretty_title(Path(name + ".exe")),
+                         name.removeprefix("setup_").replace("_", " ").title())
+        self.assertEqual(library._pretty_title(Path("setup_game_v1.2_0_(64bit)_(123)_gog.exe")), "Game")
+
     def test_cloud_quota_and_conflicts_and_social_helpers(self) -> None:
         sess = cloud_saves.CloudSession(
             product_id=123,

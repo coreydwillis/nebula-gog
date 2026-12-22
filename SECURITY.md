@@ -6,8 +6,8 @@ Only the latest release of Nebula receives security updates.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.3.x   | Yes       |
-| < 0.3.0 | No        |
+| Latest release | Yes |
+| Older releases | No |
 
 ## Reporting a Vulnerability
 
