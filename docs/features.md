@@ -1,12 +1,14 @@
 # Features
 
-## Game pages
+## Cloud save conflicts
 
 When local and cloud saves differ but have equal or closely spaced timestamps,
 automatic sync defers the transfer. Open **GOG Cloud Saves** and choose **Upload**
 to keep the local copy or **Download** to keep the cloud copy. Timestamps alone
 cannot establish identical contents. Local backups use separate directories for
 each replacement, including multiple replacements within the same second.
+
+## Game pages
 
 Linux, macOS, and Windows follow the same game page hierarchy: artwork and primary
 actions, compatibility information where applicable, About This Game with trailers
