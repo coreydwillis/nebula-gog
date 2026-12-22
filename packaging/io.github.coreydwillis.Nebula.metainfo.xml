@@ -55,6 +55,12 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.12" date="2026-12-22">
+      <description>
+        <p>Keeps late token refreshes, profile updates, library replies, and detail caches associated with their original account.</p>
+        <p>Serializes account updates across bridge processes and discards stale native interface responses after account changes.</p>
+      </description>
+    </release>
     <release version="1.0.11" date="2026-12-22">
       <description>
         <p>Preserves differing cloud saves when timestamps are ambiguous, handles server timestamps as UTC, and keeps rapid backups separate.</p>

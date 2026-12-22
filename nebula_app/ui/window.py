@@ -2054,6 +2054,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def open_login_dialog(self) -> None:
         def on_success(tokens) -> None:
+            self._invalidate_account_detail()
             self._enter_main()
             self._refresh_menu()
             who = f"Signed in as {tokens.username}" if tokens.username else "Signed in to GOG"
@@ -2064,9 +2065,18 @@ class LauncherWindow(Adw.ApplicationWindow):
         dlg = LoginDialog(self, on_success=on_success)
         dlg.present()
 
+    def _invalidate_account_detail(self) -> None:
+        self.detail_view._load_gen += 1
+        self.detail_view.entry = None
+        self.detail_view._clear_box(self.detail_view.body)
+        if self.nav_view.get_visible_page() == self.detail_nav_page:
+            self.nav_view.pop()
+        self._close_docked_chat()
+
     def switch_gog_account(self, user_id: str) -> None:
         try:
             tok = switch_account(user_id)
+            self._invalidate_account_detail()
             self.remote_games = load_cached_remote_games()
             self._refresh_menu()
             self.reload_library()
@@ -2077,6 +2087,7 @@ class LauncherWindow(Adw.ApplicationWindow):
 
     def sign_out(self) -> None:
         clear_tokens()
+        self._invalidate_account_detail()
         self.remote_games = load_cached_remote_games() if load_tokens() else []
         self._refresh_menu()
         self.reload_library()
@@ -2095,26 +2106,33 @@ class LauncherWindow(Adw.ApplicationWindow):
             self.show_toast("Syncing GOG library…")
 
         def worker() -> None:
+            owner_id = ""
             try:
                 tokens = ensure_valid_tokens()
                 if not tokens:
                     GLib.idle_add(self._on_sync_done, None, "Sign in to GOG first." if not silent else "", silent)
                     return
+                owner_id = tokens.user_id
                 games = fetch_owned_games(tokens)
-                save_cached_remote_games(games)
+                save_cached_remote_games(games, user_id=owner_id)
                 try:
                     merge_cloud_playtime(fetch_cloud_playtime(tokens))
                 except Exception:
                     pass
-                GLib.idle_add(self._on_sync_done, games, "", silent)
+                GLib.idle_add(self._on_sync_done, games, "", silent, owner_id)
             except Exception as exc:
-                GLib.idle_add(self._on_sync_done, None, str(exc), silent)
+                GLib.idle_add(self._on_sync_done, None, str(exc), silent, owner_id)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_sync_done(self, games: list[RemoteGame] | None, err: str, silent: bool = False) -> bool:
+    def _on_sync_done(self, games: list[RemoteGame] | None, err: str, silent: bool = False, owner_id: str | None = None) -> bool:
         self._syncing = False
         self.sync_btn.set_sensitive(True)
+        current = load_tokens()
+        if owner_id is not None and owner_id != (current.user_id if current else ""):
+            if current:
+                self.sync_gog_library(silent=True)
+            return False
         if games is not None:
             old_sig = [(g.product_id, g.title, g.cover_url, g.category) for g in self.remote_games]
             new_sig = [(g.product_id, g.title, g.cover_url, g.category) for g in games]

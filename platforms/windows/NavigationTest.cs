@@ -83,5 +83,13 @@ public partial class MainWindow
                 Check(GamePage.Visibility == Visibility.Collapsed, $"{mode}: stale refresh reopened the page");
             }
         }
+        // Exercise the real refresh handler with deliberately reversed response order.
+        var delayed = new TaskCompletionSource<LibraryResponse>();
+        var oldLoad = RefreshAsync(false, Task.FromResult(new AuthStatusResponse()), delayed.Task);
+        await RefreshAsync(false, Task.FromResult(new AuthStatusResponse()),
+            Task.FromResult(new LibraryResponse { Games = [new GameRecord { Key = "new-account", Title = "Current Account" }] }));
+        delayed.SetResult(new LibraryResponse { Games = [new GameRecord { Key = "old-account", Title = "Previous Account" }] });
+        await oldLoad;
+        Check(_allGames.Count == 1 && _allGames[0].Key == "new-account", "Late library response replaced the current account");
     }
 }

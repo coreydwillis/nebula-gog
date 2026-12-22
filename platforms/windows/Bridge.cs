@@ -134,6 +134,7 @@ public sealed class AccountRecord
 
 public sealed class AuthStatusResponse
 {
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
     [JsonPropertyName("signed_in")] public bool SignedIn { get; set; }
     [JsonPropertyName("username")] public string Username { get; set; } = "";
     [JsonPropertyName("accounts")] public List<AccountRecord> Accounts { get; set; } = new();

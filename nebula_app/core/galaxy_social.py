@@ -219,6 +219,7 @@ def parse_friends_and_presence(
 
 def _sync_galaxy_user_id(tok: GogTokens) -> bool:
     """Backfills or repairs tok.user_id with galaxyUserId from GOG userData."""
+    previous_user_id = tok.user_id or tok.username or "default"
     info = fetch_user_info(tok)
     uid_val = str(info.get("galaxyUserId") or info.get("userId") or "")
     changed = False
@@ -229,7 +230,7 @@ def _sync_galaxy_user_id(tok: GogTokens) -> bool:
         tok.username = str(info["username"])
         changed = True
     if changed:
-        save_tokens(tok)
+        save_tokens(tok, activate=False, previous_user_id=previous_user_id)
     return changed
 
 
