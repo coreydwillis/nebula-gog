@@ -571,6 +571,7 @@ final class NebulaViewModel: ObservableObject {
 
     func sendChat() {
         guard let friend = activeChatFriend else { return }
+        let revision = accountRevision
         let msg = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !msg.isEmpty else { return }
         chatDraft = ""
@@ -580,7 +581,10 @@ final class NebulaViewModel: ObservableObject {
                 ["chat-history", friend.user_id, "--friend-name", friend.username],
                 as: ChatHistoryPayload.self
             )
-            await MainActor.run { self.chatMessages = res?.messages ?? [] }
+            await MainActor.run {
+                guard self.accountRevision == revision, self.activeChatFriend?.user_id == friend.user_id else { return }
+                self.chatMessages = res?.messages ?? []
+            }
         }
     }
 
