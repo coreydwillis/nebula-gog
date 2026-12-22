@@ -54,7 +54,7 @@ jobs:
           desktop-file-validate packaging/*.desktop
       - name: Launch the GTK application and inspect the rendered window
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" bash scripts/test_linux_ui.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gtk-ui
@@ -92,7 +92,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Navigation test failed" }
           python scripts/check_snapshots.py $folder
           if ($LASTEXITCODE -ne 0) { throw "Capture validation failed" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wpf-ui
           path: ${{ runner.temp }}/nebula-ui/*.png
