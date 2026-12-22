@@ -1,8 +1,10 @@
 """Self-update and GitHub release version checking for Nebula."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -15,10 +17,11 @@ from .. import VERSION
 from .companions import is_version_outdated
 from .config import _atomic_write_json, current_os, data_dir, nebula_downloads_dir
 from .runner import in_flatpak, wrap_host_command
+from .network import open_https, require_https
 
 NEBULA_REPO = "coreydwillis/nebula-gog"
 RELEASES_URL = f"https://api.github.com/repos/{NEBULA_REPO}/releases?per_page=10"
-USER_AGENT = f"Nebula/{VERSION} (Linux)"
+USER_AGENT = f"Nebula/{VERSION} ({current_os()})"
 
 
 @dataclass
@@ -30,6 +33,8 @@ class ReleaseUpdate:
     asset_name: str = ""
     asset_url: str = ""
     prerelease: bool = False
+    asset_sha256: str = ""
+    asset_size: int = 0
 
 
 def _update_state_path() -> Path:
@@ -76,6 +81,7 @@ def parse_latest_release(
 ) -> ReleaseUpdate | None:
     """Returns a ReleaseUpdate if a newer release exists in the GitHub API list."""
     want_suffix = (asset_suffix or _desired_asset_suffix()).lower()
+    latest = None
     for rel in releases:
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
@@ -86,10 +92,14 @@ def parse_latest_release(
         if not tag:
             continue
         if not is_version_outdated(current_tag, tag):
-            return None
+            continue
+        if latest and not is_version_outdated(latest.tag, tag):
+            continue
 
         asset_name = ""
         asset_url = ""
+        asset_sha256 = ""
+        asset_size = 0
         for asset in rel.get("assets") or []:
             if not isinstance(asset, dict):
                 continue
@@ -98,9 +108,15 @@ def parse_latest_release(
             if name.lower().endswith(want_suffix) and dl:
                 asset_name = name
                 asset_url = dl
+                digest = str(asset.get("digest") or "")
+                if re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+                    asset_sha256 = digest[7:].lower()
+                size = asset.get("size")
+                if type(size) is int and size > 0:
+                    asset_size = size
                 break
 
-        return ReleaseUpdate(
+        latest = ReleaseUpdate(
             tag=tag,
             title=str(rel.get("name") or f"Nebula {tag}"),
             notes=str(rel.get("body") or "").strip(),
@@ -108,8 +124,10 @@ def parse_latest_release(
             asset_name=asset_name,
             asset_url=asset_url,
             prerelease=is_pre,
+            asset_sha256=asset_sha256,
+            asset_size=asset_size,
         )
-    return None
+    return latest
 
 
 def check_for_update(include_prereleases: bool = True) -> ReleaseUpdate | None:
@@ -118,7 +136,7 @@ def check_for_update(include_prereleases: bool = True) -> ReleaseUpdate | None:
         RELEASES_URL,
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with open_https(req, timeout=15) as resp:
         releases = json.loads(resp.read().decode("utf-8"))
     if not isinstance(releases, list):
         return None
@@ -129,8 +147,22 @@ def check_for_update(include_prereleases: bool = True) -> ReleaseUpdate | None:
     )
 
 
+def _validate_update_asset(update: ReleaseUpdate) -> None:
+    try:
+        require_https(update.asset_url)
+    except ValueError:
+        raise RuntimeError("Refusing to download update without a valid HTTPS URL.") from None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", update.asset_name):
+        raise RuntimeError("The update package filename is unsafe.")
+    if (not re.fullmatch(r"[0-9a-fA-F]{64}", update.asset_sha256)
+            or type(update.asset_size) is not int or update.asset_size <= 0):
+        raise RuntimeError("This release has no valid package checksum and size. Open its release page to update manually.")
+
+
 def can_self_install(update: ReleaseUpdate) -> bool:
-    if not update.asset_url:
+    try:
+        _validate_update_asset(update)
+    except RuntimeError:
         return False
     lower = update.asset_name.lower()
     if in_flatpak() and lower.endswith(".flatpak"):
@@ -177,10 +209,7 @@ def apply_self_update(
     cancel_event: threading.Event | None = None,
 ) -> str:
     """Downloads and installs a Nebula update (Flatpak, AppImage, macOS DMG, or Windows ZIP)."""
-    if not update.asset_url:
-        raise RuntimeError("No downloadable package was attached to this release.")
-    if not update.asset_url.startswith("https://"):
-        raise RuntimeError("Refusing to download update over non-HTTPS URL.")
+    _validate_update_asset(update)
 
     stage_parent = nebula_downloads_dir()
     stage_parent.mkdir(parents=True, exist_ok=True)
@@ -188,9 +217,13 @@ def apply_self_update(
     with tempfile.TemporaryDirectory(prefix=".nebula-update-", dir=str(stage_parent)) as tmp:
         dest = Path(tmp) / update.asset_name
         req = urllib.request.Request(update.asset_url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            total = int(resp.headers.get("Content-Length") or 0)
+        with open_https(req, timeout=30) as resp:
+            length = resp.headers.get("Content-Length")
+            if length is not None and int(length) != update.asset_size:
+                raise RuntimeError("Update package size does not match the release metadata.")
+            total = update.asset_size
             done = 0
+            digest = hashlib.sha256()
             with open(dest, "wb") as out:
                 while True:
                     if cancel_event and cancel_event.is_set():
@@ -198,10 +231,18 @@ def apply_self_update(
                     chunk = resp.read(128 * 1024)
                     if not chunk:
                         break
-                    out.write(chunk)
                     done += len(chunk)
+                    if done > total:
+                        raise RuntimeError("Update package exceeds its expected size.")
+                    digest.update(chunk)
+                    out.write(chunk)
                     if on_progress and total > 0:
                         on_progress(0.7 * (done / total), f"Downloading Nebula {update.tag}…")
+
+        if done != total or digest.hexdigest() != update.asset_sha256.lower():
+            raise RuntimeError("Update package verification failed. Nothing was installed; try downloading again.")
+        if cancel_event and cancel_event.is_set():
+            raise RuntimeError("Update cancelled.")
 
         if in_flatpak() and update.asset_name.lower().endswith(".flatpak"):
             if on_progress:
@@ -330,11 +371,7 @@ def apply_self_update(
 
             if on_progress:
                 on_progress(0.8, f"Extracting Nebula {update.tag}…")
-            extract_root = stage_parent / f"Nebula-Update-{update.tag}"
-            if extract_root.exists():
-                import shutil
-
-                shutil.rmtree(extract_root, ignore_errors=True)
+            extract_root = Path(tempfile.mkdtemp(prefix="Nebula-Update-", dir=str(stage_parent)))
             with zipfile.ZipFile(dest, "r") as zf:
                 _safe_extract_zip(zf, extract_root)
             app_dir = os.environ.get("NEBULA_APP_DIR", "").strip()

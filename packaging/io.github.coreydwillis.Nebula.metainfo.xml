@@ -55,6 +55,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.13" date="2026-12-22">
+      <description>
+        <p>Verify self-update package SHA-256 and size before installation, publish checksums for all release assets, and select the newest eligible release regardless of API ordering.</p>
+      </description>
+    </release>
     <release version="1.0.12" date="2026-12-22">
       <description>
         <p>Keeps late token refreshes, profile updates, library replies, and detail caches associated with their original account.</p>

@@ -96,10 +96,13 @@ jobs:
     needs: [linux, macos, windows]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
+      - name: Generate checksums for every release asset
+        run: python3 scripts/release_checksums.py dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

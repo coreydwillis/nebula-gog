@@ -58,8 +58,19 @@ an interactive login step.
 4. Mark the pull request ready and merge the tested commit. Use an administrator
    merge only within the maintainer's authorization; do not waive failed checks.
 5. Tag the merged commit, wait for Release to finish, and verify all expected
-   packages exist on GitHub. Record any signing and live-testing limitations in
+   packages and `SHA256SUMS` exist on GitHub. Download the assets and verify the
+   manifest against their contents. Record any signing and live-testing limitations in
    release notes. Do not call a failed or partial package build a complete release.
+
+Starting with 1.0.13, Nebula verifies self-update downloads against the SHA-256
+digest and size supplied by the fixed GitHub Releases API before installation.
+Missing integrity metadata disables automatic installation; the release page
+remains available for manual updates. HTTPS redirects must remain HTTPS. Every
+new release also includes `SHA256SUMS` for all package formats and sidecar files.
+These checks depend on trusted GitHub metadata and do not replace developer
+signing, Authenticode, or macOS notarization. See GitHub's
+[release asset response](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)
+for the `digest` and `size` fields.
 
 See [GOG API coverage](gog-api-coverage.md) for integration coverage and remaining
 validation work, and [GitHub's CodeQL workflow reference](https://docs.github.com/en/code-security/reference/code-scanning/workflow-configuration-options)
