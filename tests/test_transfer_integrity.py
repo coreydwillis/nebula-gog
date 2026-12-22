@@ -67,6 +67,14 @@ class TestDownloadIntegrity(unittest.TestCase):
             self.assertEqual(task.status, "completed")
             self.assertEqual((Path(folder) / "game.bin").read_bytes(), b"abcdef")
 
+    def test_initial_partial_response_replaces_stale_part_instead_of_appending(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "game.bin.part").write_bytes(b"stale")
+            task, _ = self.run_download(folder, Response(b"abcdef", status=206,
+                **{"Content-Length": "6", "Content-Range": "bytes 0-5/6"}))
+            self.assertEqual(task.status, "completed")
+            self.assertEqual((Path(folder) / "game.bin").read_bytes(), b"abcdef")
+
     def test_destination_setup_failure_notifies_failed_state(self):
         with tempfile.TemporaryDirectory() as folder:
             dest = Path(folder) / "not-a-directory"

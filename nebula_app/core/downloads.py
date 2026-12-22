@@ -335,7 +335,7 @@ class DownloadManager:
                     if content_len and content_len != end - start + 1:
                         raise ValueError("Download size does not match Content-Range.")
                     content_len = end - start + 1
-                    mode = "ab"
+                    mode = "ab" if existing_bytes > 0 else "wb"
                     task.downloaded_bytes = existing_bytes
                     task.total_bytes = size
                 else:

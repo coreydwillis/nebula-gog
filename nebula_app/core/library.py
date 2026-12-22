@@ -78,12 +78,14 @@ def make_game_key(title: str, product_id: int = 0) -> str:
 def _pretty_title(path: Path) -> str:
     stem = path.stem
     stem = re.sub(r"^(gog_|setup_)", "", stem, flags=re.IGNORECASE)
-    stem = re.sub(
-        r"(?:_v?[0-9][0-9._-]*|_\((?:32|64)bit\)|_\([0-9]+\)|_gog)+$",
-        "",
-        stem,
-        flags=re.IGNORECASE,
-    )
+    # Check each suffix token once; overlapping repeated regex groups can stall
+    # library scanning on installer names containing long numeric sequences.
+    parts = stem.split("_")
+    suffix = re.compile(r"(?:v?[0-9][0-9.-]*|\((?:32|64)bit\)|\([0-9]+\)|gog)", re.IGNORECASE)
+    end = len(parts)
+    while end > 1 and suffix.fullmatch(parts[end - 1]):
+        end -= 1
+    stem = "_".join(parts[:end])
     return stem.replace("_", " ").strip().title() or path.stem
 
 
