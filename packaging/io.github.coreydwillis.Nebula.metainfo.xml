@@ -55,6 +55,12 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.11" date="2026-12-22">
+      <description>
+        <p>Preserves differing cloud saves when timestamps are ambiguous, handles server timestamps as UTC, and keeps rapid backups separate.</p>
+        <p>Rechecks save-folder containment before transfers and rejects invalid cloud file listings.</p>
+      </description>
+    </release>
     <release version="1.0.10" date="2026-12-22">
       <description>
         <p>Enforces HTTPS and credential boundaries on GOG requests and redirects, and scopes native multipart download authentication to each file.</p>

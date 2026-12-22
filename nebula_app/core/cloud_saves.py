@@ -43,6 +43,10 @@ class CloudNotSupportedError(CloudSaveError):
     """Raised when GOG does not have cloud saves enabled for a game."""
 
 
+class CloudConflictError(CloudSaveError):
+    """Raised before any transfers when a sync needs an explicit conflict choice."""
+
+
 @dataclass
 class CloudLocation:
     name: str
@@ -60,6 +64,7 @@ class CloudFileStatus:
     local_md5: str = ""
     local_mtime: float = 0.0
     action: str = "same"  # "same" | "download" | "upload" | "conflict"
+    cloud_exists: bool = False
 
 
 @dataclass
@@ -365,7 +370,10 @@ def _parse_iso_time(val: str) -> float:
         return 0.0
     try:
         clean = val.strip().replace("Z", "+00:00")
-        return datetime.datetime.fromisoformat(clean).timestamp()
+        parsed = datetime.datetime.fromisoformat(clean)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        return parsed.timestamp()
     except ValueError:
         return 0.0
 
@@ -413,7 +421,7 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
     elif code == 200:
         cloud_items = _decompress_json(raw)
         if not isinstance(cloud_items, list):
-            cloud_items = []
+            raise CloudSaveError("GOG Cloud Storage returned an invalid file listing.")
     else:
         raise CloudSaveError(f"Could not list GOG Cloud Storage (HTTP {code}).")
 
@@ -443,6 +451,7 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
             cloud_etag=str(item.get("hash") or "").strip('"').lower(),
             cloud_mtime=_parse_iso_time(str(item.get("last_modified") or "")),
             action="download",
+            cloud_exists=True,
         )
 
     # Scan local directories
@@ -475,8 +484,8 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
                 entry.local_mtime = st.st_mtime
                 if entry.cloud_etag and entry.cloud_etag in (local_gz_md5, local_raw_md5):
                     entry.action = "same"
-                elif abs(entry.local_mtime - entry.cloud_mtime) <= SAME_TIME_TOLERANCE:
-                    entry.action = "same"
+                elif entry.cloud_mtime <= 0 or abs(entry.local_mtime - entry.cloud_mtime) <= SAME_TIME_TOLERANCE:
+                    entry.action = "conflict"
                 elif entry.local_mtime > entry.cloud_mtime:
                     entry.action = "upload"
                 else:
@@ -490,12 +499,32 @@ def _backup_local_file(game_key: str, rel_path: str, local_path: Path) -> None:
         return
     stamp = time.strftime("%Y%m%d-%H%M%S")
     safe_key = re.sub(r"[^A-Za-z0-9._-]+", "_", game_key).strip("._") or "game"
-    backup_root = data_dir() / "cloud_backups" / safe_key / stamp
+    backup_parent = data_dir() / "cloud_backups" / safe_key
+    backup_parent.mkdir(parents=True, exist_ok=True)
+    backup_root = Path(tempfile.mkdtemp(prefix=f"{stamp}-", dir=backup_parent))
     dest = _safe_subpath(backup_root, rel_path)
     if dest is None:
-        return
+        raise CloudSaveError("Could not create a contained cloud save backup.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(local_path, dest)
+
+
+def _is_cloud_conflict(f: CloudFileStatus, window_seconds: float = 120.0) -> bool:
+    if f.action == "same" or not f.local_path or not f.local_path.is_file():
+        return False
+    if not (f.cloud_exists or f.cloud_etag):
+        return False
+    return f.action == "conflict" or (
+        f.cloud_mtime > 0 and abs(f.local_mtime - f.cloud_mtime) <= window_seconds
+    )
+
+
+def _transfer_local_path(session: CloudSession, f: CloudFileStatus) -> Path:
+    location = next((loc for loc in session.locations if loc.name == f.location), None)
+    target = _safe_subpath(location.local_dir, f.rel_path) if location and location.local_dir else None
+    if target is None or f.local_path is None or f.local_path.resolve() != target:
+        raise CloudSaveError(f"Save path is outside its configured folder: {f.rel_path}.")
+    return target
 
 
 def sync_cloud_saves(
@@ -505,10 +534,14 @@ def sync_cloud_saves(
     on_progress: Callable[[float, str], None] | None = None,
 ) -> tuple[int, int]:
     """Performs cloud save sync. Returns (uploaded_count, downloaded_count)."""
+    if mode not in ("sync", "upload", "download"):
+        raise ValueError("Cloud sync mode must be sync, upload, or download.")
     files = list_cloud_diff(session)
+    if mode == "sync" and any(_is_cloud_conflict(f) for f in files):
+        raise CloudConflictError("Local and cloud saves differ with conflicting timestamps. Choose Upload or Download.")
     tasks: list[tuple[str, CloudFileStatus]] = []
     for f in files:
-        if mode == "download" and f.cloud_etag and f.local_path:
+        if mode == "download" and (f.cloud_exists or f.cloud_etag) and f.local_path:
             if f.action != "same":
                 tasks.append(("download", f))
         elif mode == "upload" and f.local_path and f.local_path.is_file():
@@ -526,6 +559,7 @@ def sync_cloud_saves(
     for idx, (op, f) in enumerate(tasks, start=1):
         if on_progress:
             on_progress(idx / max(1, total), f"{op.title()}ing {f.rel_path}…")
+        f.local_path = _transfer_local_path(session, f)
         encoded_rel = urllib.parse.quote(f"{f.location}/{f.rel_path}", safe="/")
         url = f"https://cloudstorage.gog.com/v1/{session.user_id}/{session.client_id}/{encoded_rel}"
 
@@ -536,6 +570,7 @@ def sync_cloud_saves(
             )
             if code != 200:
                 raise CloudSaveError(f"Failed to download {f.rel_path} (HTTP {code}).")
+            f.local_path = _transfer_local_path(session, f)
             data = raw
             if hdrs.get("content-encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
                 try:
@@ -613,19 +648,17 @@ def detect_cloud_conflicts(session: CloudSession, *, window_seconds: float = 120
     """Detects cloud vs local save files that differ with close modification times."""
     conflicts: list[dict[str, Any]] = []
     for f in list_cloud_diff(session):
-        if f.action in ("upload", "download") and f.local_path and f.local_path.is_file() and f.cloud_etag:
-            if abs(f.local_mtime - f.cloud_mtime) <= window_seconds:
-                conflicts.append(
-                    {
-                        "location": f.location,
-                        "rel_path": f.rel_path,
-                        "local_mtime": f.local_mtime,
-                        "cloud_mtime": f.cloud_mtime,
-                        "recommended": f.action,
-                    }
-                )
+        if _is_cloud_conflict(f, window_seconds):
+            conflicts.append(
+                {
+                    "location": f.location,
+                    "rel_path": f.rel_path,
+                    "local_mtime": f.local_mtime,
+                    "cloud_mtime": f.cloud_mtime,
+                    "recommended": f.action,
+                }
+            )
     return conflicts
-
 
 def is_auto_cloud_sync_enabled(game_key: str) -> bool:
     """Returns True when automatic GOG Cloud Save sync is enabled globally and for game_key."""
