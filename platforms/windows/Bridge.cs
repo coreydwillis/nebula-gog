@@ -408,6 +408,7 @@ public sealed class CompanionPartRecord
 {
     [JsonPropertyName("title")] public string Title { get; set; } = "";
     [JsonPropertyName("url")] public string Url { get; set; } = "";
+    [JsonPropertyName("auth_header")] public string AuthHeader { get; set; } = "";
 }
 
 public sealed class ResolveDownloadResponse

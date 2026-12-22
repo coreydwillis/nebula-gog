@@ -29,7 +29,7 @@ class TestDownloadIntegrity(unittest.TestCase):
         task = DownloadTask("transfer", "Game", "https://cdn.gog.com/game.bin", folder,
                             filename="game.bin" if resume else "", use_gog_auth=False,
                             _on_complete=callback)
-        with mock.patch("urllib.request.urlopen", return_value=response):
+        with mock.patch("nebula_app.core.downloads.open_https", return_value=response):
             DownloadManager()._run_download(task)
         return task, callback
 
@@ -93,7 +93,7 @@ class TestDownloadIntegrity(unittest.TestCase):
             dest = Path(folder) / "game.bin"
             dest.write_bytes(b"previous")
             token = GogTokens("test", "test", 9999999999)
-            with mock.patch("urllib.request.urlopen", return_value=Response(b"abc", **{"Content-Length": "6"})):
+            with mock.patch("nebula_app.core.gog_auth.open_https", return_value=Response(b"abc", **{"Content-Length": "6"})):
                 with self.assertRaises(GogAuthError):
                     download_installer(token, "https://cdn.gog.com/game.bin", Path(folder))
             self.assertEqual(dest.read_bytes(), b"previous")

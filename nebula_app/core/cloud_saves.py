@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .network import open_https
+
 from .. import VERSION
 from .config import _atomic_write_json, config_dir, data_dir
 from .gog_auth import GogTokens, ensure_valid_tokens
@@ -115,7 +117,7 @@ def _http_bytes(
         req_headers.update(headers)
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_https(req, timeout=timeout) as resp:
             raw = resp.read()
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
             return resp.status, resp_headers, raw

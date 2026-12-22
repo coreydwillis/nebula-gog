@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .network import open_https, require_https, gog_headers, is_gog_url
+
 from .. import VERSION
 from .gog_auth import ensure_valid_tokens, refresh_tokens
 
@@ -37,10 +39,7 @@ def _sanitize_filename(raw_name: str, fallback: str = "download.bin") -> str:
 
 
 def _require_https(url: str) -> str:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError(f"Refusing non-HTTPS download URL: {url!r}")
-    return url
+    return require_https(url)
 
 
 @dataclass
@@ -271,18 +270,14 @@ class DownloadManager:
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         headers = {"User-Agent": USER_AGENT}
-        parsed_host = (urllib.parse.urlparse(task.url).hostname or "").lower()
-        is_gog_host = (
-            parsed_host == "gog.com"
-            or parsed_host.endswith(".gog.com")
-            or parsed_host.endswith(".gog-statics.com")
-        )
-        if task.use_gog_auth and is_gog_host:
-            tok = ensure_valid_tokens()
-            if tok:
-                if tok.is_expired:
-                    tok = refresh_tokens(tok)
-                headers["Authorization"] = f"Bearer {tok.access_token}"
+        _require_https(task.url)
+        if task.use_gog_auth:
+            if is_gog_url(task.url):
+                tok = ensure_valid_tokens()
+                if tok:
+                    if tok.is_expired:
+                        tok = refresh_tokens(tok)
+                    headers.update(gog_headers(task.url, tok.access_token))
 
         existing_bytes = 0
         part_path: Path | None = None
@@ -299,7 +294,7 @@ class DownloadManager:
             _require_https(task.url)
             req = urllib.request.Request(task.url, headers=headers)
             try:
-                resp = urllib.request.urlopen(req, timeout=30)
+                resp = open_https(req, timeout=30)
             except urllib.error.HTTPError as exc:
                 if exc.code == 416 and "Range" in headers:
                     if part_path is not None:
@@ -310,7 +305,7 @@ class DownloadManager:
                     headers.pop("Range", None)
                     existing_bytes = 0
                     req = urllib.request.Request(task.url, headers=headers)
-                    resp = urllib.request.urlopen(req, timeout=30)
+                    resp = open_https(req, timeout=30)
                 else:
                     raise
 

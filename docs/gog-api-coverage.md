@@ -59,6 +59,14 @@ These results apply to one account and one sample product.
 
 ## Native acceptance pass
 
+The v1.0.10 transport check successfully fetched the same 161-game library and
+105 wishlist IDs, retrieved the signed-in profile, and followed a sample installer
+download to an HTTP 200 response with a positive content length. The installer body
+was not saved or executed. Redirect fixtures verify HTTPS enforcement and credential
+removal across origins; native multipart downloads receive an authentication value
+for each individual URL. Isolated account fixtures verify that explicit sign-out
+prevents automatic re-import of another downloader's session.
+
 For Windows, macOS, and Linux, check light/dark/system themes, keyboard navigation,
 display scaling, empty/error states, library filters and saved settings. Then test
 sign-in, library refresh, multipart download, pause/resume/cancel/retry, install,

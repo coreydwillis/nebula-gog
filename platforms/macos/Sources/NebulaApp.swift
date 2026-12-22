@@ -1083,7 +1083,7 @@ final class NebulaViewModel: ObservableObject {
                             title: part.title,
                             destDir: resolved.dest_dir,
                             url: partUrl,
-                            authHeader: resolved.auth_header,
+                            authHeader: part.auth_header ?? "",
                             status: "Downloading…"
                         )
                         partEntry.productId = resolved.product_id

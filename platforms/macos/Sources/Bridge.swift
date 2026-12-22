@@ -385,6 +385,7 @@ struct GalaxyBuildApplyPayload: Decodable {
 struct DownloadPartItem: Decodable {
     let title: String
     let url: String
+    let auth_header: String?
 }
 
 struct ResolveDownloadPayload: Decodable {

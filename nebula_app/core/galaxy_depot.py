@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .network import open_https, require_https, gog_headers
+
 from .. import VERSION
 from .config import _atomic_write_json
 from .dlc_manager import find_goggame_info_files, language_to_code
@@ -68,19 +70,16 @@ class DeltaPlan:
 
 
 def _require_https(url: str) -> str:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError(f"Refusing non-HTTPS URL: {url!r}")
-    return url
+    return require_https(url)
 
 
 def _fetch_bytes(url: str, *, token: str = "", timeout: int = 30) -> bytes:
     _require_https(url)
     headers = {"User-Agent": USER_AGENT}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        headers.update(gog_headers(url, token))
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_https(req, timeout=timeout) as resp:
         return resp.read()
 
 

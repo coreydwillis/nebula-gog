@@ -17,6 +17,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
+from .network import open_https, gog_headers
+
 from .. import VERSION
 from .cloud_saves import _decompress_json, _http_bytes
 from .gog_auth import (
@@ -40,13 +42,13 @@ def _http_json(
 ) -> Any:
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        headers.update(gog_headers(url, token))
     data: bytes | None = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_https(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace").strip()
         return json.loads(raw) if raw else {}
 

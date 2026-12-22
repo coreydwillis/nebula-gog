@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .network import open_https, require_https, gog_headers
+
 from .config import _atomic_write_json, config_dir
 
 # GOG Galaxy public OAuth2 client (referenced from Sude-/lgogdownloader).
@@ -131,6 +133,7 @@ def _load_accounts_store() -> dict[str, Any]:
                 return raw
         except (OSError, ValueError):
             pass
+        return {"active_user_id": "", "accounts": {}}
     # Transparently migrate legacy single-account tokens.json if present
     legacy = _load_single_tokens_file(tokens_path())
     if legacy:
@@ -170,10 +173,17 @@ def load_tokens() -> GogTokens | None:
     if active_id and active_id in accounts:
         tok = GogTokens.from_dict(accounts[active_id])
         if tok:
+            if not accounts_path().exists():
+                save_tokens(tok)
             return tok
+    if accounts_path().exists():
+        # An explicit empty account store records sign-out. Do not silently
+        # restore credentials from another application's readonly token file.
+        return None
     for path in (tokens_path(), lgogdownloader_tokens_path()):
         tok = _load_single_tokens_file(path)
         if tok:
+            save_tokens(tok)
             return tok
     return None
 
@@ -258,8 +268,7 @@ def remove_account(user_id: str | None = None) -> GogTokens | None:
     if not remaining_keys:
         store["active_user_id"] = ""
         store["accounts"] = {}
-        if accounts_path().exists():
-            accounts_path().unlink()
+        _save_accounts_store(store)
         if tokens_path().exists():
             tokens_path().unlink()
         return None
@@ -280,9 +289,8 @@ def clear_tokens() -> None:
 
 def clear_all_accounts() -> None:
     """Signs out all connected GOG accounts."""
-    for p in (accounts_path(), tokens_path()):
-        if p.exists():
-            p.unlink()
+    _save_accounts_store({"active_user_id": "", "accounts": {}})
+    tokens_path().unlink(missing_ok=True)
 
 
 def _http_json(
@@ -295,7 +303,7 @@ def _http_json(
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_https(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body = ""
@@ -683,14 +691,15 @@ def download_installer(
     cancel_event: threading.Event | None = None,
 ) -> Path:
     """Downloads an offline installer from GOG with Bearer auth and progress."""
+    require_https(downlink)
     if tokens.is_expired:
         tokens = refresh_tokens(tokens)
     dest_dir.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(
         downlink,
-        headers={"User-Agent": USER_AGENT, **_auth_headers(tokens)},
+        headers={"User-Agent": USER_AGENT, **gog_headers(downlink, tokens.access_token)},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_https(req, timeout=30) as resp:
         final_url = resp.geturl()
         raw_name = Path(urllib.parse.urlparse(final_url).path).name or "gog_installer.sh"
         filename = urllib.parse.unquote(raw_name).replace("\\", "/").split("/")[-1].strip()
