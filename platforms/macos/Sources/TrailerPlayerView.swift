@@ -13,19 +13,25 @@ struct TrailerWebView: NSViewRepresentable {
         Coordinator()
     }
 
+    private func request() -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("https://io.github.coreydwillis.nebula/", forHTTPHeaderField: "Referer")
+        return request
+    }
+
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         let wv = WKWebView(frame: .zero, configuration: cfg)
         context.coordinator.lastRequestedURL = url
-        wv.load(URLRequest(url: url))
+        wv.load(request())
         return wv
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
         if context.coordinator.lastRequestedURL != url {
             context.coordinator.lastRequestedURL = url
-            nsView.load(URLRequest(url: url))
+            nsView.load(request())
         }
     }
 }

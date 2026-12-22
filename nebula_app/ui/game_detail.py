@@ -57,6 +57,10 @@ from ..core.galaxy_builds import (  # noqa: E402
     set_pinned_build,
 )
 from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
+from ..core.detail_layout import (  # noqa: E402
+    CONTENT_WIDTH, PAGE_PADDING, SECTION_SPACING, HERO_HEIGHT,
+    MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank,
+)
 from ..core.galaxy_social import (  # noqa: E402
     GameReviewsSummary,
     GameStat,
@@ -140,13 +144,14 @@ class GameDetailView(Gtk.ScrolledWindow):
         self._load_gen = 0
 
         self.clamp = Adw.Clamp(
-            maximum_size=780,
+            maximum_size=CONTENT_WIDTH,
             margin_top=24,
             margin_bottom=24,
-            margin_start=18,
-            margin_end=18,
+            margin_start=PAGE_PADDING,
+            margin_end=PAGE_PADDING,
         )
-        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SECTION_SPACING)
+        self.body.add_css_class("game-detail-page")
         self.clamp.set_child(self.body)
         self.set_child(self.clamp)
 
@@ -162,6 +167,18 @@ class GameDetailView(Gtk.ScrolledWindow):
             box.remove(child)
             child = nxt
 
+    def _append_detail_section(self, section: str, widget: Gtk.Widget) -> None:
+        """Insert into its fixed position before asynchronous data arrives."""
+        widget._detail_section = section
+        previous = None
+        child = self.body.get_first_child()
+        while child is not None:
+            if section_rank(child._detail_section) > section_rank(section):
+                break
+            previous = child
+            child = child.get_next_sibling()
+        self.body.insert_child_after(widget, previous)
+
     def _rebuild(self) -> None:
         self._clear_box(self.body)
         entry = self.entry
@@ -171,13 +188,13 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         # ---- Hero key-art banner (hidden until StoreMetadata.background_url loads) ----
         self._hero_banner = Gtk.Overlay(css_classes=["gog-hero-banner"], visible=False)
-        self._hero_banner.set_size_request(-1, 180)
+        self._hero_banner.set_size_request(-1, HERO_HEIGHT)
         self._hero_bg_pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
-        self._hero_bg_pic.set_size_request(-1, 180)
+        self._hero_bg_pic.set_size_request(-1, HERO_HEIGHT)
         self._hero_banner.set_child(self._hero_bg_pic)
         fade_box = Gtk.Box(css_classes=["gog-hero-fade"], vexpand=True, hexpand=True)
         self._hero_banner.add_overlay(fade_box)
-        self.body.append(self._hero_banner)
+        self._append_detail_section("hero", self._hero_banner)
 
         # ---- Hero header ----
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
@@ -258,11 +275,11 @@ class GameDetailView(Gtk.ScrolledWindow):
             actions.append(self._quick_install_btn)
         info_box.append(actions)
         hero.append(info_box)
-        self.body.append(hero)
+        self._append_detail_section("hero", hero)
 
         # ---- Top-of-page Hero Download Progress (right below Install button) ----
         self.hero_dl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
-        self.body.append(self.hero_dl_box)
+        self._append_detail_section("hero", self.hero_dl_box)
         if not hasattr(self, "_dl_listener_registered"):
             self._dl_listener_registered = True
             get_download_manager().add_listener(self._on_download_manager_event)
@@ -271,25 +288,25 @@ class GameDetailView(Gtk.ScrolledWindow):
             self._render_hero_download(existing_dl)
 
         # ---- Store Metadata placeholder (auto-loaded in background) ----
-        self.store_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.body.append(self.store_box)
+        self.store_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
+        self._append_detail_section("about", self.store_box)
         if entry.product_id:
             self._load_store_metadata_async(entry.product_id, gen)
 
         # ---- Recommended companion / enhancement launcher cards ----
         companions = find_companions_for_game(entry.title, entry.product_id)
         if companions:
-            self.body.append(self._build_companions_group(companions, entry))
+            self._append_detail_section("enhancements", self._build_companions_group(companions, entry))
 
         # ---- User Tags ----
-        self.body.append(self._build_tags_group(entry))
+        self._append_detail_section("tags", self._build_tags_group(entry))
 
         # ---- Personal: Rating, Notes, Custom Cover, Hide ----
-        self.body.append(self._build_personal_group(entry))
+        self._append_detail_section("personal", self._build_personal_group(entry))
 
         # ---- GOG Cloud Saves ----
         if entry.product_id:
-            self.body.append(self._build_cloud_saves_group(entry))
+            self._append_detail_section("cloud", self._build_cloud_saves_group(entry))
 
         # ---- Installed management group ----
         if entry.installed:
@@ -352,20 +369,20 @@ class GameDetailView(Gtk.ScrolledWindow):
                 steam_row,
                 action_row("Remove Game", "Deletes the game files and shortcut.", uninstall_btn),
             ]
-            self.body.append(group("Installation", "", *rows))
+            self._append_detail_section("installation", group("Installation", "", *rows))
 
         # ---- Achievements, Stats, Leaderboards, DLCs, Builds & Community Reviews (async) ----
         # Keep empty async containers hidden until populated so they never add blank vertical gaps.
         self.dlc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
-        self.body.append(self.dlc_box)
+        self._append_detail_section("dlc", self.dlc_box)
         self.achievements_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
-        self.body.append(self.achievements_box)
+        self._append_detail_section("achievements", self.achievements_box)
         self.stats_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
-        self.body.append(self.stats_box)
+        self._append_detail_section("stats", self.stats_box)
         self.builds_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
-        self.body.append(self.builds_box)
+        self._append_detail_section("builds", self.builds_box)
         self.reviews_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
-        self.body.append(self.reviews_box)
+        self._append_detail_section("reviews", self.reviews_box)
         if entry.product_id:
             self._load_dlcs_async(entry, gen)
             self._load_achievements_async(entry.product_id, gen)
@@ -384,11 +401,11 @@ class GameDetailView(Gtk.ScrolledWindow):
                     styles=("suggested-action",),
                 )
                 inst_rows.append(action_row(p.name, kind, inst_btn))
-            self.body.append(group("Local Installers", "", *inst_rows))
+            self._append_detail_section("downloads", group("Local Installers", "", *inst_rows))
 
         # ---- Remote GOG installers & Bonus Content (on-demand by default; optional auto-fetch) ----
         self.remote_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        self.body.append(self.remote_box)
+        self._append_detail_section("downloads", self.remote_box)
         if entry.product_id:
             if load_config().get("auto_fetch_bonus_content", False):
                 self._auto_load_downloads(entry.product_id, gen)
@@ -484,7 +501,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                     can_shrink=True,
                     css_classes=["gog-cover"],
                 )
-                pic.set_size_request(220, 124)
+                pic.set_size_request(MEDIA_WIDTH, MEDIA_HEIGHT)
                 ov.set_child(pic)
                 play_badge = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")
                 play_badge.set_pixel_size(28)
@@ -536,7 +553,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                     can_shrink=True,
                     css_classes=["gog-cover"],
                 )
-                pic.set_size_request(220, 124)
+                pic.set_size_request(MEDIA_WIDTH, MEDIA_HEIGHT)
                 shot_btn = Gtk.Button(
                     child=pic,
                     css_classes=["flat"],
@@ -560,6 +577,7 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         if rows:
             self.store_box.append(group("About This Game", "", *rows))
+            self.store_box.set_visible(True)
         return False
 
     def _load_trailer_thumb_async(
@@ -598,7 +616,9 @@ class GameDetailView(Gtk.ScrolledWindow):
         tb.add_top_bar(hb)
 
         wv = WebKit.WebView()
-        wv.load_uri(vid.video_url)
+        request = WebKit.URIRequest.new(vid.video_url)
+        request.get_http_headers().replace("Referer", TRAILER_REFERER)
+        wv.load_request(request)
         tb.set_content(wv)
         win.set_content(tb)
         win.present()

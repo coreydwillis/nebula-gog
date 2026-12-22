@@ -54,6 +54,13 @@ jobs:
           desktop-file-validate packaging/*.desktop
       - name: Launch the GTK application and inspect the rendered window
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" bash scripts/test_linux_ui.sh
+      - name: Verify game detail ordering with asynchronous fixtures
+        env:
+          NEBULA_TEST_GTK_DETAIL: '1'
+          NEBULA_TEST_GTK_CAPTURE_DIR: captures
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" python3 -m unittest discover -s tests -p test_detail_layout.py -v
       - uses: actions/upload-artifact@v7
         if: always()
         with:

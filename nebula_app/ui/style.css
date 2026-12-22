@@ -207,10 +207,14 @@ button.gog-filter-chip.suggested-action {
 }
 
 .gog-hero-banner {
-  border-radius: 14px;
+  border-radius: 12px;
   outline: 1px solid alpha(currentColor, 0.10);
   outline-offset: -1px;
   box-shadow: 0 4px 16px alpha(black, 0.18);
+}
+
+.game-detail-page .boxed-list {
+  border-radius: 12px;
 }
 
 .gog-hero-fade {

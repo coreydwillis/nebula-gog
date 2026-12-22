@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -7,6 +8,21 @@ namespace Nebula;
 
 public partial class MainWindow
 {
+    private static GameDetailsResponse CreateDetailPreview() => new()
+    {
+        Store = new StoreMetaRecord { Summary = "Explore the game, watch trailers and browse screenshots before managing your installation and personal settings." },
+        Achievements = [new AchievementRecord { Name = "First Steps", Description = "Complete the opening chapter." }],
+        Stats = [new GameStatRecord { Name = "Chapters completed", Value = "1" }],
+        Reviews = new ReviewsSummaryRecord { AverageRating = 4.5, ReviewCount = 12 },
+        Builds = [new GalaxyBuildRecord { BuildId = "preview", DisplayLabel = "Version 1.0" }],
+    };
+
+    private static GameDlcsResponse CreateDlcPreview() => new()
+    {
+        AvailableLanguages = ["English", "French"],
+        Dlcs = [new GameDlcRecord { Title = "Adventure Pack", SizeText = "1 GB" }],
+    };
+
     private void CaptureNavigationFrame(string name)
     {
         var option = Environment.GetCommandLineArgs()
@@ -33,7 +49,8 @@ public partial class MainWindow
             if (!condition) throw new InvalidOperationException(message);
         }
 
-        var game = new GameRecord { Key = "test", Title = "Test Game", Category = "Adventure" };
+        var game = new GameRecord { Key = "test", Title = "Test Game", Category = "Adventure",
+            ProductId = 1, Installed = true, InstallDir = @"C:\Games\Preview", PlaytimeText = "1 hour" };
         _allGames = new List<GameRecord>
         {
             game, new GameRecord { Key = "test-2", Title = "Another Game", Installed = true }
@@ -53,6 +70,11 @@ public partial class MainWindow
                 Check(GamePage.Visibility == Visibility.Visible, $"{mode}: detail page did not open");
                 Check(LibraryPane.Visibility == Visibility.Collapsed, $"{mode}: library remained visible");
                 Check(GamePageTitle.Text == game.Title && DetailPanel.Children.Count > 0, $"{mode}: details missing");
+                var sections = DetailPanel.Children.OfType<StackPanel>().ToList();
+                Check(sections.Select(s => (string)s.Tag).SequenceEqual(DetailSectionOrder), "Game detail section order changed");
+                Check(sections.First(s => (string)s.Tag == "about").Visibility == Visibility.Visible, "Store content did not load");
+                Check(sections.First(s => (string)s.Tag == "dlc").Visibility == Visibility.Visible, "DLC content did not load");
+                Check(sections.First(s => (string)s.Tag == "achievements").Visibility == Visibility.Visible, "Achievement content did not load");
                 CaptureNavigationFrame($"nebula-detail-{theme}");
                 ShowLibraryPage();
                 Check(GamePage.Visibility == Visibility.Collapsed && LibraryPane.Visibility == Visibility.Visible,
