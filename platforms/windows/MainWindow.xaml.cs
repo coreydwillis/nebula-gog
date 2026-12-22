@@ -1385,7 +1385,7 @@ public partial class MainWindow : Window
                                 Foreground = (Brush)FindResource("TextMuted"),
                                 Margin = new Thickness(0, 2, 0, 6),
                             });
-                            var tStrip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+                            var tStrip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
                             foreach (var vid in det.Store.Videos.Take(6))
                             {
                                 var v = vid;
@@ -1426,7 +1426,7 @@ public partial class MainWindow : Window
                                     BorderThickness = new Thickness(1),
                                     Child = tGrid,
                                 };
-                                var tileStack = new StackPanel { Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
+                                var tileStack = new StackPanel { Width = 210, Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
                                 tileStack.Children.Add(thumbCard);
                                 tileStack.Children.Add(new TextBlock
                                 {
@@ -1439,12 +1439,12 @@ public partial class MainWindow : Window
                                 tileStack.MouseLeftButtonUp += (_, _) => OpenTrailerPlayer(game.Title, v);
                                 tStrip.Children.Add(tileStack);
                             }
-                            aboutBody.Children.Add(tStrip);
+                            aboutBody.Children.Add(new ScrollViewer { Content = tStrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
                         }
                         if (det.Store.ScreenshotUrls.Count > 0)
                         {
                             var shots = det.Store.ScreenshotUrls.Take(6).ToList();
-                            var strip = new WrapPanel();
+                            var strip = new StackPanel { Orientation = Orientation.Horizontal };
                             for (int i = 0; i < shots.Count; i++)
                             {
                                 int idx = i;
@@ -1454,7 +1454,7 @@ public partial class MainWindow : Window
                                 sbtn.Click += (_, _) => ShowScreenshotLightbox(shots, idx);
                                 strip.Children.Add(sbtn);
                             }
-                            aboutBody.Children.Add(strip);
+                            aboutBody.Children.Add(new ScrollViewer { Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
                         }
                         Section("about").Children.Add(MakeSectionCard("About This Game", aboutBody));
                     }
