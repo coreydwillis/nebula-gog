@@ -145,6 +145,7 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         self.clamp = Adw.Clamp(
             maximum_size=CONTENT_WIDTH,
+            tightening_threshold=CONTENT_WIDTH,
             margin_top=24,
             margin_bottom=24,
             margin_start=PAGE_PADDING,

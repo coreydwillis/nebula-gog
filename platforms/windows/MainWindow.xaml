@@ -523,7 +523,9 @@
                     </Border>
                     <ScrollViewer x:Name="GamePageScroll" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="DetailPanel" MaxWidth="960" HorizontalAlignment="Stretch" Margin="24"/>
+                        <Border Padding="24">
+                            <StackPanel x:Name="DetailPanel" MaxWidth="960" HorizontalAlignment="Stretch"/>
+                        </Border>
                     </ScrollViewer>
                 </DockPanel>
 

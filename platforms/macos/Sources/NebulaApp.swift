@@ -1689,7 +1689,7 @@ struct GameDetailPane: View {
             VStack(alignment: .leading, spacing: 20) {
                 // detail-section: hero
                 // Hero header with optional full-res GOG key-art backdrop
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 20) {
                     if let bg = vm.detailPayload?.store?.background_url, !bg.isEmpty {
                         CachedCoverImage(urlString: bg, contentMode: .fill)
                             .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190)

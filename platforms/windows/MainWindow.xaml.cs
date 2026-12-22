@@ -88,28 +88,18 @@ public partial class MainWindow : Window
 
     private Border MakeSectionCard(string heading, UIElement content)
     {
-        var sp = new StackPanel();
+        var section = new StackPanel();
         if (!string.IsNullOrEmpty(heading))
-        {
-            sp.Children.Add(new TextBlock
-            {
-                Text = heading,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 13,
-                Margin = new Thickness(0, 0, 0, 8),
-            });
-        }
-        sp.Children.Add(content);
-        return new Border
+            section.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold,
+                FontSize = 14, Margin = new Thickness(0, 0, 0, 12) });
+        section.Children.Add(new Border
         {
             Background = (Brush)FindResource("CardBg"),
             BorderBrush = (Brush)FindResource("CardBorder"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(16),
-            Margin = new Thickness(0, 0, 0, 20),
-            Child = sp,
-        };
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16), Child = content,
+        });
+        return new Border { Margin = new Thickness(0, 0, 0, 20), Child = section };
     }
 
     private Grid MakePlaceholderTextBox(TextBox box, string placeholder)
@@ -936,17 +926,17 @@ public partial class MainWindow : Window
             return body;
         }
 
-        // Hero Header (cover image + gradient fade + title/pills)
+        // Artwork banner, cover, title, badges and primary actions
         var heroGrid = new Grid();
         var heroImgHost = new Border
         {
             Height = 190,
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(12),
             ClipToBounds = true,
             Background = (Brush)FindResource("CardBg"),
             BorderBrush = (Brush)FindResource("CardBorder"),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 20),
         };
         var heroImg = new Image { Stretch = Stretch.UniformToFill };
         if (!string.IsNullOrEmpty(game.CoverUrl) && Uri.TryCreate(game.CoverUrl, UriKind.Absolute, out var coverUri))
@@ -966,7 +956,14 @@ public partial class MainWindow : Window
         var cover = new Image { Width = 96, Height = 96, Stretch = Stretch.UniformToFill,
             Source = heroImg.Source, Margin = new Thickness(0, 0, 16, 0) };
         DockPanel.SetDock(cover, Dock.Left);
-        heroHeader.Children.Add(cover);
+        var coverHost = new Border { Width = 96, Height = 96, CornerRadius = new CornerRadius(12),
+            Background = (Brush)FindResource("CardBg"), Margin = new Thickness(0, 0, 16, 0),
+            Child = cover.Source is null
+                ? new TextBlock { Text = "🎮", FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                : cover };
+        cover.Margin = new Thickness(0);
+        DockPanel.SetDock(coverHost, Dock.Left);
+        heroHeader.Children.Add(coverHost);
         var heroInfo = new StackPanel();
         heroInfo.Children.Add(new TextBlock { Text = game.Title, FontSize = 24,
             FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
@@ -980,7 +977,7 @@ public partial class MainWindow : Window
         Section("hero").Children.Add(heroHeader);
 
         // Primary action buttons
-        var actionRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var actionRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         if (game.Installed)
         {
             var playBtn = new Button { Content = "▶  Play", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 0, 8, 6) };
@@ -1546,7 +1543,6 @@ public partial class MainWindow : Window
                 }
                 if (det.Builds.Count > 0)
                 {
-                    CardBody("builds", "Versions & Rollback").Children.Add(new TextBlock { Text = "Versions & Rollback", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     if (det.PinnedBuild is not null && !string.IsNullOrEmpty(det.PinnedBuild.BuildId))
                     {
                         var unpinBtn = new Button { Content = $"Pinned: {det.PinnedBuild.VersionName} (Use Latest)", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
@@ -1589,7 +1585,6 @@ public partial class MainWindow : Window
                     var dlcInfo = App.IsNavigationTest ? CreateDlcPreview() : await NebulaBridge.RunAsync<GameDlcsResponse>("game-dlcs", game.ProductId.ToString(), "--install-dir", game.InstallDir ?? "");
                     if (dlcInfo.Dlcs.Count > 0 || dlcInfo.AvailableLanguages.Count > 1)
                     {
-                        CardBody("dlc", "DLCs & Language").Children.Add(new TextBlock { Text = "DLCs & Language", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                         if (dlcInfo.AvailableLanguages.Count > 1)
                         {
                             var langBox = new ComboBox { ItemsSource = dlcInfo.AvailableLanguages, SelectedItem = dlcInfo.CurrentLanguage, Width = 180, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
