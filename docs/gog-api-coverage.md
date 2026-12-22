@@ -59,6 +59,13 @@ These results apply to one account and one sample product.
 
 ## Native acceptance pass
 
+The v1.0.12 account fixtures cover sign-out during refresh, delayed refresh and
+profile-ID repair after account switching, owner-bound library cache writes,
+unidentified sessions, isolated UI caches, and simultaneous account writes from
+six bridge processes. The native Windows navigation test also completes library
+responses in reverse order and verifies that the current result remains displayed.
+These tests use isolated credentials and storage rather than a second live account.
+
 The v1.0.11 cloud-save fixtures verify equal-time content conflicts, deferred sync
 without transfers, explicit upload/download resolution, listings without ETags,
 UTC timestamp interpretation, malformed responses, separate rapid backups, and

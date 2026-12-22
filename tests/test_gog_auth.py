@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from nebula_app.core.gog_auth import (
     GogTokens,
@@ -52,7 +53,9 @@ class TestGogAuth(unittest.TestCase):
         win_only = installers[:2]
         self.assertEqual(pick_preferred_installer(win_only, target_os="linux").downlink, "/en-win")
 
-    def test_multi_account_add_switch_and_remove(self) -> None:
+    @mock.patch("nebula_app.core.comet.ensure_comet_ready_async")
+    @mock.patch("nebula_app.core.comet.stop_comet")
+    def test_multi_account_add_switch_and_remove(self, _stop, _ready) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             old_cfg = os.environ.get("XDG_CONFIG_HOME")
             os.environ["XDG_CONFIG_HOME"] = tmp

@@ -210,6 +210,12 @@ account in its own private account store. Signing out records an empty account
 store so the imported session stays signed out, while the other application's
 credentials remain untouched. A new GOG sign-in reconnects the account normally.
 
+Account-store updates are serialized across UI threads and bridge processes.
+Background refreshes update their original account without making it active, and
+discard updates for accounts removed while the request was running. Library cache
+writes retain the account that started the request. Private UI caches and pending
+native responses are invalidated or isolated when the account changes.
+
 ## Self-Updates
 
 Nebula checks this repository's GitHub Releases for new versions and downloads the right file for your install:

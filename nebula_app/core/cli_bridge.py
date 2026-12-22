@@ -221,7 +221,7 @@ def _cmd_library(args: argparse.Namespace) -> Any:
         tok = ensure_valid_tokens()
         if tok:
             remote = fetch_owned_games(tok)
-            save_cached_remote_games(remote)
+            save_cached_remote_games(remote, user_id=tok.user_id)
             try:
                 merge_cloud_playtime(fetch_cloud_playtime(tok))
             except Exception:

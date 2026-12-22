@@ -457,12 +457,14 @@ def uninstall_game(entry: GameEntry) -> None:
     remove_installed_game(entry.key)
 
 
-def library_cache_path() -> Path:
+def library_cache_path(*, user_id: str | None = None) -> Path:
     from .gog_auth import load_tokens
 
-    tok = load_tokens()
-    if tok and tok.user_id:
-        safe_uid = re.sub(r"[^a-zA-Z0-9_-]+", "", tok.user_id)
+    if user_id is None:
+        tok = load_tokens()
+        user_id = tok.user_id if tok else ""
+    if user_id:
+        safe_uid = re.sub(r"[^a-zA-Z0-9_-]+", "", user_id)
         if safe_uid:
             return cache_dir() / f"library_cache_{safe_uid}.json"
     return cache_dir() / "library_cache.json"
@@ -470,6 +472,10 @@ def library_cache_path() -> Path:
 
 def load_cached_remote_games() -> list[RemoteGame]:
     """Loads the last synced GOG account library from disk for instant startup."""
+    from .gog_auth import load_tokens
+    tokens = load_tokens()
+    if tokens and not tokens.user_id:
+        return []
     path = library_cache_path()
     if not path.is_file():
         return []
@@ -488,8 +494,10 @@ def load_cached_remote_games() -> list[RemoteGame]:
     return []
 
 
-def save_cached_remote_games(games: list[RemoteGame]) -> None:
-    _atomic_write_json(library_cache_path(), [g.to_dict() for g in games])
+def save_cached_remote_games(games: list[RemoteGame], *, user_id: str | None = None) -> None:
+    if user_id == "":
+        return
+    _atomic_write_json(library_cache_path(user_id=user_id), [g.to_dict() for g in games])
 
 
 def clear_cached_remote_games() -> None:

@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private bool _displayLoaded;
     private GameRecord? _selectedGame;
     private int _detailRevision;
+    private int _libraryRevision;
+    private string _activeAccountId = "";
     private string _updateReleaseUrl = "";
     private readonly List<(Border Card, Border ImgBox)> _gridCardRefs = new();
     private readonly List<Border> _mosaicTileRefs = new();
@@ -198,19 +200,40 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private async Task RefreshAsync(bool sync)
+    private async Task RefreshAsync(bool sync, Task<AuthStatusResponse>? authentication = null,
+        Task<LibraryResponse>? library = null)
     {
+        int revision = ++_libraryRevision;
         try
         {
             StatusText.Text = sync ? "Syncing GOG library…" : "Loading library…";
-            var auth = await NebulaBridge.RunAsync<AuthStatusResponse>("auth-status");
+            var auth = authentication is null
+                ? await NebulaBridge.RunAsync<AuthStatusResponse>("auth-status") : await authentication;
+            if (revision != _libraryRevision) return;
+            var accountId = !auth.SignedIn ? "" : !string.IsNullOrEmpty(auth.UserId)
+                ? "id:" + auth.UserId : !string.IsNullOrEmpty(auth.Username)
+                ? "name:" + auth.Username : "unidentified:" + revision;
+            if (_activeAccountId != accountId)
+            {
+                _activeAccountId = accountId;
+                _sidebarFriends.Clear();
+                SidebarFriendsList.ItemsSource = null;
+                SidebarInvitesPanel.Children.Clear();
+                _dockedChatFriend = null;
+                DockedChatHistory.Text = "";
+                DockedChatInput.Text = "";
+                DockedChatPanel.Visibility = Visibility.Collapsed;
+                DockedChatSplitter.Visibility = Visibility.Collapsed;
+                ChatColumn.Width = new GridLength(0);
+            }
             _signedIn = auth.SignedIn;
             _accounts = auth.Accounts;
             AuthButton.Content = _signedIn ? $"Sign Out ({auth.Username})" : "Sign In to GOG…";
 
-            var lib = sync
+            var lib = library is not null ? await library : sync
                 ? await NebulaBridge.RunAsync<LibraryResponse>("library", "--sync")
                 : await NebulaBridge.RunAsync<LibraryResponse>("library");
+            if (revision != _libraryRevision) return;
             _allGames = lib.Games;
             _knownTags = lib.KnownTags;
             _savedViews = lib.SavedViews;
@@ -242,7 +265,7 @@ public partial class MainWindow : Window
             MainShell.Visibility = showOnboarding ? Visibility.Collapsed : Visibility.Visible;
 
             ApplyFilter();
-            if (_signedIn)
+            if (_signedIn && !App.IsNavigationTest)
                 _ = RefreshSidebarFriendsAsync();
             else
             {
@@ -260,7 +283,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = ex.Message;
+            if (revision == _libraryRevision) StatusText.Text = ex.Message;
         }
     }
 
@@ -269,11 +292,14 @@ public partial class MainWindow : Window
 
     private async Task RefreshSidebarFriendsAsync()
     {
+        int revision = _libraryRevision;
         try
         {
             FriendsPopupBtn.Visibility = Visibility.Visible;
             var res = await NebulaBridge.RunAsync<FriendsResponse>("friends");
+            if (revision != _libraryRevision) return;
             var invs = await NebulaBridge.RunAsync<FriendInvitationsResponse>("friend-invitations");
+            if (revision != _libraryRevision) return;
             _sidebarFriends = res.Friends.Take(30).ToList();
             int online = res.Friends.Count(f => f.Status == "online" || !string.IsNullOrEmpty(f.GameTitle));
             FriendsPopupBtn.Content = res.Friends.Count > 0 ? $"Friends ({online} online) ▲" : "Friends ▲";
@@ -345,15 +371,18 @@ public partial class MainWindow : Window
     private async Task ReloadDockedChatAsync()
     {
         if (_dockedChatFriend is null) return;
+        var friend = _dockedChatFriend;
+        int revision = _libraryRevision;
         try
         {
-            var hist = await NebulaBridge.RunAsync<ChatHistoryResponse>("chat-history", _dockedChatFriend.UserId, "--friend-name", _dockedChatFriend.Username);
+            var hist = await NebulaBridge.RunAsync<ChatHistoryResponse>("chat-history", friend.UserId, "--friend-name", friend.Username);
+            if (revision != _libraryRevision || _dockedChatFriend?.UserId != friend.UserId) return;
             DockedChatHistory.Text = hist.Messages.Count == 0
                 ? "No messages yet. Say hello!"
                 : string.Join(Environment.NewLine + Environment.NewLine, hist.Messages.Select(m => $"{m.SenderName}: {m.Body}"));
             DockedChatHistory.ScrollToEnd();
         }
-        catch (Exception ex) { DockedChatHistory.Text = ex.Message; }
+        catch (Exception ex) { if (revision == _libraryRevision && _dockedChatFriend?.UserId == friend.UserId) DockedChatHistory.Text = ex.Message; }
     }
 
     private async void RefreshDockedChat_Click(object sender, RoutedEventArgs e) => await ReloadDockedChatAsync();

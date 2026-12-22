@@ -155,6 +155,8 @@ final class NebulaViewModel: ObservableObject {
     @Published var pendingCloudConflictGame: GameItem? = nil
     @Published var pendingCloudConflictFiles: [String] = []
     private var detailCache: [Int: GameDetailsPayload] = [:]
+    private var accountRevision = 0
+    private var loadRevision = 0
     private var dlcCache: [Int: GameDlcsPayload] = [:]
     private var loadingDetailPid: Int? = nil
     private var loadingDlcPid: Int? = nil
@@ -221,6 +223,8 @@ final class NebulaViewModel: ObservableObject {
 
     func load(sync: Bool = false) {
         if sync { statusMessage = "Syncing GOG library…" }
+        loadRevision += 1
+        let revision = loadRevision
         Task.detached {
             var loadError = ""
             var auth: AuthStatusPayload? = nil
@@ -236,6 +240,7 @@ final class NebulaViewModel: ObservableObject {
                 if loadError.isEmpty { loadError = error.localizedDescription }
             }
             await MainActor.run {
+                guard self.loadRevision == revision else { return }
                 if let auth {
                     self.signedIn = auth.signed_in
                     self.username = auth.username
@@ -448,6 +453,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func loadFriends() {
+        let revision = accountRevision
         Task.detached {
             var errMsg = ""
             var res: FriendsPayload? = nil
@@ -460,6 +466,7 @@ final class NebulaViewModel: ObservableObject {
             inv = try? NebulaBridge.shared.run(["friend-invitations"], as: FriendInvitationsPayload.self)
             let blk = try? NebulaBridge.shared.run(["blocked-users"], as: UserSearchPayload.self)
             await MainActor.run {
+                guard self.accountRevision == revision else { return }
                 if let res {
                     self.friends = res.friends
                     self.userStatus = res.user_status ?? "online"
@@ -504,6 +511,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func openChat(with friend: FriendItem) {
+        let revision = accountRevision
         activeChatFriend = friend
         chatMessages = []
         Task.detached {
@@ -511,7 +519,10 @@ final class NebulaViewModel: ObservableObject {
                 ["chat-history", friend.user_id, "--friend-name", friend.username],
                 as: ChatHistoryPayload.self
             )
-            await MainActor.run { self.chatMessages = res?.messages ?? [] }
+            await MainActor.run {
+                guard self.accountRevision == revision, self.activeChatFriend?.user_id == friend.user_id else { return }
+                self.chatMessages = res?.messages ?? []
+            }
         }
     }
 
@@ -560,6 +571,7 @@ final class NebulaViewModel: ObservableObject {
 
     func sendChat() {
         guard let friend = activeChatFriend else { return }
+        let revision = accountRevision
         let msg = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !msg.isEmpty else { return }
         chatDraft = ""
@@ -569,11 +581,15 @@ final class NebulaViewModel: ObservableObject {
                 ["chat-history", friend.user_id, "--friend-name", friend.username],
                 as: ChatHistoryPayload.self
             )
-            await MainActor.run { self.chatMessages = res?.messages ?? [] }
+            await MainActor.run {
+                guard self.accountRevision == revision, self.activeChatFriend?.user_id == friend.user_id else { return }
+                self.chatMessages = res?.messages ?? []
+            }
         }
     }
 
     func loadDlcs(for game: GameItem) {
+        let revision = accountRevision
         guard game.product_id > 0 else { dlcPayload = nil; return }
         let pid = game.product_id
         if let cached = dlcCache[pid] {
@@ -589,6 +605,7 @@ final class NebulaViewModel: ObservableObject {
                 as: GameDlcsPayload.self
             )
             await MainActor.run {
+                guard self.accountRevision == revision else { return }
                 if self.loadingDlcPid == pid { self.loadingDlcPid = nil }
                 if let res { self.dlcCache[pid] = res }
                 if self.selectedGame?.product_id == pid {
@@ -735,6 +752,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func loadGameDetails(_ game: GameItem, includeAccount: Bool = false) {
+        let revision = accountRevision
         guard game.product_id > 0 else {
             detailPayload = nil
             dlcPayload = nil
@@ -770,6 +788,7 @@ final class NebulaViewModel: ObservableObject {
             Task.detached {
                 let fastRes = try? NebulaBridge.shared.run(["game-details", "\(pid)", "--store-only"], as: GameDetailsPayload.self)
                 await MainActor.run {
+                guard self.accountRevision == revision else { return }
                     if self.selectedGame?.product_id == pid {
                         if let fastRes, self.detailPayload == nil {
                             self.detailPayload = fastRes
@@ -784,6 +803,7 @@ final class NebulaViewModel: ObservableObject {
         Task.detached {
             let res = try? NebulaBridge.shared.run(args, as: GameDetailsPayload.self)
             await MainActor.run {
+                guard self.accountRevision == revision else { return }
                 if self.loadingDetailPid == pid { self.loadingDetailPid = nil }
                 if let res {
                     self.detailCache[pid] = res
@@ -820,6 +840,7 @@ final class NebulaViewModel: ObservableObject {
             do {
                 _ = try NebulaBridge.shared.run(["exchange-code", input], as: [String: String].self)
                 await MainActor.run {
+                    self.invalidateAccountRequests()
                     self.isExchangingCode = false
                     self.showLoginSheet = false
                     self.loginRedirectInput = ""
@@ -837,8 +858,29 @@ final class NebulaViewModel: ObservableObject {
         }
     }
 
+    private func invalidateAccountRequests() {
+        accountRevision += 1
+        selectedGame = nil
+        detailPayload = nil
+        dlcPayload = nil
+        loadingDetailPid = nil
+        loadingDlcPid = nil
+        detailCache.removeAll()
+        dlcCache.removeAll()
+        friends = []
+        friendInvitations = []
+        blockedUsers = []
+        friendSearchResults = []
+        activeChatFriend = nil
+        chatMessages = []
+        chatDraft = ""
+        leaderboardScopes = [:]
+        leaderboardOverrides = [:]
+    }
+
     func signOut() {
         _ = try? NebulaBridge.shared.run(["sign-out"], as: [String: Bool].self)
+        invalidateAccountRequests()
         selectedGame = nil
         detailPayload = nil
         detailCache.removeAll()
@@ -852,6 +894,7 @@ final class NebulaViewModel: ObservableObject {
         Task.detached {
             _ = try? NebulaBridge.shared.run(["reset-all"], as: [String: Bool].self)
             await MainActor.run {
+                self.invalidateAccountRequests()
                 self.signedIn = false
                 self.username = ""
                 self.accounts = []
@@ -882,6 +925,7 @@ final class NebulaViewModel: ObservableObject {
 
     func switchAccount(_ userId: String) {
         _ = try? NebulaBridge.shared.run(["account-switch", userId], as: AccountSwitchResult.self)
+        invalidateAccountRequests()
         selectedGame = nil
         detailPayload = nil
         detailCache.removeAll()
@@ -893,6 +937,7 @@ final class NebulaViewModel: ObservableObject {
 
     func removeAccount(_ userId: String) {
         _ = try? NebulaBridge.shared.run(["account-remove", userId], as: AuthStatusPayload.self)
+        invalidateAccountRequests()
         selectedGame = nil
         detailPayload = nil
         detailCache.removeAll()

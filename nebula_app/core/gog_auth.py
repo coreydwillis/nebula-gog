@@ -20,6 +20,7 @@ from typing import Any, Callable
 from .network import open_https, require_https, gog_headers
 
 from .config import _atomic_write_json, config_dir
+from .account_lock import serialized_account_update
 
 # GOG Galaxy public OAuth2 client (referenced from Sude-/lgogdownloader).
 GALAXY_CLIENT_ID = "46899977096215655"
@@ -208,16 +209,34 @@ def list_accounts() -> list[AccountSummary]:
     return out
 
 
-def save_tokens(tokens: GogTokens) -> None:
+@serialized_account_update
+def save_tokens(tokens: GogTokens, *, activate: bool = True, previous_user_id: str | None = None) -> None:
     store = _load_accounts_store()
     key = _account_key(tokens)
+    if not activate:
+        previous_key = previous_user_id or key
+        accounts = store.get("accounts") or {}
+        if previous_key not in accounts:
+            return  # Sign-out or account removal wins over an in-flight refresh.
+        was_active = store.get("active_user_id") == previous_key
+        if previous_key != key:
+            accounts.pop(previous_key)
+            if was_active:
+                store["active_user_id"] = key
+        accounts[key] = tokens.to_dict()
+        store["accounts"] = accounts
+        _save_accounts_store(store)
+        if was_active:
+            _atomic_write_json(tokens_path(), tokens.to_dict(), mode=0o600)
+        return
     store.setdefault("accounts", {})[key] = tokens.to_dict()
     store["active_user_id"] = key
     _save_accounts_store(store)
     _atomic_write_json(tokens_path(), tokens.to_dict(), mode=0o600)
 
 
-def switch_account(user_id: str) -> GogTokens:
+@serialized_account_update
+def _switch_account_tokens(user_id: str) -> GogTokens:
     """Switches the active GOG account to user_id and updates tokens.json."""
     store = _load_accounts_store()
     accounts = store.get("accounts") or {}
@@ -237,6 +256,11 @@ def switch_account(user_id: str) -> GogTokens:
     store["active_user_id"] = target_key
     _save_accounts_store(store)
     _atomic_write_json(tokens_path(), tok.to_dict(), mode=0o600)
+    return tok
+
+
+def switch_account(user_id: str) -> GogTokens:
+    tok = _switch_account_tokens(user_id)
     try:
         from .comet import ensure_comet_ready_async, stop_comet
 
@@ -247,6 +271,7 @@ def switch_account(user_id: str) -> GogTokens:
     return tok
 
 
+@serialized_account_update
 def remove_account(user_id: str | None = None) -> GogTokens | None:
     """Signs out user_id (or active account). Returns the newly active account if any remain."""
     store = _load_accounts_store()
@@ -287,6 +312,7 @@ def clear_tokens() -> None:
     remove_account(None)
 
 
+@serialized_account_update
 def clear_all_accounts() -> None:
     """Signs out all connected GOG accounts."""
     _save_accounts_store({"active_user_id": "", "accounts": {}})
@@ -361,7 +387,7 @@ def refresh_tokens(tokens: GogTokens) -> GogTokens:
         refreshed.username = tokens.username
     if not refreshed.user_id:
         refreshed.user_id = tokens.user_id
-    save_tokens(refreshed)
+    save_tokens(refreshed, activate=False, previous_user_id=_account_key(tokens))
     return refreshed
 
 

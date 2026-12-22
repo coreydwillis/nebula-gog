@@ -57,6 +57,7 @@ from ..core.galaxy_builds import (  # noqa: E402
     set_pinned_build,
 )
 from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
+from ..core.account_cache import AccountCache, active_account_id  # noqa: E402
 from ..core.detail_layout import (  # noqa: E402
     CONTENT_WIDTH, PAGE_PADDING, SECTION_SPACING, HERO_HEIGHT,
     MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank,
@@ -109,19 +110,15 @@ from ..core.verify import verify_and_repair  # noqa: E402
 from .widgets import action_row, button, esc, group, open_folder, open_uri, texture_from_path  # noqa: E402
 
 _DETAIL_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="nebula-detail")
-_DETAIL_CACHE: dict[tuple[str, int], tuple[float, Any]] = {}
-_DETAIL_CACHE_TTL = 300.0  # 5 minutes
+_DETAIL_CACHE = AccountCache()
 
 
 def _cache_get(kind: str, product_id: int) -> tuple[bool, Any]:
-    hit = _DETAIL_CACHE.get((kind, product_id))
-    if hit and (time.monotonic() - hit[0]) < _DETAIL_CACHE_TTL:
-        return True, hit[1]
-    return False, None
+    return _DETAIL_CACHE.get(kind, product_id)
 
 
-def _cache_set(kind: str, product_id: int, value: Any) -> None:
-    _DETAIL_CACHE[(kind, product_id)] = (time.monotonic(), value)
+def _cache_set(kind: str, product_id: int, value: Any, owner: str) -> None:
+    _DETAIL_CACHE.set(kind, product_id, value, owner=owner)
 
 
 class GameDetailView(Gtk.ScrolledWindow):
@@ -142,6 +139,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         self.entry: GameEntry | None = None
         self._cancel_dl = threading.Event()
         self._load_gen = 0
+        self._account_id = active_account_id()
 
         self.clamp = Adw.Clamp(
             maximum_size=CONTENT_WIDTH,
@@ -158,6 +156,7 @@ class GameDetailView(Gtk.ScrolledWindow):
 
     def show_game(self, entry: GameEntry) -> None:
         self.entry = entry
+        self._account_id = active_account_id()
         self._load_gen += 1
         self._rebuild()
 
@@ -439,7 +438,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _render_store_metadata(self, meta: StoreMetadata, gen: int) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.store_box)
 
@@ -705,6 +704,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     # ---- DLCs & Language (IApps) ----
 
     def _load_dlcs_async(self, entry: GameEntry, gen: int) -> None:
+        owner = active_account_id()
         hit, cached = _cache_get("dlcs", entry.product_id)
         if hit:
             if cached and (cached.get("dlcs") or len(cached.get("available_languages") or []) > 1):
@@ -714,7 +714,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         def worker() -> None:
             try:
                 info = fetch_game_dlcs_and_languages(entry.product_id, install_dir=entry.install_dir)
-                _cache_set("dlcs", entry.product_id, info)
+                _cache_set("dlcs", entry.product_id, info, owner)
                 if info.get("dlcs") or len(info.get("available_languages") or []) > 1:
                     GLib.idle_add(self._render_dlcs_and_language, entry, info, gen)
             except Exception:
@@ -725,7 +725,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _render_dlcs_and_language(
         self, entry: GameEntry, info: dict, gen: int
     ) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.dlc_box)
         rows = []
@@ -794,6 +794,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     # ---- GOG Achievements ----
 
     def _load_achievements_async(self, product_id: int, gen: int) -> None:
+        owner = active_account_id()
         hit, cached = _cache_get("achievements", product_id)
         if hit:
             if cached:
@@ -803,7 +804,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         def worker() -> None:
             try:
                 achs = fetch_game_achievements(product_id)
-                _cache_set("achievements", product_id, achs)
+                _cache_set("achievements", product_id, achs, owner)
                 if achs:
                     GLib.idle_add(self._render_achievements, product_id, achs, gen)
             except Exception:
@@ -812,7 +813,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         _DETAIL_EXECUTOR.submit(worker)
 
     def _render_achievements(self, product_id: int, achievements: list[Achievement], gen: int) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.achievements_box)
         total = len(achievements)
@@ -859,7 +860,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                             ok, msg = clear_game_achievement(pid, k)
                             GLib.idle_add(self.on_toast, msg)
                             if ok:
-                                _DETAIL_CACHE.pop(("achievements", pid), None)
+                                _DETAIL_CACHE.forget("achievements", pid)
                                 GLib.idle_add(self._load_achievements_async, pid, gen)
 
                         _DETAIL_EXECUTOR.submit(_w)
@@ -957,6 +958,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         threading.Thread(target=load_friends, daemon=True).start()
 
     def _load_stats_and_reviews_async(self, product_id: int, gen: int) -> None:
+        owner = active_account_id()
         hit_r, cached_r = _cache_get("reviews", product_id)
         hit_s, cached_s = _cache_get("stats", product_id)
         if hit_r and cached_r:
@@ -970,7 +972,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             if not hit_r:
                 try:
                     reviews = fetch_game_reviews(product_id)
-                    _cache_set("reviews", product_id, reviews)
+                    _cache_set("reviews", product_id, reviews, owner)
                     if reviews:
                         GLib.idle_add(self._render_reviews, reviews, gen)
                 except Exception:
@@ -980,7 +982,7 @@ class GameDetailView(Gtk.ScrolledWindow):
                     tokens = ensure_valid_tokens()
                     if tokens:
                         stats, lbs = fetch_game_stats_and_leaderboards(product_id, tokens)
-                        _cache_set("stats", product_id, (stats, lbs))
+                        _cache_set("stats", product_id, (stats, lbs), owner)
                         if stats or lbs:
                             GLib.idle_add(self._render_stats_and_leaderboards, stats, lbs, gen)
                 except Exception:
@@ -991,7 +993,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _render_stats_and_leaderboards(
         self, stats: list[GameStat], leaderboards: list[LeaderboardInfo], gen: int
     ) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.stats_box)
         rows = []
@@ -1054,7 +1056,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         return False
 
     def _render_reviews(self, summary: GameReviewsSummary, gen: int) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.reviews_box)
         exp = Adw.ExpanderRow(
@@ -1075,6 +1077,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _load_builds_async(
         self, product_id: int, game_key: str, installed_version: str, gen: int
     ) -> None:
+        owner = active_account_id()
         hit, cached = _cache_get("builds", product_id)
         if hit:
             if cached:
@@ -1084,7 +1087,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         def worker() -> None:
             try:
                 builds = fetch_game_builds(product_id)
-                _cache_set("builds", product_id, builds)
+                _cache_set("builds", product_id, builds, owner)
                 if builds:
                     GLib.idle_add(self._render_builds, builds, game_key, installed_version, gen)
             except Exception:
@@ -1099,7 +1102,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         installed_version: str,
         gen: int,
     ) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.builds_box)
         pinned = get_pinned_build(game_key)
@@ -1845,7 +1848,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         installed_v: str,
         latest_tag: str,
     ) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         badge.set_label(f"Update {latest_tag}")
         badge.set_visible(True)
@@ -2100,7 +2103,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_quick_install_err(self, msg: str, gen: int) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         btn = getattr(self, "_quick_install_btn", None)
         if btn is not None:
@@ -2109,7 +2112,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         return False
 
     def _on_quick_install_ready(self, details: GameAccountDetails, gen: int) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         btn = getattr(self, "_quick_install_btn", None)
         if btn is not None:
@@ -2163,7 +2166,7 @@ class GameDetailView(Gtk.ScrolledWindow):
     def _show_remote_account_details(
         self, details: GameAccountDetails, gen: int
     ) -> bool:
-        if gen != self._load_gen:
+        if gen != self._load_gen or self._account_id != active_account_id():
             return False
         self._clear_box(self.remote_box)
 
