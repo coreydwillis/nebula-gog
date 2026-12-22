@@ -16,6 +16,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .network import require_https, gog_headers
+
 from .achievements import (
     clear_game_achievement,
     compare_game_achievements_with_friend,
@@ -551,6 +553,8 @@ def _cmd_bulk_scan_installers(args: argparse.Namespace) -> Any:
 
 def _cmd_resolve_download(args: argparse.Namespace) -> Any:
     """Resolves a GOG download URL + Bearer auth header for native resumable downloads on macOS/Windows."""
+    if args.downlink:
+        require_https(args.downlink)
     tok = ensure_valid_tokens()
     if not tok:
         raise RuntimeError("Sign in to GOG first to download files.")
@@ -570,7 +574,8 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
                 if matched:
                     for sib in find_installer_parts(details.installers, matched):
                         if sib.downlink != url:
-                            companion_parts.append({"title": sib.name, "url": sib.downlink})
+                            companion_parts.append({"title": sib.name, "url": require_https(sib.downlink),
+                                                    "auth_header": gog_headers(sib.downlink, tok.access_token).get("Authorization", "")})
             except Exception:
                 pass
     else:
@@ -582,11 +587,12 @@ def _cmd_resolve_download(args: argparse.Namespace) -> Any:
         title = chosen.name or f"GOG Installer {args.product_id}"
         for sib in find_installer_parts(details.installers, chosen):
             if sib.downlink != url:
-                companion_parts.append({"title": sib.name, "url": sib.downlink})
+                companion_parts.append({"title": sib.name, "url": require_https(sib.downlink),
+                                                    "auth_header": gog_headers(sib.downlink, tok.access_token).get("Authorization", "")})
     return {
         "title": title,
         "url": url,
-        "auth_header": f"Bearer {tok.access_token}",
+        "auth_header": gog_headers(require_https(url), tok.access_token).get("Authorization", ""),
         "dest_dir": dest_dir,
         "product_id": int(args.product_id),
         "companion_parts": companion_parts,

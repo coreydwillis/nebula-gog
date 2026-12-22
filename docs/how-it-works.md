@@ -198,6 +198,18 @@ You can add your own entries in `companions.json` in Nebula's settings folder. S
 - **Shared folder sync:** point Nebula at a synced folder (like Dropbox or Syncthing) to share tags, saved views, ratings, notes, and custom covers between computers. Sign-in credentials are never synced.
 - **Backup and restore:** export a portable `.zip` of your settings, tags, ratings, notes, playtime, and custom covers. Sign-in tokens and installed game records are left out on purpose. Restoring on another machine remaps cover paths automatically.
 
+## Authenticated requests and sign-out
+
+GOG API requests and shared downloads require HTTPS. Redirects cannot downgrade to
+HTTP, and credentials are removed when a request moves to a different origin.
+Requests containing private bodies or OAuth parameters cannot redirect off-origin.
+Native multipart downloaders receive credentials separately for each GOG file URL.
+
+On first use, Nebula can import an existing `lgogdownloader` session. It records that
+account in its own private account store. Signing out records an empty account
+store so the imported session stays signed out, while the other application's
+credentials remain untouched. A new GOG sign-in reconnects the account normally.
+
 ## Self-Updates
 
 Nebula checks this repository's GitHub Releases for new versions and downloads the right file for your install:

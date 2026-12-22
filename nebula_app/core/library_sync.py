@@ -15,6 +15,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .network import open_https
+
 from .. import VERSION
 from .config import _atomic_write_json, load_config
 from .gog_auth import GogTokens, ensure_valid_tokens, refresh_tokens
@@ -43,7 +45,7 @@ def _gog_request_json(
         },
         method=method,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_https(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace").strip()
         return json.loads(raw) if raw else {}
 

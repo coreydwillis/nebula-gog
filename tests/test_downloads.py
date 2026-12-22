@@ -99,7 +99,7 @@ class TestDownloadManager(unittest.TestCase):
                 use_gog_auth=False,
                 _on_complete=_boom,
             )
-            with mock.patch("urllib.request.urlopen", return_value=_FakeResp()):
+            with mock.patch("nebula_app.core.downloads.open_https", return_value=_FakeResp()):
                 dm._run_download(task)
             self.assertEqual(task.status, "completed")
             self.assertEqual(task.error, "")

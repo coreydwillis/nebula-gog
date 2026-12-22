@@ -2100,7 +2100,7 @@ public partial class MainWindow : Window
                         GameTitle = label,
                         ProductId = resolved.ProductId,
                         Url = p.Url,
-                        AuthHeader = resolved.AuthHeader,
+                        AuthHeader = p.AuthHeader,
                         DestDir = dir,
                         OpenWhenDone = true,
                         BatchGroupId = batchId,
