@@ -85,8 +85,8 @@ public partial class MainWindow
         }
         // Exercise the real refresh handler with deliberately reversed response order.
         var delayed = new TaskCompletionSource<LibraryResponse>();
-        var oldLoad = RefreshAsync(false, Task.FromResult(new AuthStatusResponse()), delayed.Task);
-        await RefreshAsync(false, Task.FromResult(new AuthStatusResponse()),
+        var oldLoad = RefreshAsync(false, Task.FromResult(new AuthStatusResponse { SignedIn = true, UserId = "101" }), delayed.Task);
+        await RefreshAsync(false, Task.FromResult(new AuthStatusResponse { SignedIn = true, UserId = "202" }),
             Task.FromResult(new LibraryResponse { Games = [new GameRecord { Key = "new-account", Title = "Current Account" }] }));
         delayed.SetResult(new LibraryResponse { Games = [new GameRecord { Key = "old-account", Title = "Previous Account" }] });
         await oldLoad;

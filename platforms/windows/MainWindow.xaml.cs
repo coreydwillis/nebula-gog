@@ -210,9 +210,12 @@ public partial class MainWindow : Window
             var auth = authentication is null
                 ? await NebulaBridge.RunAsync<AuthStatusResponse>("auth-status") : await authentication;
             if (revision != _libraryRevision) return;
-            if (_activeAccountId != auth.UserId)
+            var accountId = !auth.SignedIn ? "" : !string.IsNullOrEmpty(auth.UserId)
+                ? "id:" + auth.UserId : !string.IsNullOrEmpty(auth.Username)
+                ? "name:" + auth.Username : "unidentified:" + revision;
+            if (_activeAccountId != accountId)
             {
-                _activeAccountId = auth.UserId;
+                _activeAccountId = accountId;
                 _sidebarFriends.Clear();
                 SidebarFriendsList.ItemsSource = null;
                 SidebarInvitesPanel.Children.Clear();
@@ -262,7 +265,7 @@ public partial class MainWindow : Window
             MainShell.Visibility = showOnboarding ? Visibility.Collapsed : Visibility.Visible;
 
             ApplyFilter();
-            if (_signedIn)
+            if (_signedIn && !App.IsNavigationTest)
                 _ = RefreshSidebarFriendsAsync();
             else
             {
