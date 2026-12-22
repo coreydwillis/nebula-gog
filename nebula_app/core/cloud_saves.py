@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -23,11 +24,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import VERSION
 from .config import _atomic_write_json, config_dir, data_dir
 from .gog_auth import GogTokens, ensure_valid_tokens
 
 COMPONENT_VERSION = "2.0.51"
-USER_AGENT = "Nebula/0.1 (Linux)"
+USER_AGENT = f"Nebula/{VERSION}"
 SAME_TIME_TOLERANCE = 2.0  # seconds
 
 
@@ -449,6 +451,8 @@ def list_cloud_diff(session: CloudSession) -> list[CloudFileStatus]:
             if not p.is_file():
                 continue
             rel = p.relative_to(loc.local_dir).as_posix()
+            if _safe_subpath(loc.local_dir, rel) is None:
+                continue
             st = p.stat()
             local_gz_md5 = _file_gzip_md5(p)
             local_raw_md5 = _file_md5(p)
@@ -534,13 +538,19 @@ def sync_cloud_saves(
             if hdrs.get("content-encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
                 try:
                     data = gzip.decompress(raw)
-                except OSError:
-                    data = raw
+                except (OSError, EOFError, zlib.error) as exc:
+                    raise CloudSaveError(f"Invalid compressed save: {f.rel_path}.") from exc
             _backup_local_file(game_key, f.rel_path, f.local_path)
             f.local_path.parent.mkdir(parents=True, exist_ok=True)
-            f.local_path.write_bytes(data)
-            if f.cloud_mtime > 0:
-                os.utime(f.local_path, (f.cloud_mtime, f.cloud_mtime))
+            fd, tmp_name = tempfile.mkstemp(prefix=".nebula-save-", dir=f.local_path.parent)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                if f.cloud_mtime > 0:
+                    os.utime(tmp_name, (f.cloud_mtime, f.cloud_mtime))
+                os.replace(tmp_name, f.local_path)
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
             downloaded += 1
 
         elif op == "upload" and f.local_path is not None and f.local_path.is_file():

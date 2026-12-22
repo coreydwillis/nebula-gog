@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private bool _signedIn;
     private bool _dismissedOnboarding;
     private bool _autoFetchBonus;
+    private bool _autoCloudSync = true;
+    private bool _enableNotifications = true;
     private string _activeFilter = "all";
     private SavedViewRecord? _activeSavedView;
     private string? _selectedTagFilter;
@@ -225,6 +227,8 @@ public partial class MainWindow : Window
             if (lib.Config is not null)
             {
                 _autoFetchBonus = lib.Config.AutoFetchBonusContent;
+                _autoCloudSync = lib.Config.AutoCloudSync;
+                _enableNotifications = lib.Config.EnableNotifications;
                 _theme = string.IsNullOrEmpty(lib.Config.Theme) ? "system" : lib.Config.Theme;
                 ApplyTheme(_theme);
                 if (!_displayLoaded)
@@ -2178,6 +2182,16 @@ public partial class MainWindow : Window
 
             bool append = resp.StatusCode == System.Net.HttpStatusCode.PartialContent && existing > 0;
             long total = (resp.Content.Headers.ContentLength ?? 0) + (append ? existing : 0);
+            if (resp.StatusCode == System.Net.HttpStatusCode.PartialContent)
+            {
+                var range = resp.Content.Headers.ContentRange;
+                if (range is null || range.Unit != "bytes" || range.From != existing ||
+                    range.To is null || range.Length is null || range.To < range.From ||
+                    range.To + 1 != range.Length ||
+                    (resp.Content.Headers.ContentLength is long count && count != range.To - range.From + 1))
+                    throw new IOException("Download server returned an unexpected byte range.");
+                total = range.Length.Value;
+            }
             long done = append ? existing : 0;
             var lastUiTick = Environment.TickCount64;
 
@@ -2208,6 +2222,8 @@ public partial class MainWindow : Window
                 }
             }
 
+            if (total > 0 && done != total)
+                throw new IOException("Download was interrupted or its size changed. Retry to resume.");
             File.Move(partPath, item.DestPath, overwrite: true);
             var savedName = Path.GetFileName(item.DestPath);
             item.Progress = 1.0;
@@ -2728,10 +2744,11 @@ public partial class MainWindow : Window
         sp.Children.Add(cometCheck);
         sp.Children.Add(cometBtn);
 
-        var autoCloudCheck = new CheckBox { Content = "Automatic Cloud Save Sync (on launch & exit)", IsChecked = true, Margin = new Thickness(0, 0, 0, 6) };
+        var autoCloudCheck = new CheckBox { Content = "Automatic Cloud Save Sync (on launch & exit)", IsChecked = _autoCloudSync, Margin = new Thickness(0, 0, 0, 6) };
         autoCloudCheck.Click += async (_, _) =>
         {
-            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-cloud-sync", autoCloudCheck.IsChecked == true ? "true" : "false");
+            var config = await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--auto-cloud-sync", autoCloudCheck.IsChecked == true ? "true" : "false");
+            _autoCloudSync = config.AutoCloudSync;
         };
         sp.Children.Add(autoCloudCheck);
 
@@ -2754,10 +2771,11 @@ public partial class MainWindow : Window
         syncRow.Children.Add(folderSyncBtn);
         sp.Children.Add(syncRow);
 
-        var notifCheck = new CheckBox { Content = "Enable Desktop Notifications", IsChecked = true, Margin = new Thickness(0, 0, 0, 12) };
+        var notifCheck = new CheckBox { Content = "Enable Desktop Notifications", IsChecked = _enableNotifications, Margin = new Thickness(0, 0, 0, 12) };
         notifCheck.Click += async (_, _) =>
         {
-            await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--enable-notifications", notifCheck.IsChecked == true ? "true" : "false");
+            var config = await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--enable-notifications", notifCheck.IsChecked == true ? "true" : "false");
+            _enableNotifications = config.EnableNotifications;
         };
         sp.Children.Add(notifCheck);
 
