@@ -1,5 +1,20 @@
 # Features
 
+## Game pages
+
+Linux, macOS, and Windows follow the same game page hierarchy: artwork and primary
+actions, compatibility information where applicable, About This Game with trailers
+and screenshots, enhancements, DLC and language, achievements, stats and
+leaderboards, community reviews, cloud saves, installation, versions and rollback,
+tags, personal settings, and other downloads. Sections without applicable content
+stay hidden. Background requests populate reserved positions, so store information
+does not appear below cloud saves or personal settings when it finishes loading.
+
+Game pages use a centered content area, consistent spacing, rounded section cards,
+and matching media thumbnail sizes. Controls and fonts follow each platform's native
+toolkit. Embedded trailers identify Nebula to the video provider; **Open in Browser**
+remains available for videos that cannot play in the embedded player.
+
 ## Library Views, Sub-Toolbar, and Themes
 
 Switch views from the header bar:

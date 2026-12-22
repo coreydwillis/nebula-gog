@@ -88,28 +88,18 @@ public partial class MainWindow : Window
 
     private Border MakeSectionCard(string heading, UIElement content)
     {
-        var sp = new StackPanel();
+        var section = new StackPanel();
         if (!string.IsNullOrEmpty(heading))
-        {
-            sp.Children.Add(new TextBlock
-            {
-                Text = heading,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 13,
-                Margin = new Thickness(0, 0, 0, 8),
-            });
-        }
-        sp.Children.Add(content);
-        return new Border
+            section.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold,
+                FontSize = 14, Margin = new Thickness(0, 0, 0, 12) });
+        section.Children.Add(new Border
         {
             Background = (Brush)FindResource("CardBg"),
             BorderBrush = (Brush)FindResource("CardBorder"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12),
-            Margin = new Thickness(0, 0, 0, 12),
-            Child = sp,
-        };
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16), Child = content,
+        });
+        return new Border { Margin = new Thickness(0, 0, 0, 20), Child = section };
     }
 
     private Grid MakePlaceholderTextBox(TextBox box, string placeholder)
@@ -917,18 +907,36 @@ public partial class MainWindow : Window
         int revision = ++_detailRevision;
         _selectedGame = game;
         DetailPanel.Children.Clear();
+        var sections = CreateDetailSections();
+        var cardBodies = new Dictionary<string, StackPanel>();
+        StackPanel Section(string id)
+        {
+            var host = sections[id];
+            host.Visibility = Visibility.Visible;
+            return host;
+        }
+        StackPanel CardBody(string id, string heading)
+        {
+            if (!cardBodies.TryGetValue(id, out var body))
+            {
+                body = new StackPanel();
+                cardBodies[id] = body;
+                Section(id).Children.Add(MakeSectionCard(heading, body));
+            }
+            return body;
+        }
 
-        // Hero Header (cover image + gradient fade + title/pills)
+        // Artwork banner, cover, title, badges and primary actions
         var heroGrid = new Grid();
         var heroImgHost = new Border
         {
-            Height = 240,
-            CornerRadius = new CornerRadius(10),
+            Height = 190,
+            CornerRadius = new CornerRadius(12),
             ClipToBounds = true,
             Background = (Brush)FindResource("CardBg"),
             BorderBrush = (Brush)FindResource("CardBorder"),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 20),
         };
         var heroImg = new Image { Stretch = Stretch.UniformToFill };
         if (!string.IsNullOrEmpty(game.CoverUrl) && Uri.TryCreate(game.CoverUrl, UriKind.Absolute, out var coverUri))
@@ -941,34 +949,35 @@ public partial class MainWindow : Window
             catch { }
         }
         heroGrid.Children.Add(heroImg);
-        var heroScrim = new Border
-        {
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Padding = new Thickness(12, 28, 12, 10),
-            Background = new LinearGradientBrush(
-                new GradientStopCollection
-                {
-                    new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.0),
-                    new GradientStop(Color.FromArgb(165, 0, 0, 0), 0.55),
-                    new GradientStop(Color.FromArgb(235, 0, 0, 0), 1.0),
-                },
-                new Point(0, 0),
-                new Point(0, 1)),
-            Child = new StackPanel
-            {
-                Children =
-                {
-                    new TextBlock { Text = game.Title, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = $"{(string.IsNullOrEmpty(game.Category) ? "GOG Library" : game.Category)} • Playtime: {game.PlaytimeText}", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(220, 220, 220)), Margin = new Thickness(0, 2, 0, 0) },
-                }
-            }
-        };
-        heroGrid.Children.Add(heroScrim);
         heroImgHost.Child = heroGrid;
-        DetailPanel.Children.Add(heroImgHost);
+        heroImgHost.Visibility = Visibility.Collapsed;
+        Section("hero").Children.Add(heroImgHost);
+        var heroHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
+        var cover = new Image { Width = 96, Height = 96, Stretch = Stretch.UniformToFill,
+            Source = heroImg.Source, Margin = new Thickness(0, 0, 16, 0) };
+        DockPanel.SetDock(cover, Dock.Left);
+        var coverHost = new Border { Width = 96, Height = 96, CornerRadius = new CornerRadius(12),
+            Background = (Brush)FindResource("CardBg"), Margin = new Thickness(0, 0, 16, 0),
+            Child = cover.Source is null
+                ? new TextBlock { Text = "🎮", FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                : cover };
+        cover.Margin = new Thickness(0);
+        DockPanel.SetDock(coverHost, Dock.Left);
+        heroHeader.Children.Add(coverHost);
+        var heroInfo = new StackPanel();
+        heroInfo.Children.Add(new TextBlock { Text = game.Title, FontSize = 24,
+            FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
+        var badges = new[] { game.Installed ? "Installed" : "", game.PlatformText,
+            game.Category, string.IsNullOrEmpty(game.Version) ? "" : $"v{game.Version}",
+            string.IsNullOrEmpty(game.PlaytimeText) ? "" : $"Playtime: {game.PlaytimeText}" };
+        heroInfo.Children.Add(new TextBlock { Text = string.Join(" • ", badges.Where(v => !string.IsNullOrEmpty(v))),
+            Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 8) });
+        heroHeader.Children.Add(heroInfo);
+        Section("hero").Children.Add(heroHeader);
 
         // Primary action buttons
-        var actionRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var actionRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         if (game.Installed)
         {
             var playBtn = new Button { Content = "▶  Play", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 0, 8, 6) };
@@ -995,12 +1004,12 @@ public partial class MainWindow : Window
             await RefreshAsync(sync: false);
         };
         actionRow.Children.Add(hideBtn);
-        DetailPanel.Children.Add(actionRow);
+        heroInfo.Children.Add(actionRow);
 
         // Recommended Enhancements & Official GOG Mods
         if (game.Companions.Count > 0)
         {
-            DetailPanel.Children.Add(new TextBlock
+            Section("enhancements").Children.Add(new TextBlock
             {
                 Text = game.Companions.Count > 1 ? "Recommended Enhancements" : "Recommended Enhancement",
                 FontWeight = FontWeights.Bold,
@@ -1142,7 +1151,7 @@ public partial class MainWindow : Window
                         catch { }
                     });
                     box.Child = csp;
-                    DetailPanel.Children.Add(box);
+                    Section("enhancements").Children.Add(box);
                     continue;
                 }
                 else
@@ -1183,7 +1192,7 @@ public partial class MainWindow : Window
                 }
                 csp.Children.Add(btnBar);
                 box.Child = csp;
-                DetailPanel.Children.Add(box);
+                Section("enhancements").Children.Add(box);
             }
         }
 
@@ -1218,7 +1227,7 @@ public partial class MainWindow : Window
         addTagRow.Children.Add(addTagBtn);
         addTagRow.Children.Add(MakePlaceholderTextBox(tagBox, "Add a tag…"));
         tagsBody.Children.Add(addTagRow);
-        DetailPanel.Children.Add(MakeSectionCard("Tags", tagsBody));
+        Section("tags").Children.Add(MakeSectionCard("Tags", tagsBody));
 
         // Personal Rating, Notes & Launch Options Card
         var personalBody = new StackPanel();
@@ -1256,7 +1265,7 @@ public partial class MainWindow : Window
             await RefreshAsync(sync: false);
         };
         personalBody.Children.Add(saveMetaBtn);
-        DetailPanel.Children.Add(MakeSectionCard("Personal", personalBody));
+        Section("personal").Children.Add(MakeSectionCard("Personal", personalBody));
 
         // Cloud Saves Card
         if (game.ProductId > 0)
@@ -1265,7 +1274,7 @@ public partial class MainWindow : Window
             foreach (var m in new[] { "sync", "download", "upload" })
             {
                 var mode = m;
-                var b = new Button { Content = char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
+                var b = new Button { Content = mode == "sync" ? "Sync Now" : char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
                 b.Click += async (_, _) =>
                 {
                     try
@@ -1308,7 +1317,7 @@ public partial class MainWindow : Window
                 };
                 csRow.Children.Add(b);
             }
-            DetailPanel.Children.Add(MakeSectionCard("GOG Cloud Saves", csRow));
+            Section("cloud").Children.Add(MakeSectionCard("GOG Cloud Saves", csRow));
         }
 
         // Verify & Repair + Steam Shortcut Card
@@ -1334,17 +1343,16 @@ public partial class MainWindow : Window
             };
             instRow.Children.Add(verBtn);
             instRow.Children.Add(steamBtn);
-            DetailPanel.Children.Add(MakeSectionCard("Installation Tools", instRow));
+            Section("installation").Children.Add(MakeSectionCard("Installation", instRow));
         }
 
         // Async store metadata, achievements & optional account details
         if (game.ProductId > 0)
         {
-            var extraHost = new StackPanel();
-            DetailPanel.Children.Add(extraHost);
+
             try
             {
-                var det = includeAccount
+                var det = App.IsNavigationTest ? CreateDetailPreview() : includeAccount
                     ? await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString(), "--include-account")
                     : await NebulaBridge.RunAsync<GameDetailsResponse>("game-details", game.ProductId.ToString());
                 if (_selectedGame?.Key != game.Key || revision != _detailRevision) return;
@@ -1356,6 +1364,7 @@ public partial class MainWindow : Window
                         try
                         {
                             heroImg.Source = new BitmapImage(bgUri);
+                            heroImgHost.Visibility = Visibility.Visible;
                             RenderOptions.SetBitmapScalingMode(heroImg, BitmapScalingMode.HighQuality);
                         }
                         catch { }
@@ -1376,7 +1385,7 @@ public partial class MainWindow : Window
                                 Foreground = (Brush)FindResource("TextMuted"),
                                 Margin = new Thickness(0, 2, 0, 6),
                             });
-                            var tStrip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+                            var tStrip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
                             foreach (var vid in det.Store.Videos.Take(6))
                             {
                                 var v = vid;
@@ -1417,7 +1426,7 @@ public partial class MainWindow : Window
                                     BorderThickness = new Thickness(1),
                                     Child = tGrid,
                                 };
-                                var tileStack = new StackPanel { Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
+                                var tileStack = new StackPanel { Width = 210, Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
                                 tileStack.Children.Add(thumbCard);
                                 tileStack.Children.Add(new TextBlock
                                 {
@@ -1430,30 +1439,30 @@ public partial class MainWindow : Window
                                 tileStack.MouseLeftButtonUp += (_, _) => OpenTrailerPlayer(game.Title, v);
                                 tStrip.Children.Add(tileStack);
                             }
-                            aboutBody.Children.Add(tStrip);
+                            aboutBody.Children.Add(new ScrollViewer { Content = tStrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
                         }
                         if (det.Store.ScreenshotUrls.Count > 0)
                         {
                             var shots = det.Store.ScreenshotUrls.Take(6).ToList();
-                            var strip = new WrapPanel();
+                            var strip = new StackPanel { Orientation = Orientation.Horizontal };
                             for (int i = 0; i < shots.Count; i++)
                             {
                                 int idx = i;
                                 if (!Uri.TryCreate(shots[i], UriKind.Absolute, out var suri)) continue;
-                                var thumb = new Image { Source = new BitmapImage(suri), Width = 152, Height = 86, Stretch = Stretch.UniformToFill };
+                                var thumb = new Image { Source = new BitmapImage(suri), Width = 210, Height = 118, Stretch = Stretch.UniformToFill };
                                 var sbtn = new Button { Content = thumb, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 6), BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Click to enlarge screenshot" };
                                 sbtn.Click += (_, _) => ShowScreenshotLightbox(shots, idx);
                                 strip.Children.Add(sbtn);
                             }
-                            aboutBody.Children.Add(strip);
+                            aboutBody.Children.Add(new ScrollViewer { Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
                         }
-                        extraHost.Children.Add(MakeSectionCard("About This Game", aboutBody));
+                        Section("about").Children.Add(MakeSectionCard("About This Game", aboutBody));
                     }
                 }
                 if (det.Achievements.Count > 0)
                 {
                     int unlocked = det.Achievements.Count(a => a.Unlocked);
-                    extraHost.Children.Add(new TextBlock { Text = $"Achievements ({unlocked}/{det.Achievements.Count})", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
+                    CardBody("achievements", $"Achievements ({unlocked}/{det.Achievements.Count})").Children.Add(new ProgressBar { Minimum = 0, Maximum = det.Achievements.Count, Value = unlocked, Height = 6, Margin = new Thickness(0, 0, 0, 10) });
                     foreach (var a in det.Achievements.Take(6))
                     {
                         var ach = a;
@@ -1472,18 +1481,18 @@ public partial class MainWindow : Window
                             aRow.Children.Add(rBtn);
                         }
                         aRow.Children.Add(new TextBlock { Text = $"{(ach.Unlocked ? "🏆" : "○")} {ach.Name}", FontSize = 12, Foreground = ach.Unlocked ? (Brush)FindResource("TextPrimary") : (Brush)FindResource("TextMuted"), VerticalAlignment = VerticalAlignment.Center });
-                        extraHost.Children.Add(aRow);
+                        CardBody("achievements", "Achievements").Children.Add(aRow);
                     }
                 }
                 if (det.Stats.Count > 0)
                 {
-                    extraHost.Children.Add(new TextBlock { Text = "Game Stats", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                    CardBody("stats", "Stats & Leaderboards").Children.Add(new TextBlock { Text = "Game Stats", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     foreach (var st in det.Stats.Take(8))
-                        extraHost.Children.Add(new TextBlock { Text = $"{st.Name}: {st.Value}", FontSize = 12, Foreground = (Brush)FindResource("TextMuted") });
+                        CardBody("stats", "Stats & Leaderboards").Children.Add(new TextBlock { Text = $"{st.Name}: {st.Value}", FontSize = 12, Foreground = (Brush)FindResource("TextMuted") });
                 }
                 if (det.Leaderboards.Count > 0)
                 {
-                    extraHost.Children.Add(new TextBlock { Text = "Leaderboards", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
+                    CardBody("stats", "Stats & Leaderboards").Children.Add(new TextBlock { Text = "Leaderboards", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     foreach (var lb in det.Leaderboards.Take(2))
                     {
                         var board = lb;
@@ -1517,24 +1526,23 @@ public partial class MainWindow : Window
                         }
                         lbHeader.Children.Add(new TextBlock { Text = board.Name, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
                         RenderEntries(board.Entries);
-                        extraHost.Children.Add(lbHeader);
-                        extraHost.Children.Add(entriesHost);
+                        CardBody("stats", "Stats & Leaderboards").Children.Add(lbHeader);
+                        CardBody("stats", "Stats & Leaderboards").Children.Add(entriesHost);
                     }
                 }
                 if (det.Reviews is not null)
                 {
-                    extraHost.Children.Add(new TextBlock { Text = $"GOG Community Rating: {det.Reviews.AverageRating:0.0} / 5.0 ★ ({det.Reviews.ReviewCount} reviews)", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4), TextWrapping = TextWrapping.Wrap });
+                    CardBody("reviews", "GOG Community Reviews").Children.Add(new TextBlock { Text = $"GOG Community Rating: {det.Reviews.AverageRating:0.0} / 5.0 ★ ({det.Reviews.ReviewCount} reviews)", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4), TextWrapping = TextWrapping.Wrap });
                     foreach (var r in det.Reviews.Reviews.Take(3))
                     {
                         var head = string.IsNullOrEmpty(r.Title) ? r.Author : $"{r.Title} ({r.Author})";
-                        extraHost.Children.Add(new TextBlock { Text = $"{head} • {r.Rating:0.0}★{(r.VerifiedOwner ? " • Verified" : "")}", FontSize = 11, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                        CardBody("reviews", "GOG Community Reviews").Children.Add(new TextBlock { Text = $"{head} • {r.Rating:0.0}★{(r.VerifiedOwner ? " • Verified" : "")}", FontSize = 11, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                         var snippet = r.Body.Length > 180 ? r.Body[..180] + "…" : r.Body;
-                        extraHost.Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+                        CardBody("reviews", "GOG Community Reviews").Children.Add(new TextBlock { Text = snippet, FontSize = 11, Foreground = (Brush)FindResource("TextMuted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
                     }
                 }
                 if (det.Builds.Count > 0)
                 {
-                    extraHost.Children.Add(new TextBlock { Text = "Versions & Rollback", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                     if (det.PinnedBuild is not null && !string.IsNullOrEmpty(det.PinnedBuild.BuildId))
                     {
                         var unpinBtn = new Button { Content = $"Pinned: {det.PinnedBuild.VersionName} (Use Latest)", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
@@ -1543,7 +1551,7 @@ public partial class MainWindow : Window
                             await NebulaBridge.RunAsync<Dictionary<string, object>>("pin-build", game.Key, game.ProductId.ToString(), "--clear");
                             await ShowGameDetailAsync(game, includeAccount);
                         };
-                        extraHost.Children.Add(unpinBtn);
+                        CardBody("builds", "Versions & Rollback").Children.Add(unpinBtn);
                     }
                     foreach (var b in det.Builds.Take(5))
                     {
@@ -1568,16 +1576,15 @@ public partial class MainWindow : Window
                             };
                             bRow.Children.Add(instBtn);
                         }
-                        extraHost.Children.Add(bRow);
+                        CardBody("builds", "Versions & Rollback").Children.Add(bRow);
                     }
                 }
                 // DLCs & Game Language (IApps)
                 try
                 {
-                    var dlcInfo = await NebulaBridge.RunAsync<GameDlcsResponse>("game-dlcs", game.ProductId.ToString(), "--install-dir", game.InstallDir ?? "");
+                    var dlcInfo = App.IsNavigationTest ? CreateDlcPreview() : await NebulaBridge.RunAsync<GameDlcsResponse>("game-dlcs", game.ProductId.ToString(), "--install-dir", game.InstallDir ?? "");
                     if (dlcInfo.Dlcs.Count > 0 || dlcInfo.AvailableLanguages.Count > 1)
                     {
-                        extraHost.Children.Add(new TextBlock { Text = "DLCs & Language", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) });
                         if (dlcInfo.AvailableLanguages.Count > 1)
                         {
                             var langBox = new ComboBox { ItemsSource = dlcInfo.AvailableLanguages, SelectedItem = dlcInfo.CurrentLanguage, Width = 180, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
@@ -1589,7 +1596,7 @@ public partial class MainWindow : Window
                                     StatusText.Text = r.Message;
                                 }
                             };
-                            extraHost.Children.Add(langBox);
+                            CardBody("dlc", "DLCs & Language").Children.Add(langBox);
                         }
                         foreach (var d in dlcInfo.Dlcs)
                         {
@@ -1601,7 +1608,7 @@ public partial class MainWindow : Window
                                 await NebulaBridge.RunAsync<Dictionary<string, object>>("download-dlc", game.ProductId.ToString(), dlc.Downlink, "--title", dlc.Title);
                                 StatusText.Text = $"Downloaded {dlc.Title}.";
                             };
-                            extraHost.Children.Add(dBtn);
+                            CardBody("dlc", "DLCs & Language").Children.Add(dBtn);
                         }
                     }
                 }
@@ -1622,7 +1629,7 @@ public partial class MainWindow : Window
                         }
                         catch (Exception ex) { StatusText.Text = ex.Message; }
                     };
-                    extraHost.Children.Add(cmpBtn);
+                    CardBody("achievements", "Achievements").Children.Add(cmpBtn);
                 }
                 if (det.Account is not null)
                 {
@@ -1630,16 +1637,16 @@ public partial class MainWindow : Window
                     {
                         var kBtn = new Button { Content = $"Copy CD Key ({det.Account.CdKey})", Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 8, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
                         kBtn.Click += (_, _) => { Clipboard.SetText(det.Account.CdKey); StatusText.Text = "Copied CD key."; };
-                        extraHost.Children.Add(kBtn);
+                        CardBody("downloads", "Other Downloads").Children.Add(kBtn);
                     }
                     if (det.Account.Extras.Count > 0)
-                        extraHost.Children.Add(new TextBlock { Text = $"Bonus Content: {det.Account.Extras.Count} extras available", FontSize = 12, Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0) });
+                        CardBody("downloads", "Other Downloads").Children.Add(new TextBlock { Text = $"Bonus Content: {det.Account.Extras.Count} extras available", FontSize = 12, Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0) });
                 }
                 else
                 {
                     var browseBtn = new Button { Content = "Browse GOG Files (CD Key, DLCs, Extras)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
                     browseBtn.Click += async (_, _) => await ShowGameDetailAsync(game, includeAccount: true);
-                    extraHost.Children.Add(browseBtn);
+                    CardBody("downloads", "Other Downloads").Children.Add(browseBtn);
                 }
             }
             catch { }
@@ -2989,13 +2996,13 @@ public partial class MainWindow : Window
             Padding = new Thickness(14, 8, 14, 8),
             Child = topBar,
         };
-        var closeBtn = new Button { Content = "Close", Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(6, 0, 0, 0), IsCancel = true };
+        var closeBtn = new Button { Content = "Close", Foreground = (Brush)FindResource("TextPrimary"), Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(6, 0, 0, 0), IsCancel = true };
         DockPanel.SetDock(closeBtn, Dock.Right);
         topBar.Children.Add(closeBtn);
 
         if (Uri.TryCreate(watchUrl, UriKind.Absolute, out _))
         {
-            var openBtn = new Button { Content = "Open in Browser", Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5) };
+            var openBtn = new Button { Content = "Open in Browser", Foreground = (Brush)FindResource("TextPrimary"), Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 5, 12, 5) };
             openBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(watchUrl) { UseShellExecute = true });
             DockPanel.SetDock(openBtn, Dock.Right);
             topBar.Children.Add(openBtn);
@@ -3004,6 +3011,7 @@ public partial class MainWindow : Window
         topBar.Children.Add(new TextBlock
         {
             Text = $"{gameTitle}  •  {(string.IsNullOrEmpty(video.Title) ? "Official Trailer" : video.Title)}",
+            Foreground = (Brush)FindResource("TextPrimary"),
             FontWeight = FontWeights.SemiBold,
             FontSize = 13.5,
             VerticalAlignment = VerticalAlignment.Center,
@@ -3027,7 +3035,10 @@ public partial class MainWindow : Window
                 );
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, webViewDir);
                 await web.EnsureCoreWebView2Async(env);
-                web.CoreWebView2.Navigate(embedUri.ToString());
+                var request = web.CoreWebView2.Environment.CreateWebResourceRequest(
+                    embedUri.ToString(), "GET", null,
+                    "Referer: https://io.github.coreydwillis.nebula/\r\n");
+                web.CoreWebView2.NavigateWithWebResourceRequest(request);
             }
             catch
             {

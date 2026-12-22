@@ -1683,12 +1683,14 @@ struct GameDetailPane: View {
     @State private var envVarsDraft = ""
     @State private var lightboxIndex: Int? = nil
     @State private var activeTrailer: StoreVideoItem? = nil
+    var loadsRemoteData = true
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 20) {
+                // detail-section: hero
                 // Hero header with optional full-res GOG key-art backdrop
-                ZStack(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 20) {
                     if let bg = vm.detailPayload?.store?.background_url, !bg.isEmpty {
                         CachedCoverImage(urlString: bg, contentMode: .fill)
                             .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190)
@@ -1704,13 +1706,18 @@ struct GameDetailPane: View {
                     }
                     HStack(alignment: .top, spacing: 16) {
                         CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
-                            .frame(width: 196, height: 110)
+                            .frame(width: 96, height: 96)
+                            .overlay {
+                                if game.cover_url.isEmpty {
+                                    Image(systemName: "gamecontroller").font(.system(size: 40)).foregroundStyle(.secondary)
+                                }
+                            }
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .shadow(radius: 6)
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(game.title).font(.title.bold())
+                            Text(game.title).font(.system(size: 24, weight: .bold))
                             HStack(spacing: 8) {
                                 if game.works_on_mac {
                                     Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
@@ -1756,7 +1763,6 @@ struct GameDetailPane: View {
                             }
                         }
                     }
-                    .padding(vm.detailPayload?.store?.background_url?.isEmpty == false ? 14 : 0)
                 }
 
                 if !vm.detailStatus.isEmpty {
@@ -1768,6 +1774,7 @@ struct GameDetailPane: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
 
+                // detail-section: compatibility
                 if !game.mac_compat_warning.isEmpty {
                     GroupBox(game.mac_arch == "32bit" ? "32-bit macOS Compatibility Warning" : "macOS 28 Compatibility Warning") {
                         HStack(spacing: 10) {
@@ -1848,6 +1855,7 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: about
                 // Store metadata + clickable trailers & screenshots lightbox
                 if let store = vm.detailPayload?.store {
                     let bodyText = (store.summary?.isEmpty == false ? store.summary : store.description) ?? ""
@@ -1908,7 +1916,7 @@ struct GameDetailPane: View {
                                             ForEach(Array(shots.prefix(6).enumerated()), id: \.offset) { idx, shotURL in
                                                 Button { lightboxIndex = idx } label: {
                                                     CachedCoverImage(urlString: shotURL, contentMode: .fill)
-                                                        .frame(width: 200, height: 112)
+                                                        .frame(width: 210, height: 118)
                                                         .clipped()
                                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                                 }
@@ -1925,6 +1933,7 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: enhancements
                 // Recommended Enhancements & Official GOG Mods
                 if !game.companions.isEmpty {
                     GroupBox(game.companions.count > 1 ? "Recommended Enhancements" : "Recommended Enhancement") {
@@ -2022,90 +2031,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // Tags
-                GroupBox("Tags") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !game.tags.isEmpty {
-                            HStack {
-                                ForEach(game.tags, id: \.self) { t in
-                                    HStack(spacing: 4) {
-                                        Text(t).font(.caption)
-                                        Button { vm.removeTag(game, tag: t) } label: {
-                                            Image(systemName: "xmark.circle.fill").font(.caption2)
-                                        }.buttonStyle(.plain)
-                                    }
-                                    .padding(.horizontal, 8).padding(.vertical, 4)
-                                    .background(.quaternary, in: Capsule())
-                                }
-                            }
-                        }
-                        HStack {
-                            TextField("Add a tag…", text: $newTag)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit { vm.addTag(game, tag: newTag); newTag = "" }
-                            Button("Add") { vm.addTag(game, tag: newTag); newTag = "" }
-                        }
-                    }
-                    .padding(4)
-                }
-
-                // Personal Rating, Notes & Launch Parameters
-                GroupBox("Personal") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Rating:")
-                            ForEach(1...5, id: \.self) { star in
-                                Button {
-                                    vm.updateMeta(game, rating: game.rating == star ? 0 : star)
-                                } label: {
-                                    Image(systemName: star <= game.rating ? "star.fill" : "star")
-                                        .foregroundStyle(star <= game.rating ? .yellow : .secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        TextField("Personal notes…", text: $notesDraft)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("Extra launch arguments…", text: $launchArgsDraft)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("Environment variables (KEY=VAL)…", text: $envVarsDraft)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Save Notes & Launch Options") {
-                            vm.updateMeta(game, notes: notesDraft, launchArgs: launchArgsDraft, envVars: envVarsDraft)
-                            vm.detailStatus = "Saved personal metadata."
-                        }
-                        .controlSize(.small)
-                    }
-                    .padding(4)
-                }
-
-                // GOG Cloud Saves
-                if game.product_id > 0 {
-                    GroupBox("GOG Cloud Saves") {
-                        HStack(spacing: 10) {
-                            Button("Sync Now") { vm.cloudSync(game, mode: "sync") }
-                                .buttonStyle(.borderedProminent)
-                            Button("Download") { vm.cloudSync(game, mode: "download") }
-                            Button("Upload") { vm.cloudSync(game, mode: "upload") }
-                            Spacer()
-                        }
-                        .padding(4)
-                    }
-                }
-
-                // Verify & Repair
-                if game.installed {
-                    GroupBox("Installation") {
-                        HStack {
-                            Text(game.install_dir).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Spacer()
-                            Button("Add to Steam") { vm.toggleSteamShortcut(game, remove: false) }
-                            Button("Verify & Repair") { vm.verifyGame(game) }
-                        }
-                        .padding(4)
-                    }
-                }
-
+                // detail-section: dlc
                 // DLCs & Language
                 if let dlcInfo = vm.dlcPayload, (!dlcInfo.dlcs.isEmpty || dlcInfo.available_languages.count > 1) {
                     GroupBox("DLCs & Language") {
@@ -2133,6 +2059,7 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: achievements
                 // Achievements
                 if let achs = vm.detailPayload?.achievements, !achs.isEmpty {
                     let unlocked = achs.filter { $0.unlocked }.count
@@ -2176,9 +2103,14 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: stats
                 // Game Stats & Leaderboards
+                if vm.detailPayload?.stats?.isEmpty == false || vm.detailPayload?.leaderboards?.isEmpty == false {
+                    GroupBox("Stats & Leaderboards") {
+                        VStack(alignment: .leading, spacing: 12) {
                 if let stats = vm.detailPayload?.stats, !stats.isEmpty {
-                    GroupBox("Game Stats") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Game Stats").font(.callout.bold())
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(stats.prefix(10)) { st in
                                 HStack {
@@ -2192,7 +2124,8 @@ struct GameDetailPane: View {
                     }
                 }
                 if let lbs = vm.detailPayload?.leaderboards, !lbs.isEmpty {
-                    GroupBox("Leaderboards") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Leaderboards").font(.callout.bold())
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(lbs.prefix(3)) { lb in
                                 HStack {
@@ -2229,10 +2162,16 @@ struct GameDetailPane: View {
                     }
                 }
 
+                        }
+                    }
+                }
+
+                // detail-section: reviews
                 // GOG Community Reviews
                 if let revSum = vm.detailPayload?.reviews {
-                    GroupBox(String(format: "GOG Community Rating: %.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)) {
+                    GroupBox("GOG Community Reviews") {
                         VStack(alignment: .leading, spacing: 8) {
+                            Text(String(format: "%.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)).font(.callout.bold())
                             ForEach(revSum.reviews.prefix(4)) { r in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(r.title.isEmpty ? r.author : r.title) • \(String(format: "%.1f", r.rating))★\(r.verified_owner ? " • Verified Owner" : "")")
@@ -2246,6 +2185,36 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: cloud
+                // GOG Cloud Saves
+                if game.product_id > 0 {
+                    GroupBox("GOG Cloud Saves") {
+                        HStack(spacing: 10) {
+                            Button("Sync Now") { vm.cloudSync(game, mode: "sync") }
+                                .buttonStyle(.borderedProminent)
+                            Button("Download") { vm.cloudSync(game, mode: "download") }
+                            Button("Upload") { vm.cloudSync(game, mode: "upload") }
+                            Spacer()
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // detail-section: installation
+                // Verify & Repair
+                if game.installed {
+                    GroupBox("Installation") {
+                        HStack {
+                            Text(game.install_dir).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            Button("Add to Steam") { vm.toggleSteamShortcut(game, remove: false) }
+                            Button("Verify & Repair") { vm.verifyGame(game) }
+                        }
+                        .padding(4)
+                    }
+                }
+
+                // detail-section: builds
                 // GOG Galaxy Builds & Rollback
                 if let builds = vm.detailPayload?.builds, !builds.isEmpty {
                     GroupBox("Versions & Rollback") {
@@ -2278,6 +2247,66 @@ struct GameDetailPane: View {
                     }
                 }
 
+                // detail-section: tags
+                // Tags
+                GroupBox("Tags") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !game.tags.isEmpty {
+                            HStack {
+                                ForEach(game.tags, id: \.self) { t in
+                                    HStack(spacing: 4) {
+                                        Text(t).font(.caption)
+                                        Button { vm.removeTag(game, tag: t) } label: {
+                                            Image(systemName: "xmark.circle.fill").font(.caption2)
+                                        }.buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(.quaternary, in: Capsule())
+                                }
+                            }
+                        }
+                        HStack {
+                            TextField("Add a tag…", text: $newTag)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { vm.addTag(game, tag: newTag); newTag = "" }
+                            Button("Add") { vm.addTag(game, tag: newTag); newTag = "" }
+                        }
+                    }
+                    .padding(4)
+                }
+
+                // detail-section: personal
+                // Personal Rating, Notes & Launch Parameters
+                GroupBox("Personal") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Rating:")
+                            ForEach(1...5, id: \.self) { star in
+                                Button {
+                                    vm.updateMeta(game, rating: game.rating == star ? 0 : star)
+                                } label: {
+                                    Image(systemName: star <= game.rating ? "star.fill" : "star")
+                                        .foregroundStyle(star <= game.rating ? .yellow : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        TextField("Personal notes…", text: $notesDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Extra launch arguments…", text: $launchArgsDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Environment variables (KEY=VAL)…", text: $envVarsDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Save Notes & Launch Options") {
+                            vm.updateMeta(game, notes: notesDraft, launchArgs: launchArgsDraft, envVars: envVarsDraft)
+                            vm.detailStatus = "Saved personal metadata."
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(4)
+                }
+
+                // detail-section: downloads
                 // Other Downloads (CD Key, DLCs, Bonus Extras)
                 if game.product_id > 0 {
                     GroupBox("Other Downloads") {
@@ -2315,10 +2344,13 @@ struct GameDetailPane: View {
                     }
                 }
             }
-            .padding(22)
+            .frame(maxWidth: 960)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .onAppear { syncDrafts(); vm.loadGameDetails(game) }
-        .onChange(of: game.key) { _, _ in syncDrafts(); vm.loadGameDetails(game) }
+        .groupBoxStyle(GameDetailCardStyle())
+        .onAppear { syncDrafts(); if loadsRemoteData { vm.loadGameDetails(game) } }
+        .onChange(of: game.key) { _, _ in syncDrafts(); if loadsRemoteData { vm.loadGameDetails(game) } }
         .confirmationDialog(
             "Cloud Save Conflict Detected",
             isPresented: Binding(
@@ -3412,7 +3444,20 @@ struct ContentView: View {
 }
 
 @main
+@MainActor
 struct NebulaApp: App {
+    init() {
+        if let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--capture-game-detail=") }) {
+            do {
+                try captureGameDetailPreview(String(argument.dropFirst("--capture-game-detail=".count)))
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("Game detail capture failed: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
