@@ -889,7 +889,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             icon="system-users-symbolic",
             styles=("flat",),
         )
-        grp = group("GOG Achievements", "", prog_row, exp)
+        grp = group(f"Achievements ({unlocked}/{total})", "", prog_row, exp)
         grp.set_header_suffix(cmp_btn)
         self.achievements_box.append(grp)
         self.achievements_box.set_visible(True)

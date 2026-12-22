@@ -1707,6 +1707,11 @@ struct GameDetailPane: View {
                     HStack(alignment: .top, spacing: 16) {
                         CachedCoverImage(urlString: game.cover_url, contentMode: .fill)
                             .frame(width: 96, height: 96)
+                            .overlay {
+                                if game.cover_url.isEmpty {
+                                    Image(systemName: "gamecontroller").font(.system(size: 40)).foregroundStyle(.secondary)
+                                }
+                            }
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .shadow(radius: 6)
@@ -2100,8 +2105,12 @@ struct GameDetailPane: View {
 
                 // detail-section: stats
                 // Game Stats & Leaderboards
+                if vm.detailPayload?.stats?.isEmpty == false || vm.detailPayload?.leaderboards?.isEmpty == false {
+                    GroupBox("Stats & Leaderboards") {
+                        VStack(alignment: .leading, spacing: 12) {
                 if let stats = vm.detailPayload?.stats, !stats.isEmpty {
-                    GroupBox("Game Stats") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Game Stats").font(.callout.bold())
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(stats.prefix(10)) { st in
                                 HStack {
@@ -2115,7 +2124,8 @@ struct GameDetailPane: View {
                     }
                 }
                 if let lbs = vm.detailPayload?.leaderboards, !lbs.isEmpty {
-                    GroupBox("Leaderboards") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Leaderboards").font(.callout.bold())
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(lbs.prefix(3)) { lb in
                                 HStack {
@@ -2152,11 +2162,16 @@ struct GameDetailPane: View {
                     }
                 }
 
+                        }
+                    }
+                }
+
                 // detail-section: reviews
                 // GOG Community Reviews
                 if let revSum = vm.detailPayload?.reviews {
-                    GroupBox(String(format: "GOG Community Rating: %.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)) {
+                    GroupBox("GOG Community Reviews") {
                         VStack(alignment: .leading, spacing: 8) {
+                            Text(String(format: "%.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)).font(.callout.bold())
                             ForEach(revSum.reviews.prefix(4)) { r in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(r.title.isEmpty ? r.author : r.title) • \(String(format: "%.1f", r.rating))★\(r.verified_owner ? " • Verified Owner" : "")")

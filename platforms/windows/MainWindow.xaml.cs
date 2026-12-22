@@ -1462,7 +1462,7 @@ public partial class MainWindow : Window
                 if (det.Achievements.Count > 0)
                 {
                     int unlocked = det.Achievements.Count(a => a.Unlocked);
-                    CardBody("achievements", "Achievements").Children.Add(new TextBlock { Text = $"Achievements ({unlocked}/{det.Achievements.Count})", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 4, 0, 4) });
+                    CardBody("achievements", $"Achievements ({unlocked}/{det.Achievements.Count})").Children.Add(new ProgressBar { Minimum = 0, Maximum = det.Achievements.Count, Value = unlocked, Height = 6, Margin = new Thickness(0, 0, 0, 10) });
                     foreach (var a in det.Achievements.Take(6))
                     {
                         var ach = a;

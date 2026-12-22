@@ -50,7 +50,7 @@ public partial class MainWindow
         }
 
         var game = new GameRecord { Key = "test", Title = "Test Game", Category = "Adventure",
-            ProductId = 1, Installed = true, InstallDir = @"C:\Games\Preview", PlaytimeText = "1 hour" };
+            ProductId = 1, Installed = true, WorksOnWindows = true, InstallDir = @"C:\Games\Preview", PlaytimeText = "1 hour" };
         _allGames = new List<GameRecord>
         {
             game, new GameRecord { Key = "test-2", Title = "Another Game", Installed = true }

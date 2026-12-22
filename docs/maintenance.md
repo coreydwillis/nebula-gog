@@ -20,7 +20,7 @@ all results; enabling auto-merge alone would still leave the review requirement.
   and tests the Windows installer and navigation. It also runs weekly and can be
   started with **Run workflow**.
 - Platform parity checks source evidence, builds the native frontends, captures
-  Linux and Windows UI, and builds the Flatpak. Evidence checks do not prove that
+  Linux, macOS, and Windows game pages, and builds the Flatpak. Evidence checks do not prove that
   a live GOG operation succeeds or that every layout is accessible.
 - Security analysis runs CodeQL for Python, C#, and GitHub Actions on pull requests,
   main, and weekly. Swift, shell scripts, third-party binaries, and live account

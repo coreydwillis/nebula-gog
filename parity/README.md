@@ -6,7 +6,13 @@ Native build and unit-test jobs remain in the repository's existing CI workflow.
 
 When adding a feature, update the contract with the UI entry points and relevant action handlers for each platform. Use multiple evidence entries to check both the visible control and its handler. Record intentional OS-specific behavior in the feature description or platform notes. Avoid evidence consisting only of comments or documentation.
 
-The parity workflow also builds the SwiftUI frontend on macOS, compiles Linux frontend sources, and exercises the Windows UI. Existing CI runs the platform builds and shared behavioral tests. Windows capture artifacts support manual visual review.
+The parity workflow builds the SwiftUI frontend on macOS, compiles Linux frontend sources, and exercises the Windows UI. Game detail fixtures produce light and dark captures on all three operating systems. Existing CI runs the platform builds and shared behavioral tests.
+
+## Game detail contract
+
+The hierarchy in `nebula_app/core/detail_layout.py` is checked against the Windows section hosts and SwiftUI section declarations. GTK inserts sections by that hierarchy, and Windows creates the hosts before loading remote data. Native GTK fixtures complete responses out of order and verify that About This Game and achievements remain above cloud saves and personal settings. WPF fixtures verify populated section hosts during navigation.
+
+Compare `gtk-ui`, `wpf-ui`, and `macos-detail-ui` artifacts when changing game pages. macOS captures use a real AppKit hosting window, reject blank output, and disable remote data loading. Keep fixture capture paths separate from normal account and game operations.
 
 ## Linux baseline
 
