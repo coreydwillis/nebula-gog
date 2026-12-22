@@ -13,7 +13,7 @@ jobs:
   feature-contract:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -25,14 +25,14 @@ jobs:
   macos-native:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build native SwiftUI frontend
         run: swift build --package-path platforms/macos
 
   linux-sources:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile Python frontend sources
         run: |
           python3 -m compileall -q nebula_app
@@ -43,7 +43,7 @@ jobs:
     container: debian:trixie
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install GTK and package validation tools
         run: |
           apt-get update
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build from the Flatpak manifest
         run: |
           sudo apt-get update
@@ -77,7 +77,7 @@ jobs:
   windows-native:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
