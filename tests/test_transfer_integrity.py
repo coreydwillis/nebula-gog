@@ -121,7 +121,8 @@ class TestCloudSaveIntegrity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             dest = Path(folder) / "save.dat"
             dest.write_bytes(b"original")
-            session = cloud.CloudSession(1, "client", "user", "token")
+            session = cloud.CloudSession(1, "client", "user", "token",
+                                         [cloud.CloudLocation("default", "", Path(folder))])
             diff = [cloud.CloudFileStatus("default", "save.dat", dest, cloud_etag="remote", action="download")]
             with mock.patch.object(cloud, "list_cloud_diff", return_value=diff), mock.patch.object(
                 cloud, "_http_bytes", return_value=(200, {"content-encoding": "gzip"}, b"invalid")
@@ -137,7 +138,7 @@ class TestCloudSaveIntegrity(unittest.TestCase):
             ):
                 with self.assertRaises(OSError):
                     cloud.sync_cloud_saves(session, "game")
-                backup.assert_called_once_with("game", "save.dat", dest)
+                backup.assert_called_once_with("game", "save.dat", dest.resolve())
             self.assertEqual(dest.read_bytes(), b"original")
             self.assertEqual(list(Path(folder).iterdir()), [dest])
 
@@ -145,7 +146,8 @@ class TestCloudSaveIntegrity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             dest = Path(folder) / "save.dat"
             dest.write_bytes(b"original")
-            session = cloud.CloudSession(1, "client", "user", "token")
+            session = cloud.CloudSession(1, "client", "user", "token",
+                                         [cloud.CloudLocation("default", "", Path(folder))])
             diff = [cloud.CloudFileStatus("default", "save.dat", dest, cloud_etag="remote",
                                          cloud_mtime=1700000000, action="download")]
             with mock.patch.object(cloud, "list_cloud_diff", return_value=diff), mock.patch.object(

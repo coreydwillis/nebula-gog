@@ -59,6 +59,12 @@ These results apply to one account and one sample product.
 
 ## Native acceptance pass
 
+The v1.0.11 cloud-save fixtures verify equal-time content conflicts, deferred sync
+without transfers, explicit upload/download resolution, listings without ETags,
+UTC timestamp interpretation, malformed responses, separate rapid backups, and
+folder containment after callbacks and network responses. These are isolated
+protocol tests; no live GOG cloud saves were modified.
+
 The v1.0.10 transport check successfully fetched the same 161-game library and
 105 wishlist IDs, retrieved the signed-in profile, and followed a sample installer
 download to an HTTP 200 response with a positive content length. The installer body
