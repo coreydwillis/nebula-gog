@@ -1683,6 +1683,7 @@ struct GameDetailPane: View {
     @State private var envVarsDraft = ""
     @State private var lightboxIndex: Int? = nil
     @State private var activeTrailer: StoreVideoItem? = nil
+    var loadsRemoteData = true
 
     var body: some View {
         ScrollView {
@@ -2333,8 +2334,8 @@ struct GameDetailPane: View {
             .frame(maxWidth: .infinity)
         }
         .groupBoxStyle(GameDetailCardStyle())
-        .onAppear { syncDrafts(); vm.loadGameDetails(game) }
-        .onChange(of: game.key) { _, _ in syncDrafts(); vm.loadGameDetails(game) }
+        .onAppear { syncDrafts(); if loadsRemoteData { vm.loadGameDetails(game) } }
+        .onChange(of: game.key) { _, _ in syncDrafts(); if loadsRemoteData { vm.loadGameDetails(game) } }
         .confirmationDialog(
             "Cloud Save Conflict Detected",
             isPresented: Binding(
@@ -3428,7 +3429,20 @@ struct ContentView: View {
 }
 
 @main
+@MainActor
 struct NebulaApp: App {
+    init() {
+        if let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--capture-game-detail=") }) {
+            do {
+                try captureGameDetailPreview(String(argument.dropFirst("--capture-game-detail=".count)))
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("Game detail capture failed: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

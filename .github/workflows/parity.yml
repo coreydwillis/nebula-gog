@@ -28,6 +28,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build native SwiftUI frontend
         run: swift build --package-path platforms/macos
+      - name: Capture native game detail pages in both themes
+        run: platforms/macos/.build/debug/Nebula --capture-game-detail="$RUNNER_TEMP/nebula-detail"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-detail-ui
+          path: ${{ runner.temp }}/nebula-detail/*.png
+          if-no-files-found: error
 
   linux-sources:
     runs-on: ubuntu-24.04
