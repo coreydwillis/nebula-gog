@@ -7,7 +7,7 @@ Thank you for helping improve Nebula. This guide covers how to report a bug, sug
 | Topic | Where to go |
 |---|---|
 | Nebula app, GOG sync, installer wizard, cloud saves, or UI | [Nebula issues](https://github.com/coreydwillis/nebula-gog/issues) |
-| Psychonauts Launcher settings or Gamescope integration | [Psychonauts Launcher issues](https://github.com/coreydwillis/psychonauts-launcher/issues) |
+| Brain Tumbler settings, multiplayer or Gamescope integration | [Brain Tumbler issues](https://github.com/coreydwillis/brain-tumbler/issues) |
 | Dark Corners of the Earth Launcher | [DCotE Launcher issues](https://github.com/coreydwillis/DCotE-Launcher/issues) |
 
 ## Report a Bug

@@ -37,7 +37,7 @@ GOG Galaxy doesn't run on Linux or the Steam Deck. **Nebula** fills that gap, an
 - **Play Windows games on Linux and Mac.** Nebula can set up Proton on Linux, or Wine with Metal graphics on Mac, with one click. It also sets up DOSBox Staging for classic DOS games.
 - **Add games to Steam.** Send your GOG games to Steam so they show up in Steam Deck Gaming Mode, complete with artwork.
 - **Back up your collection.** Download offline installers for all (or just some) of your games in one go, so you always have a copy.
-- **Recommended fixes and mods.** For some older games, Nebula suggests community tools that make them run better, like [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher), [PsyCoopDX Multiplayer Mod](https://github.com/coreydwillis/psycoopdx), and [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher), and installs and launches them for you on Linux, Mac, and Windows.
+- **Recommended fixes and mods.** For some older games, Nebula suggests community tools that make them run better, like [Brain Tumbler](https://github.com/coreydwillis/brain-tumbler) and [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher), and installs and launches them for you on Linux, Mac, and Windows.
 
 > [!NOTE]
 > Nebula is an independent community project. It is not made by or affiliated with GOG. It never sees your GOG password: you sign in on GOG's own page.

@@ -6,8 +6,7 @@ Nebula links GOG games to community launchers and mods hosted on GitHub Releases
 
 | Game | Enhancement | Repository |
 |---|---|---|
-| Psychonauts (2005) | [Psychonauts Launcher](https://github.com/coreydwillis/psychonauts-launcher) | `coreydwillis/psychonauts-launcher` |
-| Psychonauts (2005) | [PsyCoopDX Multiplayer Mod](https://github.com/coreydwillis/psycoopdx) | `coreydwillis/psycoopdx` |
+| Psychonauts (2005) | [Brain Tumbler](https://github.com/coreydwillis/brain-tumbler) | `coreydwillis/brain-tumbler` |
 | Call of Cthulhu: Dark Corners of the Earth | [Dark Corners of the Earth Launcher](https://github.com/coreydwillis/DCotE-Launcher) | `coreydwillis/DCotE-Launcher` |
 
 ## How It Works

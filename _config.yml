@@ -36,10 +36,8 @@ nav:
         url: "/CREDITS.html"
   - heading: "Related Projects"
     links:
-      - name: "Psychonauts Launcher"
-        url: "https://coreydwillis.github.io/psychonauts-launcher/"
-      - name: "psycoopdx"
-        url: "https://coreydwillis.github.io/psycoopdx/"
+      - name: "Brain Tumbler"
+        url: "https://coreydwillis.github.io/brain-tumbler/"
       - name: "Dark Corners of the Earth Launcher"
         url: "https://coreydwillis.github.io/DCotE-Launcher/"
       - name: "Linux &amp; Bazzite Configs"

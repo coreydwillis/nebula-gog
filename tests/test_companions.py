@@ -27,9 +27,9 @@ class TestCompanions(unittest.TestCase):
                 self.assertFalse(get_use_companion_on_play("gog-1"))
                 set_use_companion_on_play("gog-1", True)
                 self.assertTrue(get_use_companion_on_play("gog-1"))
-                set_use_companion_on_play("gog-1", True, spec_id="psycoopdx")
-                self.assertTrue(get_use_companion_on_play("gog-1", spec_id="psycoopdx"))
-                self.assertFalse(get_use_companion_on_play("gog-1", spec_id="psychonauts-launcher"))
+                set_use_companion_on_play("gog-1", True, spec_id="brain-tumbler")
+                self.assertTrue(get_use_companion_on_play("gog-1", spec_id="brain-tumbler"))
+                self.assertFalse(get_use_companion_on_play("gog-1", spec_id="dcote-launcher"))
             finally:
                 if old_cfg is None:
                     os.environ.pop("XDG_CONFIG_HOME", None)
@@ -48,26 +48,16 @@ class TestCompanions(unittest.TestCase):
         c1 = find_companion_for_game("Psychonauts")
         self.assertIsNotNone(c1)
         assert c1 is not None
-        self.assertEqual(c1.id, "psychonauts-launcher")
+        self.assertEqual(c1.id, "brain-tumbler")
+        self.assertEqual(c1.github_repo, "coreydwillis/brain-tumbler")
         self.assertTrue(c1.recommended_by_default)
 
-        all_psy = find_companions_for_game("Psychonauts")
-        ids = [c.id for c in all_psy]
-        self.assertEqual(ids, ["psychonauts-launcher", "psycoopdx"])
-        coop = all_psy[1]
-        self.assertEqual(coop.name, "PsyCoopDX Multiplayer Mod")
-        self.assertEqual(coop.badge, "")
-        self.assertNotIn("early preview", coop.description.lower())
-        self.assertFalse(coop.recommended_by_default)
+        self.assertEqual([c.id for c in find_companions_for_game("Psychonauts")], ["brain-tumbler"])
+        self.assertEqual(c1.asset_suffix_for_platform("linux"), ".flatpak")
         self.assertEqual(c1.asset_suffix_for_platform("darwin"), ".dmg")
         self.assertEqual(c1.asset_suffix_for_platform("win32"), ".exe")
-        self.assertEqual(c1.windows_exe_name, "PsychonautsLauncher.exe")
-        self.assertEqual(c1.macos_app_name, "Psychonauts Launcher.app")
-        self.assertEqual(coop.asset_suffix_for_platform("linux"), ".flatpak")
-        self.assertEqual(coop.asset_suffix_for_platform("darwin"), ".dmg")
-        self.assertEqual(coop.asset_suffix_for_platform("win32"), ".exe")
-        self.assertEqual(coop.windows_exe_name, "PsyCoopDX.exe")
-        self.assertEqual(coop.macos_app_name, "psycoopdx.app")
+        self.assertEqual(c1.windows_exe_name, "BrainTumbler.exe")
+        self.assertEqual(c1.macos_app_name, "Brain Tumbler.app")
 
         c2 = find_companion_for_game("Psychonauts 2")
         self.assertIsNone(c2)
@@ -87,23 +77,20 @@ class TestCompanions(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
 
-        psy = find_companion_by_id("psychonauts-launcher")
-        coop = find_companion_by_id("psycoopdx")
+        psy = find_companion_by_id("brain-tumbler")
         dcote = find_companion_by_id("dcote-launcher")
         self.assertIsNotNone(psy)
-        self.assertIsNotNone(coop)
         self.assertIsNotNone(dcote)
-        assert psy is not None and coop is not None and dcote is not None
-        self.assertEqual(coop.badge, "")
+        assert psy is not None and dcote is not None
 
         with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "Programs" / "PsyCoopDX" / "PsyCoopDX.exe"
+            exe = Path(tmp) / "Programs" / "Brain Tumbler" / "BrainTumbler.exe"
             exe.parent.mkdir(parents=True, exist_ok=True)
             exe.write_bytes(b"MZ")
             with mock.patch("nebula_app.core.companions.sys.platform", "win32"), \
                  mock.patch("nebula_app.core.companions._windows_reg_value", return_value=""), \
                  mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}):
-                found = find_companion_binary(coop)
+                found = find_companion_binary(psy)
                 self.assertEqual(found, exe)
 
             dcote_game = Path(tmp) / "dcote"
