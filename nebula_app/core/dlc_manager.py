@@ -270,8 +270,6 @@ def fetch_game_dlcs_and_languages(
     dlc_items: list[DlcItem] = []
     for dlc in details.dlcs:
         chosen = pick_preferred_installer(dlc.installers, target_os=target_os)
-        if not chosen and dlc.installers:
-            chosen = dlc.installers[0]
         if not chosen:
             continue
         dlc_items.append(

@@ -15,6 +15,7 @@ from typing import Any
 from .. import VERSION
 from .companions import is_version_outdated
 from .config import _atomic_write_json, config_dir, current_os
+from .network import open_https
 
 USER_AGENT = f"Nebula/{VERSION}"
 
@@ -79,7 +80,7 @@ def parse_galaxy_builds(data: Any, product_id: int, os_name: str = "windows") ->
 
 def _gog_os_candidates(target_os: str | None = None) -> list[str]:
     os_name = target_os or current_os()
-    if os_name == "macos":
+    if os_name in ("macos", "mac", "osx", "darwin"):
         return ["osx", "windows"]
     if os_name == "linux":
         return ["linux", "windows"]
@@ -96,7 +97,7 @@ def fetch_game_builds(product_id: int, target_os: str | None = None) -> list[Gal
             req = urllib.request.Request(
                 url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
             )
-            with urllib.request.urlopen(req, timeout=12) as resp:
+            with open_https(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
             builds = parse_galaxy_builds(data, product_id, os_name=gog_os)
             if builds:
@@ -113,7 +114,9 @@ def check_build_update(
     if not installed_version or not builds:
         return None
     default_builds = [b for b in builds if not b.branch]
-    newest = default_builds[0] if default_builds else builds[0]
+    if not default_builds:
+        return None
+    newest = default_builds[0]
     if not newest.version_name:
         return None
     if is_version_outdated(installed_version, newest.version_name):

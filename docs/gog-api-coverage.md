@@ -59,6 +59,13 @@ These results apply to one account and one sample product.
 
 ## Native acceptance pass
 
+The v1.0.14 selection fixtures verify that `macos`, `mac`, `osx`, and `darwin`
+prefer the Mac installer, incompatible native downloads are omitted from automatic
+selection (including DLC), and Windows compatibility fallback remains available
+on Linux and macOS. Galaxy update suggestions require a default-branch build;
+alternate branches remain available for explicit selection. These fixtures do not
+establish that a Windows game works in a compatibility layer.
+
 The v1.0.12 account fixtures cover sign-out during refresh, delayed refresh and
 profile-ID repair after account switching, owner-bound library cache writes,
 unidentified sessions, isolated UI caches, and simultaneous account writes from
