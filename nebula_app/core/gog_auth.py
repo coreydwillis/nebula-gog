@@ -529,12 +529,21 @@ def pick_preferred_installer(
         else:
             target_os = "linux"
 
+    target_os = {"macos": "mac", "osx": "mac", "darwin": "mac", "win32": "windows"}.get(
+        target_os.lower(), target_os.lower()
+    )
     if target_os == "mac":
-        os_order = {"mac": 0, "windows": 1, "linux": 2}
+        os_order = {"mac": 0, "windows": 1}
     elif target_os == "windows":
-        os_order = {"windows": 0, "linux": 1, "mac": 2}
+        os_order = {"windows": 0}
+    elif target_os == "linux":
+        os_order = {"linux": 0, "windows": 1}
     else:
-        os_order = {"linux": 0, "windows": 1, "mac": 2}
+        return None
+
+    installers = [inst for inst in installers if (inst.os_name or "").lower() in os_order]
+    if not installers:
+        return None
 
     lang_needle = preferred_lang.lower()
 
