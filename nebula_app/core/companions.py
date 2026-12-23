@@ -74,13 +74,14 @@ class CompanionSpec:
 
 BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
     CompanionSpec(
-        id="psychonauts-launcher",
-        name="Psychonauts Launcher",
+        id="brain-tumbler",
+        name="Brain Tumbler",
         description=(
-            "Configure display resolution, fullscreen, VSync, graphics quality, camera and "
-            "controller remapping, and modern compatibility fixes before launching Psychonauts (2005)."
+            "Launcher and multiplayer for Psychonauts (2005). Sets the screen, camera and controller up "
+            "for a modern computer, fixes bugs in the original game, and plays online with friends in "
+            "co-op or 15 party modes."
         ),
-        github_repo="coreydwillis/psychonauts-launcher",
+        github_repo="coreydwillis/brain-tumbler",
         flatpak_app_id="io.github.coreydwillis.PsychonautsLauncher",
         asset_suffix=".flatpak",
         match_titles=("psychonauts",),
@@ -88,34 +89,11 @@ BUILTIN_COMPANIONS: tuple[CompanionSpec, ...] = (
         recommended_by_default=True,
         passes_game_dir_flag=True,
         macos_asset_suffix=".dmg",
-        macos_app_name="Psychonauts Launcher.app",
+        macos_app_name="Brain Tumbler.app",
         windows_asset_suffix=".exe",
-        windows_exe_name="PsychonautsLauncher.exe",
-        windows_install_subdir="Psychonauts Launcher",
-        windows_uninstall_key=r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PsychonautsLauncher",
-    ),
-    CompanionSpec(
-        id="psycoopdx",
-        name="PsyCoopDX Multiplayer Mod",
-        description=(
-            "Online cooperative and multiplayer mod for Psychonauts (2005) with shared campaign "
-            "progression, 60 playable characters, 15 game modes (Co-op, Hide & Seek, Tag, Races, "
-            "and more), and LAN or PsyNet Relay lobbies."
-        ),
-        github_repo="coreydwillis/psycoopdx",
-        flatpak_app_id="io.github.coreydwillis.PsyCoopDX",
-        asset_suffix=".flatpak",
-        match_titles=("psychonauts",),
-        exclude_titles=("psychonauts 2", "psychonauts in the rhombus"),
-        recommended_by_default=False,
-        passes_game_dir_flag=True,
-        badge="",
-        macos_asset_suffix=".dmg",
-        macos_app_name="psycoopdx.app",
-        windows_asset_suffix=".exe",
-        windows_exe_name="PsyCoopDX.exe",
-        windows_install_subdir="PsyCoopDX",
-        windows_uninstall_key=r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PsyCoopDX",
+        windows_exe_name="BrainTumbler.exe",
+        windows_install_subdir="Brain Tumbler",
+        windows_uninstall_key=r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BrainTumbler",
     ),
     CompanionSpec(
         id="dcote-launcher",

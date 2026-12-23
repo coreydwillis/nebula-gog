@@ -72,4 +72,4 @@ You sign in on GOG's own page, so Nebula never sees your password. It keeps the 
 
 ## Help with Older Games
 
-Nebula can install community tools for some games, including [Psychonauts Launcher](https://coreydwillis.github.io/psychonauts-launcher/), [psycoopdx](https://coreydwillis.github.io/psycoopdx/) and the [Dark Corners of the Earth Launcher](https://coreydwillis.github.io/DCotE-Launcher/). See [Recommended Enhancements](docs/companions.md).
+Nebula can install community tools for some games, including [Brain Tumbler](https://coreydwillis.github.io/brain-tumbler/) and the [Dark Corners of the Earth Launcher](https://coreydwillis.github.io/DCotE-Launcher/). See [Recommended Enhancements](docs/companions.md).
