@@ -2695,9 +2695,9 @@ public partial class MainWindow : Window
         StackPanel Section(string id)
         {
             if (sections.TryGetValue(id, out var existing)) return existing;
-            var definition = UiCatalog.PreferenceSections.First(item => item.Id == id);
+            var definition = UiCatalog.PreferenceSections.FirstOrDefault(item => item.Id == id);
             var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = definition.Label, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+            panel.Children.Add(new TextBlock { Text = definition.Label ?? id, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
             sections.Add(id, panel);
             return panel;
         }

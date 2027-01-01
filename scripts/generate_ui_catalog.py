@@ -8,6 +8,43 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "nebula_app/core/ui_catalog.json"
 
 
+# IDs correspond to native renderer branches. Extend these when adding a renderer.
+DETAIL_RENDERERS = frozenset({
+    "hero", "compatibility", "about", "enhancements", "dlc", "achievements",
+    "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads",
+})
+PREFERENCE_RENDERERS = {
+    "accounts": {"linux", "macos", "windows"},
+    "appearance": {"linux", "macos", "windows"},
+    "folders": {"linux"},
+    "downloads": {"linux", "macos", "windows"},
+    "galaxy": {"linux", "macos", "windows"},
+    "compatibility": {"linux", "macos"},
+    "dosbox": {"linux", "macos", "windows"},
+    "backup": {"linux", "macos", "windows"},
+    "updates": {"macos", "windows"},
+    "reset": {"linux", "macos", "windows"},
+}
+METRIC_NAMES = frozenset({"contentWidth", "pagePadding", "sectionSpacing",
+                          "heroHeight", "mediaWidth", "mediaHeight"})
+
+
+def validate_renderer_ids(catalog):
+    """Reject catalog entries that would produce empty or missing native controls."""
+    sections = catalog["gameDetail"]["sections"]
+    if len(sections) != len(set(sections)) or set(sections) != DETAIL_RENDERERS:
+        raise ValueError("Game detail sections must match supported native renderers")
+    preferences = catalog["preferenceSections"]
+    ids = [item["id"] for item in preferences]
+    if len(ids) != len(set(ids)) or set(ids) != set(PREFERENCE_RENDERERS):
+        raise ValueError("Preference sections must match supported native renderers")
+    for item in preferences:
+        if set(item["platforms"]) != PREFERENCE_RENDERERS[item["id"]]:
+            raise ValueError(f"Unsupported platforms for preference section: {item['id']}")
+    if set(catalog["gameDetail"]["metrics"]) != METRIC_NAMES:
+        raise ValueError("Game detail metrics must match supported native metrics")
+
+
 def render():
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     fixture = json.loads((ROOT / "parity/fixtures/game-detail.json").read_text(encoding="utf-8"))
@@ -16,6 +53,7 @@ def render():
     fixture_literal = json.dumps(json.dumps(fixture, ensure_ascii=True, separators=(",", ":")))
     if catalog["schemaVersion"] != 1:
         raise ValueError("Unsupported UI catalog version")
+    validate_renderer_ids(catalog)
     hero_actions = catalog["heroActions"]
     expected_hero = {"play": ("installed", True), "folder": ("installedFolder", False), "install": ("installable", True)}
     if len(hero_actions) != len(expected_hero) or {a["id"]: (a["when"], a["primary"]) for a in hero_actions} != expected_hero:
@@ -99,7 +137,7 @@ def render():
     swift += f"    static let libraryNavigation = [{swift_nav}]\n"
     swift_preferences = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in preferences if "macos" in v["platforms"])
     swift += f"    static let preferenceSections = [{swift_preferences}]\n"
-    swift += "    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }!.label }\n"
+    swift += "    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }?.label ?? id }\n"
     swift_hero = ", ".join(f'HeroAction(id: {json.dumps(a["id"])}, label: {json.dumps(a["label"])}, when: {json.dumps(a["when"])}, primary: {str(a["primary"]).lower()})' for a in hero_actions)
     swift += """    struct HeroAction: Hashable {
         let id: String; let label: String; let when: String; let primary: Bool

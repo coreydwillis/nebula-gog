@@ -21,7 +21,7 @@ LIBRARY_VIEW_IDS = tuple(view["id"] for view in LIBRARY_VIEWS)
 def visible_hero_actions(*, installed: bool, has_folder: bool, can_install: bool):
     states = {"installed": installed, "installedFolder": installed and has_folder,
               "installable": not installed and can_install}
-    return tuple(action for action in HERO_ACTIONS if states[action["when"]])
+    return tuple(action for action in HERO_ACTIONS if states.get(action["when"], False))
 
 
 def valid_library_view(mode: str) -> str:
