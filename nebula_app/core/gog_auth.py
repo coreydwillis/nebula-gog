@@ -461,6 +461,7 @@ def fetch_owned_games(
         tokens = refresh_tokens(tokens)
 
     games: list[RemoteGame] = []
+    seen_ids: set[int] = set()
     page = 1
     total_pages = 1
     while page <= total_pages:
@@ -469,22 +470,38 @@ def fetch_owned_games(
             f"?mediaType=1&sortBy=title&page={page}"
         )
         data = _http_json(url, headers=_auth_headers(tokens))
-        total_pages = max(1, int(data.get("totalPages") or 1))
+        if not isinstance(data, dict) or not isinstance(data.get("products"), list):
+            raise GogAuthError("GOG returned an invalid library page. Please refresh again.")
+        raw_pages = data.get("totalPages", 1)
+        try:
+            pages = int(raw_pages)
+        except (TypeError, ValueError, OverflowError):
+            raise GogAuthError("GOG returned an invalid library page count.") from None
+        if isinstance(raw_pages, bool) or pages < 0 or pages > 10000 or (pages == 0 and data["products"]):
+            raise GogAuthError("GOG returned an invalid library page count.")
+        total_pages = max(total_pages, pages)
         if on_progress:
             on_progress(page, total_pages)
-        for item in data.get("products") or []:
+        previous_count = len(games)
+        for item in data["products"]:
             if not isinstance(item, dict):
                 continue
-            pid = int(item.get("id") or 0)
-            title = str(item.get("title") or "").strip()
-            if not pid or not title:
+            try:
+                pid = int(item.get("id") or 0)
+            except (ValueError, TypeError, OverflowError):
                 continue
+            title = str(item.get("title") or "").strip()
+            if pid <= 0 or not title or pid in seen_ids:
+                continue
+            seen_ids.add(pid)
             image = str(item.get("image") or "")
             if image.startswith("//"):
                 image = "https:" + image
             if image and not image.endswith((".jpg", ".png", ".webp")):
                 image = image + ".jpg"
             works = item.get("worksOn") or {}
+            if not isinstance(works, dict):
+                works = {}
             games.append(
                 RemoteGame(
                     product_id=pid,
@@ -497,6 +514,8 @@ def fetch_owned_games(
                     category=str(item.get("category") or ""),
                 )
             )
+        if (page < total_pages or page > 1) and len(games) == previous_count:
+            raise GogAuthError("GOG repeated or returned an empty library page. Please refresh again.")
         page += 1
     return games
 
