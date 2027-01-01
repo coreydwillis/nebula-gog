@@ -2562,9 +2562,9 @@ struct ContentView: View {
                             get: { vm.theme },
                             set: { vm.setTheme($0) }
                         )) {
-                            Text("Follow System").tag("system")
-                            Text("Light").tag("light")
-                            Text("Dark").tag("dark")
+                            ForEach(UiCatalog.themeOptions, id: \.id) { option in
+                                Text(option.label).tag(option.id)
+                            }
                         }
                         .pickerStyle(.segmented)
                     }

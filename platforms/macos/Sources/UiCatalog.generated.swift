@@ -3,6 +3,7 @@ enum UiCatalog {
     static let gameDetailSections = ["hero", "compatibility", "about", "enhancements", "dlc", "achievements", "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads"]
     struct NavigationItem: Hashable { let id: String; let label: String }
     static let libraryNavigation = [NavigationItem(id: "all", label: "All Games"), NavigationItem(id: "recent", label: "Recently Played"), NavigationItem(id: "installed", label: "Installed"), NavigationItem(id: "linux", label: "Linux Native"), NavigationItem(id: "mac", label: "macOS Native"), NavigationItem(id: "windows", label: "Windows"), NavigationItem(id: "hidden", label: "Hidden")]
+    static let themeOptions = [NavigationItem(id: "system", label: "Follow System"), NavigationItem(id: "light", label: "Light"), NavigationItem(id: "dark", label: "Dark")]
     static let contentWidth = 960
     static let pagePadding = 24
     static let sectionSpacing = 20

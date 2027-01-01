@@ -9,6 +9,11 @@
     {"id": "windows", "label": "Windows"},
     {"id": "hidden", "label": "Hidden"}
   ],
+  "themeOptions": [
+    {"id": "system", "label": "Follow System"},
+    {"id": "light", "label": "Light"},
+    {"id": "dark", "label": "Dark"}
+  ],
   "libraryViews": [
     {"id": "grid", "label": "Grid", "description": "Cover Art Grid"},
     {"id": "mosaic", "label": "Mosaic", "description": "Art Mosaic"},
