@@ -58,7 +58,8 @@ from ..core.galaxy_builds import (  # noqa: E402
 )
 from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
 from ..core.account_cache import AccountCache, active_account_id  # noqa: E402
-from ..core.detail_layout import (  # noqa: E402
+from ..core.detail_layout import (
+    CLOUD_ACTIONS,  # noqa: E402
     CONTENT_WIDTH, PAGE_PADDING, SECTION_SPACING, HERO_HEIGHT,
     MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank, section_expanded,
 )
@@ -1503,28 +1504,19 @@ class GameDetailView(Gtk.ScrolledWindow):
             visible=False,
         )
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        btn_box.append(
-            button(
-                "Sync Now",
-                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "sync", lbl, bar),
-                icon="emblem-synchronizing-symbolic",
-                styles=("suggested-action",),
-            )
-        )
-        btn_box.append(
-            button(
-                "Download",
-                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "download", lbl, bar),
-                icon="folder-download-symbolic",
-            )
-        )
-        btn_box.append(
-            button(
-                "Upload",
-                lambda e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, "upload", lbl, bar),
-                icon="document-send-symbolic",
-            )
-        )
+        icons = {
+            "sync": "emblem-synchronizing-symbolic",
+            "download": "folder-download-symbolic",
+            "upload": "document-send-symbolic",
+        }
+        for action in CLOUD_ACTIONS:
+            mode = action["id"]
+            btn_box.append(button(
+                action["label"],
+                lambda mode=mode, e=entry, lbl=status_lbl, bar=prog_bar: self._run_cloud_sync(e, mode, lbl, bar),
+                icon=icons[mode],
+                styles=("suggested-action",) if action["primary"] else (),
+            ))
         card.append(btn_box)
         card.append(prog_bar)
 

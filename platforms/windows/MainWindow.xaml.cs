@@ -1316,10 +1316,11 @@ public partial class MainWindow : Window
         if (game.ProductId > 0)
         {
             var csRow = new WrapPanel();
-            foreach (var m in new[] { "sync", "download", "upload" })
+            foreach (var action in UiCatalog.CloudActions)
             {
-                var mode = m;
-                var b = new Button { Content = mode == "sync" ? "Sync Now" : char.ToUpper(mode[0]) + mode[1..], Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
+                var mode = action.Id;
+                var b = new Button { Content = action.Label, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
+                if (action.Primary) b.Style = (Style)FindResource("AccentButtonStyle");
                 b.Click += async (_, _) =>
                 {
                     try

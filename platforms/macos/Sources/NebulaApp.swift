@@ -2258,10 +2258,14 @@ struct GameDetailPane: View {
                 if game.product_id > 0 {
                     GroupBox("GOG Cloud Saves") {
                         HStack(spacing: 10) {
-                            Button("Sync Now") { vm.cloudSync(game, mode: "sync") }
-                                .buttonStyle(.borderedProminent)
-                            Button("Download") { vm.cloudSync(game, mode: "download") }
-                            Button("Upload") { vm.cloudSync(game, mode: "upload") }
+                            ForEach(UiCatalog.cloudActions, id: \.id) { action in
+                                if action.primary {
+                                    Button(action.label) { vm.cloudSync(game, mode: action.id) }
+                                        .buttonStyle(.borderedProminent)
+                                } else {
+                                    Button(action.label) { vm.cloudSync(game, mode: action.id) }
+                                }
+                            }
                             Spacer()
                         }
                         .padding(4)

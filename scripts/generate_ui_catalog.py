@@ -12,6 +12,13 @@ def render():
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     if catalog["schemaVersion"] != 1:
         raise ValueError("Unsupported UI catalog version")
+    cloud_actions = catalog["cloudActions"]
+    if len(cloud_actions) != 3 or {a["id"] for a in cloud_actions} != {"sync", "download", "upload"}:
+        raise ValueError("Invalid cloud action IDs")
+    if not all(re.fullmatch(r"[A-Za-z ]+", a["label"]) and type(a["primary"]) is bool for a in cloud_actions):
+        raise ValueError("Invalid cloud action metadata")
+    if [a["id"] for a in cloud_actions if a["primary"]] != ["sync"]:
+        raise ValueError("Invalid primary cloud action")
     preferences = catalog["preferenceSections"]
     preference_ids = [item["id"] for item in preferences]
     if len(preference_ids) != len(set(preference_ids)) or not preference_ids or not all(re.fullmatch(r"[a-z]+", v) for v in preference_ids):
@@ -58,6 +65,8 @@ def render():
     cs += f"    internal static readonly (string Id, string Label)[] LibraryNavigation = [{nav_pairs}];\n"
     preference_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in preferences if "windows" in v["platforms"])
     cs += f"    internal static readonly (string Id, string Label)[] PreferenceSections = [{preference_pairs}];\n"
+    cloud_pairs = ", ".join(f'({json.dumps(a["id"])}, {json.dumps(a["label"])}, {str(a["primary"]).lower()})' for a in cloud_actions)
+    cs += f"    internal static readonly (string Id, string Label, bool Primary)[] CloudActions = [{cloud_pairs}];\n"
     theme_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in themes)
     cs += f"    internal static readonly (string Id, string Label)[] ThemeOptions = [{theme_pairs}];\n"
     cs += "".join(f"    internal const int {k[0].upper() + k[1:]} = {v};\n" for k, v in metrics.items()) + "}\n"
@@ -69,6 +78,9 @@ def render():
     swift_preferences = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in preferences if "macos" in v["platforms"])
     swift += f"    static let preferenceSections = [{swift_preferences}]\n"
     swift += "    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }!.label }\n"
+    swift_cloud = ", ".join(f'CloudAction(id: {json.dumps(a["id"])}, label: {json.dumps(a["label"])}, primary: {str(a["primary"]).lower()})' for a in cloud_actions)
+    swift += "    struct CloudAction: Hashable { let id: String; let label: String; let primary: Bool }\n"
+    swift += f"    static let cloudActions = [{swift_cloud}]\n"
     swift_themes = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in themes)
     swift += f"    static let themeOptions = [{swift_themes}]\n"
     swift += "".join(f"    static let {k} = {v}\n" for k, v in metrics.items()) + "}\n"

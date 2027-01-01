@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, PREFERENCE_SECTIONS, THEME_IDS, THEME_OPTIONS, valid_library_view
+from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, CLOUD_ACTIONS, PREFERENCE_SECTIONS, THEME_IDS, THEME_OPTIONS, valid_library_view
 
 
 class LibraryViewCatalogTests(unittest.TestCase):
@@ -13,6 +13,11 @@ class LibraryViewCatalogTests(unittest.TestCase):
         ids = [item["id"] for item in LIBRARY_NAVIGATION]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(ids, ["all", "recent", "installed", "linux", "mac", "windows", "hidden"])
+    def test_cloud_actions_have_unique_modes_and_one_primary(self):
+        self.assertEqual([a["id"] for a in CLOUD_ACTIONS], ["sync", "download", "upload"])
+        self.assertEqual([a["id"] for a in CLOUD_ACTIONS if a["primary"]], ["sync"])
+        self.assertTrue(all(a["label"] for a in CLOUD_ACTIONS))
+
     def test_preferences_sections_have_platforms_and_unique_ids(self):
         ids = [section["id"] for section in PREFERENCE_SECTIONS]
         self.assertEqual(len(ids), len(set(ids)))
