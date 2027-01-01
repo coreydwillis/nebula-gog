@@ -55,6 +55,7 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.15" date="2026-12-22"><description><p>Add optional Windows Authenticode signing and macOS Developer ID notarization to release packaging.</p></description></release>
     <release version="1.0.14" date="2026-12-22"><description><p>Prefer native Mac installers, avoid incompatible automatic DLC downloads, and keep alternate Galaxy branches out of automatic update suggestions.</p></description></release>
     <release version="1.0.13" date="2026-12-22">
       <description>

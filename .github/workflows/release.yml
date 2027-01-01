@@ -48,12 +48,29 @@ jobs:
 
   macos:
     runs-on: macos-15
+    environment: macos-signing
     steps:
       - uses: actions/checkout@v7
+      - name: Validate macOS signing mode
+        env:
+          SIGNING_ENABLED: ${{ vars.MACOS_SIGNING_ENABLED }}
+        run: |
+          case "$SIGNING_ENABLED" in ''|true|false) ;; *) echo 'MACOS_SIGNING_ENABLED must be true or false'; exit 1 ;; esac
       - name: Run shared core tests
         run: python3 -m unittest discover -s tests -v
       - name: Build macOS SwiftUI .app and .dmg
+        if: vars.MACOS_SIGNING_ENABLED != 'true'
         run: chmod +x platforms/macos/build.sh && ./platforms/macos/build.sh
+      - name: Build, sign, notarize and staple macOS packages
+        if: vars.MACOS_SIGNING_ENABLED == 'true'
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: sh platforms/macos/signed-build.sh
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dist
@@ -61,16 +78,88 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
+      - name: Validate Windows signing configuration
+        shell: pwsh
+        env:
+          SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_PUBLISHER_NAME: ${{ vars.WINDOWS_PUBLISHER_NAME }}
+        run: |
+          $signingMode = [string]$env:SIGNING_ENABLED
+          if ($signingMode -cnotin @('', 'true', 'false')) { throw 'WINDOWS_SIGNING_ENABLED must be true or false' }
+          if ($signingMode -ceq 'true') {
+            foreach ($name in @('AZURE_CLIENT_ID','AZURE_TENANT_ID','AZURE_SUBSCRIPTION_ID','WINDOWS_SIGNING_ENDPOINT','WINDOWS_SIGNING_ACCOUNT','WINDOWS_SIGNING_PROFILE','WINDOWS_PUBLISHER_NAME')) {
+              if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing $name" }
+            }
+          }
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Run shared core tests
         run: python -m unittest discover -s tests -v
-      - name: Build Windows Fluent app and Setup installer
+      - name: Stage Windows app before packaging
         shell: pwsh
-        run: ./platforms/windows/build.ps1
+        run: ./platforms/windows/build.ps1 -StageOnly
+      - name: Authenticate Windows signing through OIDC
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Nebula application payload
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\platforms\windows\out\obj\Nebula\Nebula.exe
+            ${{ github.workspace }}\platforms\windows\out\obj\Nebula\Nebula.dll
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Verify signed payload before embedding
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        env:
+          EXPECTED_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME }}
+        run: ./platforms/windows/verify-signatures.ps1 -Paths @('platforms/windows/out/obj/Nebula/Nebula.exe','platforms/windows/out/obj/Nebula/Nebula.dll') -ExpectedPublisher $env:EXPECTED_PUBLISHER
+      - name: Package Windows Setup from staged payload
+        shell: pwsh
+        run: ./platforms/windows/build.ps1 -PackageOnly
+      - name: Sign Windows Setup installer
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\platforms\windows\out
+          files-folder-filter: '*_Windows_Setup.exe'
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Verify Setup signature and refresh checksum after signing
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        env:
+          EXPECTED_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME }}
+        run: |
+          $setup = Get-Item platforms/windows/out/*_Windows_Setup.exe
+          ./platforms/windows/verify-signatures.ps1 -Paths @($setup.FullName) -ExpectedPublisher $env:EXPECTED_PUBLISHER
+          $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash *$($setup.Name)" | Set-Content -LiteralPath ($setup.FullName + '.sha256') -Encoding ASCII
       - name: Verify silent install and uninstall
         shell: pwsh
         run: |
