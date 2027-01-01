@@ -55,6 +55,7 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.28" date="2027-01-01"><description><p>Prevent stale macOS download callbacks from interfering with resumed downloads.</p></description></release>
     <release version="1.0.27" date="2027-01-01"><description><p>Retry rejected Windows download ranges safely.</p></description></release>
     <release version="1.0.26" date="2027-01-01"><description><p>Harden remote download filenames across platforms.</p></description></release>
     <release version="1.0.25" date="2027-01-01"><description><p>Align native game detail screenshot fixtures and comparisons.</p></description></release>

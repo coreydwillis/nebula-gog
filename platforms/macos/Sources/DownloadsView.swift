@@ -278,7 +278,7 @@ private struct DownloadRowCard: View {
                 if !entry.isDone {
                     Button {
                         if entry.isPaused {
-                            vm.startResumableDownload(entry, openWhenDone: entry.openWhenDone)
+                            vm.resumeDownload(entry)
                         } else {
                             vm.pauseDownload(entry)
                         }
@@ -287,6 +287,7 @@ private struct DownloadRowCard: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(entry.url == nil)
                     .help(entry.isPaused ? "Resume Download" : "Pause Download")
 
                     Button {
