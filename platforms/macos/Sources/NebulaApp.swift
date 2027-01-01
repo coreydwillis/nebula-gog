@@ -72,7 +72,7 @@ final class NebulaViewModel: ObservableObject {
         var destDir: String
         var url: URL?
         var authHeader: String
-        @Published var status: String = "Downloading…"
+        @Published var status: String = "Downloadingâ€¦"
         @Published var progress: Double = 0.0
         @Published var bytesDownloaded: Int64 = 0
         @Published var totalBytes: Int64 = 0
@@ -92,7 +92,7 @@ final class NebulaViewModel: ObservableObject {
         @Published var savedFileURL: URL? = nil
         @Published var didFail: Bool = false
 
-        init(title: String, destDir: String = "", url: URL? = nil, authHeader: String = "", status: String = "Downloading…") {
+        init(title: String, destDir: String = "", url: URL? = nil, authHeader: String = "", status: String = "Downloadingâ€¦") {
             self.title = title
             self.destDir = destDir
             self.url = url
@@ -222,7 +222,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func load(sync: Bool = false) {
-        if sync { statusMessage = "Syncing GOG library…" }
+        if sync { statusMessage = "Syncing GOG libraryâ€¦" }
         loadRevision += 1
         let revision = loadRevision
         Task.detached {
@@ -298,7 +298,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func installComet() {
-        statusMessage = "Downloading Comet Galaxy SDK daemon…"
+        statusMessage = "Downloading Comet Galaxy SDK daemonâ€¦"
         Task.detached {
             do {
                 let res = try NebulaBridge.shared.run(["comet-install"], as: CometInstallResult.self)
@@ -340,8 +340,8 @@ final class NebulaViewModel: ObservableObject {
         isInstallingMetalCompat = true
         metalCompatError = ""
         let msg = component == "all"
-            ? "Installing open-source Metal compatibility tools (DXVK, DXMT, Wine)…"
-            : "Installing \(component.uppercased())…"
+            ? "Installing open-source Metal compatibility tools (DXVK, DXMT, Wine)â€¦"
+            : "Installing \(component.uppercased())â€¦"
         statusMessage = msg
         detailStatus = msg
         Task.detached {
@@ -386,8 +386,8 @@ final class NebulaViewModel: ObservableObject {
 
     func installDosboxStaging() {
         isInstallingDosbox = true
-        statusMessage = "Downloading DOSBox Staging (Apple Silicon Universal)…"
-        detailStatus = "Downloading DOSBox Staging (Apple Silicon Universal)…"
+        statusMessage = "Downloading DOSBox Staging (Apple Silicon Universal)â€¦"
+        detailStatus = "Downloading DOSBox Staging (Apple Silicon Universal)â€¦"
         Task.detached {
             do {
                 let st = try NebulaBridge.shared.run(["install-dosbox-staging"], as: DosboxStatusPayload.self)
@@ -422,7 +422,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     private func runMacWindowsInstaller(exeURL: URL, installDest: String, gameKey: String, productId: Int, gameTitle: String) {
-        detailStatus = "Running \(exeURL.lastPathComponent) via Wine + Metal compatibility…"
+        detailStatus = "Running \(exeURL.lastPathComponent) via Wine + Metal compatibilityâ€¦"
         Task.detached {
             do {
                 var args = ["install-windows-game", exeURL.path, installDest]
@@ -629,7 +629,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func downloadDlc(_ game: GameItem, dlc: GameDlcItem) {
-        detailStatus = "Downloading DLC \(dlc.title)…"
+        detailStatus = "Downloading DLC \(dlc.title)â€¦"
         Task.detached {
             let _ = try? NebulaBridge.shared.run(
                 ["download-dlc", "\(game.product_id)", dlc.downlink, "--title", dlc.title],
@@ -674,7 +674,7 @@ final class NebulaViewModel: ObservableObject {
             detailStatus = "Install the game first to apply Galaxy delta updates or rollbacks."
             return
         }
-        detailStatus = "Syncing Galaxy build \(build.version_name)…"
+        detailStatus = "Syncing Galaxy build \(build.version_name)â€¦"
         Task.detached {
             var args = ["install-galaxy-build", "\(game.product_id)", build.build_id, game.install_dir, "--game-key", game.key]
             if pin { args.append("--pin") }
@@ -722,7 +722,7 @@ final class NebulaViewModel: ObservableObject {
 
     func installUpdate() {
         isUpdating = true
-        statusMessage = "Downloading and installing update…"
+        statusMessage = "Downloading and installing updateâ€¦"
         Task.detached {
             do {
                 let res = try NebulaBridge.shared.run(["apply-update"], as: ApplyUpdatePayload.self)
@@ -949,7 +949,7 @@ final class NebulaViewModel: ObservableObject {
 
     func launch(_ game: GameItem) {
         guard game.installed, !game.install_dir.isEmpty else { return }
-        detailStatus = "Syncing cloud saves and launching \(game.title)…"
+        detailStatus = "Syncing cloud saves and launching \(game.title)â€¦"
         Task.detached {
             let res = try? NebulaBridge.shared.run(
                 ["launch", game.key, game.install_dir, "--product-id", "\(game.product_id)", "--game-title", game.title, "--wait"],
@@ -959,7 +959,7 @@ final class NebulaViewModel: ObservableObject {
                 let up = res?["cloud_uploaded"] ?? 0
                 let down = res?["cloud_downloaded"] ?? 0
                 if up > 0 || down > 0 {
-                    self.detailStatus = "Cloud saves synced for \(game.title) (↑\(up) ↓\(down))."
+                    self.detailStatus = "Cloud saves synced for \(game.title) (â†‘\(up) â†“\(down))."
                 }
                 self.load(sync: false)
             }
@@ -967,9 +967,9 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func downloadAndInstall(_ productId: Int, label: String, downlink: String = "", destDirOverride: String = "") {
-        let entry = ResumableDownloadEntry(title: label, status: "Resolving…")
+        let entry = ResumableDownloadEntry(title: label, status: "Resolvingâ€¦")
         downloads.insert(entry, at: 0)
-        detailStatus = "Resolving download for \(label)…"
+        detailStatus = "Resolving download for \(label)â€¦"
         Task.detached {
             await self.resolveAndStartEntry(entry, productId: productId, label: label, downlink: downlink, destDirOverride: destDirOverride, openWhenDone: downlink.isEmpty)
         }
@@ -978,7 +978,7 @@ final class NebulaViewModel: ObservableObject {
     func installCompanion(_ comp: CompanionItem, game: GameItem) {
         guard !installingCompanionIds.contains(comp.id) else { return }
         installingCompanionIds.insert(comp.id)
-        detailStatus = "Downloading and installing \(comp.name)…"
+        detailStatus = "Downloading and installing \(comp.name)â€¦"
         let compId = comp.id
         let compName = comp.name
         let installDir = game.install_dir
@@ -1004,7 +1004,7 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func launchCompanion(_ comp: CompanionItem, game: GameItem) {
-        detailStatus = "Launching \(comp.name)…"
+        detailStatus = "Launching \(comp.name)â€¦"
         let compId = comp.id
         let compName = comp.name
         let installDir = game.install_dir
@@ -1072,7 +1072,7 @@ final class NebulaViewModel: ObservableObject {
             for (entry, it) in pairs {
                 if entry.isDone { continue }
                 await MainActor.run {
-                    entry.status = "Resolving…"
+                    entry.status = "Resolvingâ€¦"
                     self.objectWillChange.send()
                 }
                 await self.resolveAndStartEntry(
@@ -1116,7 +1116,7 @@ final class NebulaViewModel: ObservableObject {
                 entry.authHeader = resolved.auth_header
                 entry.productId = resolved.product_id
                 entry.gameTitle = label
-                entry.status = "Downloading…"
+                entry.status = "Downloadingâ€¦"
 
                 let parts = resolved.companion_parts ?? []
                 if openWhenDone && !parts.isEmpty {
@@ -1129,7 +1129,7 @@ final class NebulaViewModel: ObservableObject {
                             destDir: resolved.dest_dir,
                             url: partUrl,
                             authHeader: part.auth_header ?? "",
-                            status: "Downloading…"
+                            status: "Downloadingâ€¦"
                         )
                         partEntry.productId = resolved.product_id
                         partEntry.gameTitle = label
@@ -1141,8 +1141,8 @@ final class NebulaViewModel: ObservableObject {
 
                 self.startResumableDownload(entry, openWhenDone: openWhenDone)
                 self.detailStatus = parts.isEmpty
-                    ? "Downloading \(resolved.title)…"
-                    : "Downloading \(resolved.title) + \(parts.count) part(s)…"
+                    ? "Downloading \(resolved.title)â€¦"
+                    : "Downloading \(resolved.title) + \(parts.count) part(s)â€¦"
                 self.objectWillChange.send()
             }
         } catch {
@@ -1183,7 +1183,7 @@ final class NebulaViewModel: ObservableObject {
         entry.didFail = false
         entry.lastSampleTime = Date()
         entry.lastSampleBytes = entry.bytesDownloaded
-        entry.status = "Downloading…"
+        entry.status = "Downloadingâ€¦"
         entry.observation = task.progress.observe(\.fractionCompleted) { [weak self] prog, _ in
             DispatchQueue.main.async {
                 let now = Date()
@@ -1291,7 +1291,7 @@ final class NebulaViewModel: ObservableObject {
                             )
                         }
                     } else if !siblings.allSatisfy({ $0.isDone }) {
-                        self.detailStatus = "Downloaded \(movedName) - waiting for remaining installer parts…"
+                        self.detailStatus = "Downloaded \(movedName) - waiting for remaining installer partsâ€¦"
                     }
                 } else {
                     let ext = dest.pathExtension.lowercased()
@@ -1410,14 +1410,14 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func scanBulkInstallers(osFilter: String = "current") {
-        bulkSpaceSummary = "Scanning owned GOG games…"
+        bulkSpaceSummary = "Scanning owned GOG gamesâ€¦"
         Task.detached {
             let res = try? NebulaBridge.shared.run(["bulk-scan-installers", "--os", osFilter], as: BulkScanPayload.self)
             await MainActor.run {
                 self.bulkItems = res?.items ?? []
                 self.bulkSelectedIds = Set(self.bulkItems.map { $0.id })
                 if let sp = res?.space {
-                    self.bulkSpaceSummary = "\(sp.count) files • \(sp.total_human) required • \(sp.free_human) free"
+                    self.bulkSpaceSummary = "\(sp.count) files â€¢ \(sp.total_human) required â€¢ \(sp.free_human) free"
                 } else {
                     self.bulkSpaceSummary = "No offline installers found."
                 }
@@ -1460,7 +1460,7 @@ final class NebulaViewModel: ObservableObject {
 
     func cloudSync(_ game: GameItem, mode: String, force: Bool = false) {
         guard game.product_id > 0 else { return }
-        detailStatus = "Syncing GOG Cloud Saves (\(mode))…"
+        detailStatus = "Syncing GOG Cloud Saves (\(mode))â€¦"
         Task.detached {
             do {
                 if mode == "sync" && !force {
@@ -1492,15 +1492,15 @@ final class NebulaViewModel: ObservableObject {
                             : "\(max(1, used / 1024)) KB"
                         if totalQ > 0 {
                             let totalStr = String(format: "%.0f MB", Double(totalQ) / 1048576.0)
-                            qSuffix = " • \(usedStr) / \(totalStr) (\(files) files)"
+                            qSuffix = " â€¢ \(usedStr) / \(totalStr) (\(files) files)"
                         } else {
-                            qSuffix = " • \(usedStr) used (\(files) files)"
+                            qSuffix = " â€¢ \(usedStr) used (\(files) files)"
                         }
                     }
                 }
                 let finalSuffix = qSuffix
                 await MainActor.run {
-                    self.detailStatus = "Cloud sync complete: ↑\(res.uploaded) uploaded, ↓\(res.downloaded) downloaded\(finalSuffix)."
+                    self.detailStatus = "Cloud sync complete: â†‘\(res.uploaded) uploaded, â†“\(res.downloaded) downloaded\(finalSuffix)."
                 }
             } catch {
                 await MainActor.run { self.detailStatus = error.localizedDescription }
@@ -1510,7 +1510,7 @@ final class NebulaViewModel: ObservableObject {
 
     func verifyGame(_ game: GameItem) {
         guard !game.install_dir.isEmpty else { return }
-        detailStatus = "Verifying files…"
+        detailStatus = "Verifying filesâ€¦"
         Task.detached {
             do {
                 let res = try NebulaBridge.shared.run(["verify", game.install_dir], as: VerifyResult.self)
@@ -1730,15 +1730,15 @@ struct GameDetailPane: View {
     @State private var activeTrailer: StoreVideoItem? = nil
     var loadsRemoteData = true
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // detail-section: hero
+    @ViewBuilder
+    private func detailSection(_ id: String) -> some View {
+        switch id {
+        case "hero":
                 // Hero header with optional full-res GOG key-art backdrop
                 VStack(alignment: .leading, spacing: 20) {
                     if let bg = vm.detailPayload?.store?.background_url, !bg.isEmpty {
                         CachedCoverImage(urlString: bg, contentMode: .fill)
-                            .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190)
+                            .frame(maxWidth: .infinity, minHeight: CGFloat(UiCatalog.heroHeight), maxHeight: CGFloat(UiCatalog.heroHeight))
                             .clipped()
                             .overlay(
                                 LinearGradient(
@@ -1768,7 +1768,7 @@ struct GameDetailPane: View {
                                     Text("macOS").font(.caption).padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
                                 }
                                 if !game.mac_compat_warning.isEmpty {
-                                    Text(game.mac_arch == "32bit" ? "32-bit ⚠" : "Intel (macOS 28 ⚠)")
+                                    Text(game.mac_arch == "32bit" ? "32-bit âš " : "Intel (macOS 28 âš )")
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 8).padding(.vertical, 3)
                                         .background((game.mac_arch == "32bit" ? Color.red : Color.orange).opacity(0.2), in: Capsule())
@@ -1819,7 +1819,7 @@ struct GameDetailPane: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
 
-                // detail-section: compatibility
+        case "compatibility":
                 if !game.mac_compat_warning.isEmpty {
                     GroupBox(game.mac_arch == "32bit" ? "32-bit macOS Compatibility Warning" : "macOS 28 Compatibility Warning") {
                         HStack(spacing: 10) {
@@ -1846,7 +1846,7 @@ struct GameDetailPane: View {
                                     .font(.caption.weight(.medium))
                             }
                             Spacer()
-                            Button(vm.isInstallingDosbox ? "Installing…" : (db?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
+                            Button(vm.isInstallingDosbox ? "Installingâ€¦" : (db?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
                                 vm.installDosboxStaging()
                             }
                             .buttonStyle(.borderedProminent)
@@ -1868,23 +1868,23 @@ struct GameDetailPane: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(ready
                                          ? "Wine + DXVK/DXMT Metal translation ready"
-                                         : "Set up Wine + DXVK (DX9→Metal) & DXMT (DX11→Metal) to run this Windows game")
+                                         : "Set up Wine + DXVK (DX9â†’Metal) & DXMT (DX11â†’Metal) to run this Windows game")
                                         .font(.caption.weight(.medium))
                                     if let runner = mc?.wine_runners.first {
-                                        Text("Runner: \(runner.name) • DXVK \(mc?.dxvk_version ?? "-") • DXMT \(mc?.dxmt_version ?? "-")")
+                                        Text("Runner: \(runner.name) â€¢ DXVK \(mc?.dxvk_version ?? "-") â€¢ DXMT \(mc?.dxmt_version ?? "-")")
                                             .font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
                                 if !ready {
-                                    Button(vm.isInstallingMetalCompat ? "Installing…" : "Set Up Metal Tools") {
+                                    Button(vm.isInstallingMetalCompat ? "Installingâ€¦" : "Set Up Metal Tools") {
                                         vm.installMetalCompat(component: "all")
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
                                     .disabled(vm.isInstallingMetalCompat)
                                 } else if !game.installed {
-                                    Button("Run .exe Installer…") {
+                                    Button("Run .exe Installerâ€¦") {
                                         vm.installWindowsExeInteractive(for: game)
                                     }
                                     .controlSize(.small)
@@ -1900,7 +1900,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: about
+        case "about":
                 // Store metadata + clickable trailers & screenshots lightbox
                 if let store = vm.detailPayload?.store {
                     let bodyText = (store.summary?.isEmpty == false ? store.summary : store.description) ?? ""
@@ -1910,7 +1910,7 @@ struct GameDetailPane: View {
                         GroupBox("About This Game") {
                             VStack(alignment: .leading, spacing: 10) {
                                 if let dev = store.developer, let pub = store.publisher, (!dev.isEmpty || !pub.isEmpty) {
-                                    Text("Developer: \(dev) • Publisher: \(pub)")
+                                    Text("Developer: \(dev) â€¢ Publisher: \(pub)")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 if !bodyText.isEmpty {
@@ -1928,7 +1928,7 @@ struct GameDetailPane: View {
                                                         VStack(alignment: .leading, spacing: 4) {
                                                             ZStack {
                                                                 CachedCoverImage(urlString: vid.thumbnail_url ?? "", contentMode: .fill)
-                                                                    .frame(width: 210, height: 118)
+                                                                    .frame(width: CGFloat(UiCatalog.mediaWidth), height: CGFloat(UiCatalog.mediaHeight))
                                                                     .clipped()
                                                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                                                 Circle()
@@ -1961,7 +1961,7 @@ struct GameDetailPane: View {
                                             ForEach(Array(shots.prefix(6).enumerated()), id: \.offset) { idx, shotURL in
                                                 Button { lightboxIndex = idx } label: {
                                                     CachedCoverImage(urlString: shotURL, contentMode: .fill)
-                                                        .frame(width: 210, height: 118)
+                                                        .frame(width: CGFloat(UiCatalog.mediaWidth), height: CGFloat(UiCatalog.mediaHeight))
                                                         .clipped()
                                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                                 }
@@ -1978,7 +1978,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: enhancements
+        case "enhancements":
                 // Recommended Enhancements & Official GOG Mods
                 if !game.companions.isEmpty {
                     GroupBox(game.companions.count > 1 ? "Recommended Enhancements" : "Recommended Enhancement") {
@@ -2010,7 +2010,7 @@ struct GameDetailPane: View {
                                         let verNote = comp.installed_version.isEmpty
                                             ? "Installed"
                                             : "Installed (\(comp.installed_version))"
-                                        Text("\(verNote) • \(comp.description)").font(.caption).foregroundStyle(.secondary)
+                                        Text("\(verNote) â€¢ \(comp.description)").font(.caption).foregroundStyle(.secondary)
                                     } else {
                                         Text(comp.description).font(.caption).foregroundStyle(.secondary)
                                     }
@@ -2032,7 +2032,7 @@ struct GameDetailPane: View {
                                             .buttonStyle(.borderedProminent)
                                             .controlSize(.small)
                                             .disabled(isInstalling)
-                                            Button(isInstalling ? "Installing…" : (hasUpdate ? "Update" : "Reinstall / Update")) {
+                                            Button(isInstalling ? "Installingâ€¦" : (hasUpdate ? "Update" : "Reinstall / Update")) {
                                                 vm.installCompanion(comp, game: game)
                                             }
                                             .controlSize(.small)
@@ -2043,7 +2043,7 @@ struct GameDetailPane: View {
                                             .controlSize(.small)
                                         } else {
                                             if comp.can_install {
-                                                Button(isInstalling ? "Installing…" : "Install") {
+                                                Button(isInstalling ? "Installingâ€¦" : "Install") {
                                                     vm.installCompanion(comp, game: game)
                                                 }
                                                 .buttonStyle(.borderedProminent)
@@ -2076,7 +2076,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: dlc
+        case "dlc":
                 // DLCs & Language
                 if let dlcInfo = vm.dlcPayload, (!dlcInfo.dlcs.isEmpty || dlcInfo.available_languages.count > 1) {
                     GroupBox("DLCs & Language") {
@@ -2104,7 +2104,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: achievements
+        case "achievements":
                 // Achievements
                 if let achs = vm.detailPayload?.achievements, !achs.isEmpty {
                     let unlocked = achs.filter { $0.unlocked }.count
@@ -2118,7 +2118,7 @@ struct GameDetailPane: View {
                                 .controlSize(.small)
                             }
                             if let cmp = vm.compareAchievements {
-                                Text("You: \(cmp.mine_unlocked)/\(cmp.total) • Friend: \(cmp.friend_unlocked)/\(cmp.total)")
+                                Text("You: \(cmp.mine_unlocked)/\(cmp.total) â€¢ Friend: \(cmp.friend_unlocked)/\(cmp.total)")
                                     .font(.caption.bold())
                             }
                             ForEach(achs.prefix(8)) { a in
@@ -2148,7 +2148,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: stats
+        case "stats":
                 // Game Stats & Leaderboards
                 if vm.detailPayload?.stats?.isEmpty == false || vm.detailPayload?.leaderboards?.isEmpty == false {
                     GroupBox("Stats & Leaderboards") {
@@ -2186,7 +2186,7 @@ struct GameDetailPane: View {
                                             Text("Friends").tag("friends")
                                         }
                                         .pickerStyle(.segmented)
-                                        .frame(width: 210)
+                                        .frame(width: CGFloat(UiCatalog.mediaWidth))
                                     }
                                 }
                                 let rows = vm.leaderboardOverrides[lb.leaderboard_id] ?? lb.entries
@@ -2211,15 +2211,15 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: reviews
+        case "reviews":
                 // GOG Community Reviews
                 if let revSum = vm.detailPayload?.reviews {
                     GroupBox("GOG Community Reviews") {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(String(format: "%.1f / 5.0 ★ (%d reviews)", revSum.average_rating, revSum.review_count)).font(.callout.bold())
+                            Text(String(format: "%.1f / 5.0 â˜… (%d reviews)", revSum.average_rating, revSum.review_count)).font(.callout.bold())
                             ForEach(revSum.reviews.prefix(4)) { r in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(r.title.isEmpty ? r.author : r.title) • \(String(format: "%.1f", r.rating))★\(r.verified_owner ? " • Verified Owner" : "")")
+                                    Text("\(r.title.isEmpty ? r.author : r.title) â€¢ \(String(format: "%.1f", r.rating))â˜…\(r.verified_owner ? " â€¢ Verified Owner" : "")")
                                         .font(.caption.bold())
                                     Text(r.body).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                                 }
@@ -2230,7 +2230,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: cloud
+        case "cloud":
                 // GOG Cloud Saves
                 if game.product_id > 0 {
                     GroupBox("GOG Cloud Saves") {
@@ -2245,7 +2245,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: installation
+        case "installation":
                 // Verify & Repair
                 if game.installed {
                     GroupBox("Installation") {
@@ -2259,7 +2259,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: builds
+        case "builds":
                 // GOG Galaxy Builds & Rollback
                 if let builds = vm.detailPayload?.builds, !builds.isEmpty {
                     GroupBox("Versions & Rollback") {
@@ -2292,7 +2292,7 @@ struct GameDetailPane: View {
                     }
                 }
 
-                // detail-section: tags
+        case "tags":
                 // Tags
                 GroupBox("Tags") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -2311,7 +2311,7 @@ struct GameDetailPane: View {
                             }
                         }
                         HStack {
-                            TextField("Add a tag…", text: $newTag)
+                            TextField("Add a tagâ€¦", text: $newTag)
                                 .textFieldStyle(.roundedBorder)
                                 .onSubmit { vm.addTag(game, tag: newTag); newTag = "" }
                             Button("Add") { vm.addTag(game, tag: newTag); newTag = "" }
@@ -2320,7 +2320,7 @@ struct GameDetailPane: View {
                     .padding(4)
                 }
 
-                // detail-section: personal
+        case "personal":
                 // Personal Rating, Notes & Launch Parameters
                 GroupBox("Personal") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -2336,11 +2336,11 @@ struct GameDetailPane: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        TextField("Personal notes…", text: $notesDraft)
+                        TextField("Personal notesâ€¦", text: $notesDraft)
                             .textFieldStyle(.roundedBorder)
-                        TextField("Extra launch arguments…", text: $launchArgsDraft)
+                        TextField("Extra launch argumentsâ€¦", text: $launchArgsDraft)
                             .textFieldStyle(.roundedBorder)
-                        TextField("Environment variables (KEY=VAL)…", text: $envVarsDraft)
+                        TextField("Environment variables (KEY=VAL)â€¦", text: $envVarsDraft)
                             .textFieldStyle(.roundedBorder)
                         Button("Save Notes & Launch Options") {
                             vm.updateMeta(game, notes: notesDraft, launchArgs: launchArgsDraft, envVars: envVarsDraft)
@@ -2351,7 +2351,7 @@ struct GameDetailPane: View {
                     .padding(4)
                 }
 
-                // detail-section: downloads
+        case "downloads":
                 // Other Downloads (CD Key, DLCs, Bonus Extras)
                 if game.product_id > 0 {
                     GroupBox("Other Downloads") {
@@ -2388,9 +2388,19 @@ struct GameDetailPane: View {
                         .padding(4)
                     }
                 }
+        default: EmptyView()
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CGFloat(UiCatalog.sectionSpacing)) {
+                ForEach(UiCatalog.gameDetailSections, id: \.self) { id in
+                    detailSection(id)
+                }
             }
-            .frame(maxWidth: 960)
-            .padding(24)
+            .frame(maxWidth: CGFloat(UiCatalog.contentWidth))
+            .padding(CGFloat(UiCatalog.pagePadding))
             .frame(maxWidth: .infinity)
         }
         .groupBoxStyle(GameDetailCardStyle())
@@ -2491,7 +2501,7 @@ struct ContentView: View {
 
             Group {
                 if !vm.hasLoaded {
-                    ProgressView("Loading Nebula…")
+                    ProgressView("Loading Nebulaâ€¦")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !vm.signedIn && vm.games.isEmpty && !vm.dismissedOnboarding {
                     WelcomeOnboardingView(vm: vm)
@@ -2519,7 +2529,7 @@ struct ContentView: View {
                                     .controlSize(.small)
                             }
                         }
-                        Button(vm.accounts.isEmpty ? "Sign In to GOG…" : "Add Another GOG Account…") {
+                        Button(vm.accounts.isEmpty ? "Sign In to GOGâ€¦" : "Add Another GOG Accountâ€¦") {
                             vm.showPrefsSheet = false
                             vm.showLoginSheet = true
                         }
@@ -2585,7 +2595,7 @@ struct ContentView: View {
                                 .disabled(vm.isInstallingMetalCompat)
                             }
                             HStack {
-                                Text("DXVK (DX8/9 → Metal): \(vm.metalCompat?.dxvk_installed == true ? vm.metalCompat?.dxvk_version ?? "Installed" : "Not installed")")
+                                Text("DXVK (DX8/9 â†’ Metal): \(vm.metalCompat?.dxvk_installed == true ? vm.metalCompat?.dxvk_version ?? "Installed" : "Not installed")")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                                 Button(vm.metalCompat?.dxvk_installed == true ? "Update DXVK" : "Install DXVK") {
@@ -2595,7 +2605,7 @@ struct ContentView: View {
                                 .disabled(vm.isInstallingMetalCompat)
                             }
                             HStack {
-                                Text("DXMT (DX10/11 → Metal): \(vm.metalCompat?.dxmt_installed == true ? vm.metalCompat?.dxmt_version ?? "Installed" : "Not installed")")
+                                Text("DXMT (DX10/11 â†’ Metal): \(vm.metalCompat?.dxmt_installed == true ? vm.metalCompat?.dxmt_version ?? "Installed" : "Not installed")")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                                 Button(vm.metalCompat?.dxmt_installed == true ? "Update DXMT" : "Install DXMT") {
@@ -2608,7 +2618,7 @@ struct ContentView: View {
                                 Text("MoltenVK: \(vm.metalCompat?.moltenvk_installed == true ? "Detected" : "Not detected")")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Spacer()
-                                Button(vm.isInstallingMetalCompat ? "Installing…" : "Install All Open-Source Tools") {
+                                Button(vm.isInstallingMetalCompat ? "Installingâ€¦" : "Install All Open-Source Tools") {
                                     vm.installMetalCompat(component: "all")
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -2628,7 +2638,7 @@ struct ContentView: View {
                                  : "DOSBox Staging not installed")
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            Button(vm.isInstallingDosbox ? "Installing…" : (vm.dosboxStatus?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
+                            Button(vm.isInstallingDosbox ? "Installingâ€¦" : (vm.dosboxStatus?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
                                 vm.installDosboxStaging()
                             }
                             .controlSize(.small)
@@ -2637,13 +2647,13 @@ struct ContentView: View {
                     }
                     Section("Backup & Cross-Device Sync") {
                         HStack {
-                            Button("Export Backup (.zip)…") { vm.exportBackupInteractive() }
-                            Button("Restore Backup…") { vm.importBackupInteractive() }
+                            Button("Export Backup (.zip)â€¦") { vm.exportBackupInteractive() }
+                            Button("Restore Backupâ€¦") { vm.importBackupInteractive() }
                         }
                         HStack {
                             Button("Sync GOG Tags & Hidden") { vm.syncGogAccountTags() }
                             Button("Sync Folder Now") { vm.syncLibraryFolderNow() }
-                            Button("Bulk Offline Backup…") {
+                            Button("Bulk Offline Backupâ€¦") {
                                 vm.showPrefsSheet = false
                                 vm.showBulkBackupSheet = true
                                 vm.scanBulkInstallers()
@@ -2661,7 +2671,7 @@ struct ContentView: View {
                         }
                     }
                     Section("Reset") {
-                        Button("Reset Everything to Default…", role: .destructive) {
+                        Button("Reset Everything to Defaultâ€¦", role: .destructive) {
                             vm.showResetConfirm = true
                         }
                     }
@@ -2699,7 +2709,7 @@ struct ContentView: View {
                     Button("Done") { vm.showFriendsSheet = false }.buttonStyle(.borderedProminent)
                 }
                 HStack {
-                    TextField("Search GOG username to add…", text: $vm.friendSearchQuery)
+                    TextField("Search GOG username to addâ€¦", text: $vm.friendSearchQuery)
                         .textFieldStyle(.roundedBorder)
                     Button("Search") { vm.searchUsers() }
                 }
@@ -2757,7 +2767,7 @@ struct ContentView: View {
                     }
                     .frame(height: 110)
                     HStack {
-                        TextField("Message…", text: $vm.chatDraft).textFieldStyle(.roundedBorder)
+                        TextField("Messageâ€¦", text: $vm.chatDraft).textFieldStyle(.roundedBorder)
                         Button("Send") { vm.sendChat() }.buttonStyle(.borderedProminent)
                     }
                 }
@@ -2790,10 +2800,10 @@ struct ContentView: View {
                 }
                 Text(vm.bulkSpaceSummary).font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
-                    TextField("Filter games…", text: $vm.bulkSearch)
+                    TextField("Filter gamesâ€¦", text: $vm.bulkSearch)
                         .textFieldStyle(.roundedBorder)
                     Picker("Sort", selection: $vm.bulkSort) {
-                        Text("Name (A–Z)").tag("name")
+                        Text("Name (Aâ€“Z)").tag("name")
                         Text("Largest First").tag("largest")
                         Text("Smallest First").tag("smallest")
                     }
@@ -2807,7 +2817,7 @@ struct ContentView: View {
                         )) {
                             VStack(alignment: .leading) {
                                 Text(item.game_title).font(.callout.bold())
-                                Text("\(item.item_name) • \(item.size_text)").font(.caption).foregroundStyle(.secondary)
+                                Text("\(item.item_name) â€¢ \(item.size_text)").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -2873,7 +2883,7 @@ struct ContentView: View {
                                 }
                         }
                         Button { vm.showSaveViewSheet = true } label: {
-                            Label("Save Current View…", systemImage: "plus")
+                            Label("Save Current Viewâ€¦", systemImage: "plus")
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
@@ -2931,8 +2941,8 @@ struct ContentView: View {
                                     HStack(spacing: 6) {
                                         Text("Request: \(inv.username)").font(.caption).lineLimit(1)
                                         Spacer()
-                                        Button("✓") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.mini)
-                                        Button("✕") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.mini)
+                                        Button("âœ“") { vm.friendAction("accept", userId: inv.user_id) }.controlSize(.mini)
+                                        Button("âœ•") { vm.friendAction("decline", userId: inv.user_id) }.controlSize(.mini)
                                     }
                                 }
 
@@ -3167,9 +3177,9 @@ struct ContentView: View {
                                             let metaParts = [
                                                 game.category,
                                                 game.playtime_text.isEmpty ? "" : game.playtime_text,
-                                                game.rating > 0 ? String(repeating: "★", count: game.rating) : "",
+                                                game.rating > 0 ? String(repeating: "â˜…", count: game.rating) : "",
                                             ].filter { !$0.isEmpty }
-                                            Text(metaParts.isEmpty ? "GOG Library" : metaParts.joined(separator: " • "))
+                                            Text(metaParts.isEmpty ? "GOG Library" : metaParts.joined(separator: " â€¢ "))
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
@@ -3321,7 +3331,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .searchable(text: $vm.searchText, prompt: "Search games or tags…")
+            .searchable(text: $vm.searchText, prompt: "Search games or tagsâ€¦")
             }
         }
         .toolbar {
@@ -3344,7 +3354,7 @@ struct ContentView: View {
                     Label("Sync GOG", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .keyboardShortcut("r", modifiers: .command)
-                .help("Sync GOG Library (⌘R)")
+                .help("Sync GOG Library (âŒ˜R)")
 
                 Menu {
                     if vm.signedIn {
@@ -3352,25 +3362,25 @@ struct ContentView: View {
                             if vm.accounts.count > 1 {
                                 Menu("Switch Account") {
                                     ForEach(vm.accounts) { acc in
-                                        Button(acc.active ? "✓ \(acc.username)" : acc.username) {
+                                        Button(acc.active ? "âœ“ \(acc.username)" : acc.username) {
                                             if !acc.active { vm.switchAccount(acc.user_id) }
                                         }
                                     }
                                 }
                             }
-                            Button("Add Another GOG Account…") { vm.showLoginSheet = true }
+                            Button("Add Another GOG Accountâ€¦") { vm.showLoginSheet = true }
                             Button("Sign Out", role: .destructive) { vm.signOut() }
                         }
                         Divider()
-                        Button("Bulk Offline Backup…") {
+                        Button("Bulk Offline Backupâ€¦") {
                             vm.showBulkBackupSheet = true
                             vm.scanBulkInstallers()
                         }
                     } else {
-                        Button("Sign In to GOG…") { vm.showLoginSheet = true }
+                        Button("Sign In to GOGâ€¦") { vm.showLoginSheet = true }
                     }
                     Divider()
-                    Button("Preferences…") { vm.showPrefsSheet = true }
+                    Button("Preferencesâ€¦") { vm.showPrefsSheet = true }
                         .keyboardShortcut(",", modifiers: .command)
                     Button("Check for Updates") { vm.checkForUpdate(silent: false) }
                 } label: {
@@ -3453,7 +3463,7 @@ struct ContentView: View {
                 }
                 Divider()
                 HStack(spacing: 6) {
-                    TextField("Message \(chatFriend.username)…", text: $vm.chatDraft)
+                    TextField("Message \(chatFriend.username)â€¦", text: $vm.chatDraft)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { vm.sendChat() }
                     Button("Send") { vm.sendChat() }.buttonStyle(.borderedProminent)

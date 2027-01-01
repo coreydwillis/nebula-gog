@@ -101,7 +101,7 @@ public partial class MainWindow : Window
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
             Padding = new Thickness(16), Child = content,
         });
-        return new Border { Margin = new Thickness(0, 0, 0, 20), Child = section };
+        return new Border { Margin = new Thickness(0, 0, 0, UiCatalog.SectionSpacing), Child = section };
     }
 
     private Grid MakePlaceholderTextBox(TextBox box, string placeholder)
@@ -959,13 +959,13 @@ public partial class MainWindow : Window
         var heroGrid = new Grid();
         var heroImgHost = new Border
         {
-            Height = 190,
+            Height = UiCatalog.HeroHeight,
             CornerRadius = new CornerRadius(12),
             ClipToBounds = true,
             Background = (Brush)FindResource("CardBg"),
             BorderBrush = (Brush)FindResource("CardBorder"),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 20),
+            Margin = new Thickness(0, 0, 0, UiCatalog.SectionSpacing),
         };
         var heroImg = new Image { Stretch = Stretch.UniformToFill };
         if (!string.IsNullOrEmpty(game.CoverUrl) && Uri.TryCreate(game.CoverUrl, UriKind.Absolute, out var coverUri))
@@ -981,7 +981,7 @@ public partial class MainWindow : Window
         heroImgHost.Child = heroGrid;
         heroImgHost.Visibility = Visibility.Collapsed;
         Section("hero").Children.Add(heroImgHost);
-        var heroHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
+        var heroHeader = new DockPanel { Margin = new Thickness(0, 0, 0, UiCatalog.SectionSpacing) };
         var cover = new Image { Width = 96, Height = 96, Stretch = Stretch.UniformToFill,
             Source = heroImg.Source, Margin = new Thickness(0, 0, 16, 0) };
         DockPanel.SetDock(cover, Dock.Left);
@@ -1418,7 +1418,7 @@ public partial class MainWindow : Window
                             foreach (var vid in det.Store.Videos.Take(6))
                             {
                                 var v = vid;
-                                var tGrid = new Grid { Width = 210, Height = 118 };
+                                var tGrid = new Grid { Width = UiCatalog.MediaWidth, Height = UiCatalog.MediaHeight };
                                 if (!string.IsNullOrEmpty(v.ThumbnailUrl) && Uri.TryCreate(v.ThumbnailUrl, UriKind.Absolute, out var turi))
                                 {
                                     var tImg = new Image { Source = new BitmapImage(turi), Stretch = Stretch.UniformToFill };
@@ -1455,7 +1455,7 @@ public partial class MainWindow : Window
                                     BorderThickness = new Thickness(1),
                                     Child = tGrid,
                                 };
-                                var tileStack = new StackPanel { Width = 210, Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
+                                var tileStack = new StackPanel { Width = UiCatalog.MediaWidth, Margin = new Thickness(0, 0, 10, 8), Cursor = Cursors.Hand };
                                 tileStack.Children.Add(thumbCard);
                                 tileStack.Children.Add(new TextBlock
                                 {
@@ -1478,7 +1478,7 @@ public partial class MainWindow : Window
                             {
                                 int idx = i;
                                 if (!Uri.TryCreate(shots[i], UriKind.Absolute, out var suri)) continue;
-                                var thumb = new Image { Source = new BitmapImage(suri), Width = 210, Height = 118, Stretch = Stretch.UniformToFill };
+                                var thumb = new Image { Source = new BitmapImage(suri), Width = UiCatalog.MediaWidth, Height = UiCatalog.MediaHeight, Stretch = Stretch.UniformToFill };
                                 var sbtn = new Button { Content = thumb, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 6), BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Click to enlarge screenshot" };
                                 sbtn.Click += (_, _) => ShowScreenshotLightbox(shots, idx);
                                 strip.Children.Add(sbtn);
@@ -3162,7 +3162,7 @@ public partial class MainWindow : Window
         {
             Title = title,
             Width = 480,
-            Height = 190,
+            Height = UiCatalog.HeroHeight,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Owner = this,
