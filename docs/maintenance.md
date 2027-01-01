@@ -39,8 +39,8 @@ For the exact signing setup, environment variables and secrets, see
 | Goal | Required setup | Current limitation |
 | --- | --- | --- |
 | Live GOG integration checks | Sign in through Nebula's GOG login on a test account with representative owned games. Use disposable saves and games for write tests. | Unit tests use fixtures and mocks; never put a GOG password, refresh token, or account store in Actions secrets or issue reports. |
-| Trusted macOS distribution | Apple Developer membership, Developer ID Application certificate, and notarization credentials, stored through GitHub environment secrets when signing is implemented. | The current build uses ad-hoc signing. Certificate import, notarization, and stapling still need implementation. |
-| Trusted Windows distribution | A code-signing certificate or signing service, with its credential stored through GitHub environment secrets when signing is implemented. | The current build does not use Authenticode signing. |
+| Trusted macOS distribution | Apple Developer membership, Developer ID Application certificate, and notarization credentials in the `macos-signing` environment. | Signing is opt-in. The first release with real credentials still needs native verification. |
+| Trusted Windows distribution | An eligible Azure Artifact Signing account and federated identity in the `windows-signing` environment. | Signing is opt-in. The first release with real credentials still needs native verification. |
 | Native visual and game tests | macOS hardware, a Linux desktop or Steam Deck, and Windows, with representative native, Wine/Proton, DOSBox, and multiplayer games. | Hosted builds and screenshots do not establish real game compatibility. |
 | Scheduled Codex fixes | A separately configured Codex scheduled task with this checkout, network access, and the existing GitHub CLI credential available. | Weekly GitHub workflows detect regressions; they do not start a Codex session or implement fixes. |
 
