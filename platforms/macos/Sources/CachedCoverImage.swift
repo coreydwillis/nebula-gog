@@ -92,36 +92,36 @@ struct CachedCoverImage: View {
     let urlString: String
     var contentMode: ContentMode = .fill
 
-    @State private var image: NSImage? = nil
+    private struct LoadedCover {
+        let url: String
+        let image: NSImage
+    }
+
+    @State private var loadedCover: LoadedCover? = nil
 
     var body: some View {
         Group {
-            if let img = image ?? CoverImageCache.shared.memoryImage(for: urlString) {
+            if let img = (loadedCover?.url == urlString ? loadedCover?.image : nil)
+                ?? CoverImageCache.shared.memoryImage(for: urlString) {
                 Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else {
                 Rectangle()
                     .fill(Color.secondary.opacity(0.14))
-                    .onAppear {
-                        CoverImageCache.shared.load(urlString) { loaded in
-                            if let loaded {
-                                self.image = loaded
-                            }
-                        }
-                    }
             }
         }
-        .onChange(of: urlString) { _, newURL in
-            if let cached = CoverImageCache.shared.memoryImage(for: newURL) {
-                image = cached
-            } else {
-                image = nil
-                CoverImageCache.shared.load(newURL) { loaded in
-                    if urlString == newURL {
-                        self.image = loaded
-                    }
+        .task(id: urlString) {
+            let requestedURL = urlString
+            let image: NSImage? = await withCheckedContinuation { continuation in
+                CoverImageCache.shared.load(requestedURL) { image in
+                    continuation.resume(returning: image)
                 }
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard !Task.isCancelled else { return }
+                loadedCover = image.map { LoadedCover(url: requestedURL, image: $0) }
             }
         }
     }
