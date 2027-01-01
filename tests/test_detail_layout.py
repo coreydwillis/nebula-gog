@@ -9,12 +9,19 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from nebula_app.core.detail_layout import SECTION_ORDER, TRAILER_REFERER, section_rank
+from nebula_app.core.detail_layout import SECTION_ORDER, TRAILER_REFERER, section_rank, section_expanded
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestDetailContract(unittest.TestCase):
+    def test_inline_sections_follow_catalog(self):
+        for section in ("dlc", "achievements", "stats", "reviews"):
+            self.assertTrue(section_expanded(section))
+        self.assertFalse(section_expanded("builds"))
+        with self.assertRaises(ValueError):
+            section_expanded("unknown")
+
     def test_native_section_order_matches_shared_contract(self):
         import subprocess
         import sys
@@ -93,6 +100,17 @@ class TestNativeGtkDetail(unittest.TestCase):
             self.assertLess(visible.index("dlc"), visible.index("achievements"))
             self.assertTrue(view.store_box.get_visible())
             self.assertTrue(view.achievements_box.get_visible())
+            def descendants(widget):
+                child = widget.get_first_child()
+                while child is not None:
+                    yield child
+                    yield from descendants(child)
+                    child = child.get_next_sibling()
+
+            for box in (view.achievements_box, view.stats_box, view.reviews_box, view.dlc_box):
+                rows = [w for w in descendants(box) if isinstance(w, Adw.ExpanderRow)]
+                self.assertTrue(rows)
+                self.assertTrue(all(row.get_expanded() for row in rows))
 
             capture = os.environ.get("NEBULA_TEST_GTK_CAPTURE_DIR")
             if capture:

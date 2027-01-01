@@ -14,6 +14,9 @@ def render():
         raise ValueError("Unsupported UI catalog version")
     detail = catalog["gameDetail"]
     sections, metrics = detail["sections"], detail["metrics"]
+    inline = detail["inlineSections"]
+    if len(inline) != len(set(inline)) or not set(inline).issubset(sections):
+        raise ValueError("Invalid inline section IDs")
     if len(sections) != len(set(sections)) or not all(re.fullmatch(r"[a-z]+", s) for s in sections):
         raise ValueError("Invalid or duplicate section IDs")
     if not all(re.fullmatch(r"[a-zA-Z]+", k) and type(v) is int and v > 0 for k, v in metrics.items()):
