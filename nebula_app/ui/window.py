@@ -482,14 +482,13 @@ class LauncherWindow(Adw.ApplicationWindow):
         # Compact view-mode switcher (Grid / Mosaic / List / Details)
         self.view_buttons: dict[str, Gtk.ToggleButton] = {}
         view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["linked"])
-        view_specs = (
-            ("grid", "view-grid-symbolic", "Cover Art Grid"),
-            ("mosaic", "insert-image-symbolic", "Art Mosaic"),
-            ("list", "view-list-symbolic", "Compact List"),
-            ("details", "format-justify-left-symbolic", "Details View"),
-        )
+        from ..core.detail_layout import LIBRARY_VIEWS, valid_library_view
+        icons = {"grid": "view-grid-symbolic", "mosaic": "insert-image-symbolic",
+                 "list": "view-list-symbolic", "details": "format-justify-left-symbolic"}
+        view_specs = ((v["id"], icons.get(v["id"], "view-more-symbolic"), v["description"])
+                      for v in LIBRARY_VIEWS)
         first_btn: Gtk.ToggleButton | None = None
-        saved_mode = self.cfg.get("view_mode", "grid")
+        saved_mode = valid_library_view(self.cfg.get("view_mode", "grid"))
         for mode, icon_name, tip in view_specs:
             tb = Gtk.ToggleButton(icon_name=icon_name, tooltip_text=tip)
             if first_btn is None:

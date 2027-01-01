@@ -8,3 +8,10 @@ enum UiCatalog {
     static let mediaWidth = 210
     static let mediaHeight = 118
 }
+
+enum ViewMode: String, CaseIterable {
+    case grid = "Grid"
+    case mosaic = "Mosaic"
+    case list = "List"
+    case details = "Details"
+}
