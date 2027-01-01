@@ -1,7 +1,9 @@
 # Builds self-contained .NET 10 Fluent WPF Nebula.exe, bundles the pinned Python 3.12 embeddable runtime
 # + nebula_app core, and compiles the single-file Fluent Setup installer:
 #   platforms/windows/out/Nebula_<version>_Windows_Setup.exe + .sha256
+param([switch]$StageOnly, [switch]$PackageOnly)
 $ErrorActionPreference = "Stop"
+if ($StageOnly -and $PackageOnly) { throw "Choose StageOnly or PackageOnly, not both." }
 Set-Location $PSScriptRoot
 
 $repoRoot = (Resolve-Path "..\..").Path
@@ -19,7 +21,10 @@ $outDir = Join-Path $PSScriptRoot "out"
 $objDir = Join-Path $outDir "obj"
 $stageDir = Join-Path $objDir "Nebula"
 $cacheDir = Join-Path $env:TEMP "nebula-build-cache"
-if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+if (-not $PackageOnly -and (Test-Path $outDir)) {
+    if ((Resolve-Path -LiteralPath $outDir).Path -ne (Join-Path $PSScriptRoot "out")) { throw "Unexpected output path" }
+    Remove-Item -LiteralPath $outDir -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $objDir, $stageDir, $cacheDir | Out-Null
 
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
@@ -27,6 +32,7 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
 }
 
+if (-not $PackageOnly) {
 Write-Host "== Publishing self-contained .NET 10 Fluent WPF Nebula ($version)"
 Invoke-Checked "dotnet publish" {
     dotnet publish Nebula.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $stageDir
@@ -62,6 +68,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory($pyZip, $pyOut)
 # Remove ._pth so standard PYTHONPATH resolution works identically to system Python
 Get-ChildItem $pyOut -Filter "*._pth" | Remove-Item -Force
+}
+if ($StageOnly) { return }
+if (-not (Test-Path -LiteralPath (Join-Path $stageDir "Nebula.exe"))) { throw "Staged Nebula.exe is missing" }
 
 # Locate C# compiler (.NET Framework 4) for zero-prerequisite Fluent Setup executable
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
