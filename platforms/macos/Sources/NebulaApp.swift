@@ -2498,6 +2498,181 @@ struct GameDetailPane: View {
 struct ContentView: View {
     @StateObject private var vm = NebulaViewModel()
 
+    @ViewBuilder
+    private func preferenceSection(_ id: String) -> some View {
+        switch id {
+        case "accounts":
+            Section(UiCatalog.preferenceTitle("accounts")) {
+                ForEach(vm.accounts) { acc in
+                    HStack {
+                        Text(acc.active ? "\(acc.username) (Active)" : acc.username)
+                        Spacer()
+                        if !acc.active {
+                            Button("Switch") { vm.switchAccount(acc.user_id) }.controlSize(.small)
+                        }
+                        Button(acc.active ? "Sign Out" : "Remove") { vm.removeAccount(acc.user_id) }
+                            .controlSize(.small)
+                    }
+                }
+                Button(vm.accounts.isEmpty ? "Sign In to GOGâ€¦" : "Add Another GOG Accountâ€¦") {
+                    vm.showPrefsSheet = false
+                    vm.showLoginSheet = true
+                }
+            }
+        case "appearance":
+            Section(UiCatalog.preferenceTitle("appearance")) {
+                Picker("Theme", selection: Binding(
+                    get: { vm.theme },
+                    set: { vm.setTheme($0) }
+                )) {
+                    ForEach(UiCatalog.themeOptions, id: \.id) { option in
+                        Text(option.label).tag(option.id)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+        case "downloads":
+            Section(UiCatalog.preferenceTitle("downloads")) {
+                Toggle("Always Download Bonus Content", isOn: Binding(
+                    get: { vm.autoFetchBonusContent },
+                    set: { vm.saveAutoFetchBonus($0) }
+                ))
+            }
+        case "galaxy":
+            Section(UiCatalog.preferenceTitle("galaxy")) {
+                Toggle("Enable Comet Galaxy SDK Bridge", isOn: Binding(
+                    get: { vm.cometStatus?.enabled ?? false },
+                    set: { vm.setCometEnabled($0) }
+                ))
+                Toggle("Automatic Cloud Save Sync", isOn: Binding(
+                    get: { vm.autoCloudSync },
+                    set: { vm.setAutoCloudSync($0) }
+                ))
+                Toggle("Desktop Notifications", isOn: Binding(
+                    get: { vm.enableNotifications },
+                    set: { vm.setNotificationsEnabled($0) }
+                ))
+                HStack {
+                    Text(vm.cometStatus?.installed == true ? "Comet \(vm.cometStatus?.version ?? "") installed" : "Comet not installed")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(vm.cometStatus?.installed == true ? "Update Comet" : "Download Comet") {
+                        vm.installComet()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        case "compatibility":
+            Section(UiCatalog.preferenceTitle("compatibility")) {
+                Toggle("Enable Metal Translation (DXVK & DXMT)", isOn: Binding(
+                    get: { vm.metalCompat?.metal_compat_enabled ?? true },
+                    set: { vm.setMetalCompatEnabled($0) }
+                ))
+                Toggle("Show Metal Performance HUD", isOn: Binding(
+                    get: { vm.metalCompat?.metal_hud_enabled ?? false },
+                    set: { vm.setMetalHudEnabled($0) }
+                ))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Wine Engine: \(vm.metalCompat?.wine_runners.first?.name ?? "Not installed")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(vm.metalCompat?.wine_installed == true ? "Reinstall Wine" : "Install Wine") {
+                            vm.installMetalCompat(component: "wine")
+                        }
+                        .controlSize(.small)
+                        .disabled(vm.isInstallingMetalCompat)
+                    }
+                    HStack {
+                        Text("DXVK (DX8/9 â†’ Metal): \(vm.metalCompat?.dxvk_installed == true ? vm.metalCompat?.dxvk_version ?? "Installed" : "Not installed")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(vm.metalCompat?.dxvk_installed == true ? "Update DXVK" : "Install DXVK") {
+                            vm.installMetalCompat(component: "dxvk")
+                        }
+                        .controlSize(.small)
+                        .disabled(vm.isInstallingMetalCompat)
+                    }
+                    HStack {
+                        Text("DXMT (DX10/11 â†’ Metal): \(vm.metalCompat?.dxmt_installed == true ? vm.metalCompat?.dxmt_version ?? "Installed" : "Not installed")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(vm.metalCompat?.dxmt_installed == true ? "Update DXMT" : "Install DXMT") {
+                            vm.installMetalCompat(component: "dxmt")
+                        }
+                        .controlSize(.small)
+                        .disabled(vm.isInstallingMetalCompat)
+                    }
+                    HStack {
+                        Text("MoltenVK: \(vm.metalCompat?.moltenvk_installed == true ? "Detected" : "Not detected")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(vm.isInstallingMetalCompat ? "Installingâ€¦" : "Install All Open-Source Tools") {
+                            vm.installMetalCompat(component: "all")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(vm.isInstallingMetalCompat)
+                    }
+                }
+            }
+        case "dosbox":
+            Section(UiCatalog.preferenceTitle("dosbox")) {
+                Toggle("Use Modern DOSBox Staging", isOn: Binding(
+                    get: { vm.dosboxStatus?.enabled ?? true },
+                    set: { vm.setUseModernDosbox($0) }
+                ))
+                HStack {
+                    Text(vm.dosboxStatus?.installed == true
+                         ? "DOSBox Staging \(vm.dosboxStatus?.version ?? "") installed"
+                         : "DOSBox Staging not installed")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(vm.isInstallingDosbox ? "Installingâ€¦" : (vm.dosboxStatus?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
+                        vm.installDosboxStaging()
+                    }
+                    .controlSize(.small)
+                    .disabled(vm.isInstallingDosbox)
+                }
+            }
+        case "backup":
+            Section(UiCatalog.preferenceTitle("backup")) {
+                HStack {
+                    Button("Export Backup (.zip)â€¦") { vm.exportBackupInteractive() }
+                    Button("Restore Backupâ€¦") { vm.importBackupInteractive() }
+                }
+                HStack {
+                    Button("Sync GOG Tags & Hidden") { vm.syncGogAccountTags() }
+                    Button("Sync Folder Now") { vm.syncLibraryFolderNow() }
+                    Button("Bulk Offline Backupâ€¦") {
+                        vm.showPrefsSheet = false
+                        vm.showBulkBackupSheet = true
+                        vm.scanBulkInstallers()
+                    }
+                }
+            }
+        case "updates":
+            Section(UiCatalog.preferenceTitle("updates")) {
+                HStack {
+                    Button("Check for Updates") { vm.checkForUpdate(silent: false) }
+                    if vm.updateInfo?.update_available == true {
+                        Button("Install \(vm.updateInfo?.latest ?? "Update")") { vm.installUpdate() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(vm.isUpdating)
+                    }
+                }
+            }
+        case "reset":
+            Section(UiCatalog.preferenceTitle("reset")) {
+                Button("Reset Everything to Defaultâ€¦", role: .destructive) {
+                    vm.showResetConfirm = true
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let upd = vm.updateInfo, upd.update_available {
@@ -2540,163 +2715,8 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Preferences").font(.title2.bold())
                 Form {
-                    Section("GOG Accounts") {
-                        ForEach(vm.accounts) { acc in
-                            HStack {
-                                Text(acc.active ? "\(acc.username) (Active)" : acc.username)
-                                Spacer()
-                                if !acc.active {
-                                    Button("Switch") { vm.switchAccount(acc.user_id) }.controlSize(.small)
-                                }
-                                Button(acc.active ? "Sign Out" : "Remove") { vm.removeAccount(acc.user_id) }
-                                    .controlSize(.small)
-                            }
-                        }
-                        Button(vm.accounts.isEmpty ? "Sign In to GOGâ€¦" : "Add Another GOG Accountâ€¦") {
-                            vm.showPrefsSheet = false
-                            vm.showLoginSheet = true
-                        }
-                    }
-                    Section("Appearance") {
-                        Picker("Theme", selection: Binding(
-                            get: { vm.theme },
-                            set: { vm.setTheme($0) }
-                        )) {
-                            ForEach(UiCatalog.themeOptions, id: \.id) { option in
-                                Text(option.label).tag(option.id)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Section("Downloads") {
-                        Toggle("Always Download Bonus Content", isOn: Binding(
-                            get: { vm.autoFetchBonusContent },
-                            set: { vm.saveAutoFetchBonus($0) }
-                        ))
-                    }
-                    Section("In-Game Galaxy SDK (Comet)") {
-                        Toggle("Enable Comet Galaxy SDK Bridge", isOn: Binding(
-                            get: { vm.cometStatus?.enabled ?? false },
-                            set: { vm.setCometEnabled($0) }
-                        ))
-                        Toggle("Automatic Cloud Save Sync", isOn: Binding(
-                            get: { vm.autoCloudSync },
-                            set: { vm.setAutoCloudSync($0) }
-                        ))
-                        Toggle("Desktop Notifications", isOn: Binding(
-                            get: { vm.enableNotifications },
-                            set: { vm.setNotificationsEnabled($0) }
-                        ))
-                        HStack {
-                            Text(vm.cometStatus?.installed == true ? "Comet \(vm.cometStatus?.version ?? "") installed" : "Comet not installed")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Button(vm.cometStatus?.installed == true ? "Update Comet" : "Download Comet") {
-                                vm.installComet()
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                    Section("Windows Compatibility (Metal)") {
-                        Toggle("Enable Metal Translation (DXVK & DXMT)", isOn: Binding(
-                            get: { vm.metalCompat?.metal_compat_enabled ?? true },
-                            set: { vm.setMetalCompatEnabled($0) }
-                        ))
-                        Toggle("Show Metal Performance HUD", isOn: Binding(
-                            get: { vm.metalCompat?.metal_hud_enabled ?? false },
-                            set: { vm.setMetalHudEnabled($0) }
-                        ))
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Wine Engine: \(vm.metalCompat?.wine_runners.first?.name ?? "Not installed")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Button(vm.metalCompat?.wine_installed == true ? "Reinstall Wine" : "Install Wine") {
-                                    vm.installMetalCompat(component: "wine")
-                                }
-                                .controlSize(.small)
-                                .disabled(vm.isInstallingMetalCompat)
-                            }
-                            HStack {
-                                Text("DXVK (DX8/9 â†’ Metal): \(vm.metalCompat?.dxvk_installed == true ? vm.metalCompat?.dxvk_version ?? "Installed" : "Not installed")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Button(vm.metalCompat?.dxvk_installed == true ? "Update DXVK" : "Install DXVK") {
-                                    vm.installMetalCompat(component: "dxvk")
-                                }
-                                .controlSize(.small)
-                                .disabled(vm.isInstallingMetalCompat)
-                            }
-                            HStack {
-                                Text("DXMT (DX10/11 â†’ Metal): \(vm.metalCompat?.dxmt_installed == true ? vm.metalCompat?.dxmt_version ?? "Installed" : "Not installed")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Button(vm.metalCompat?.dxmt_installed == true ? "Update DXMT" : "Install DXMT") {
-                                    vm.installMetalCompat(component: "dxmt")
-                                }
-                                .controlSize(.small)
-                                .disabled(vm.isInstallingMetalCompat)
-                            }
-                            HStack {
-                                Text("MoltenVK: \(vm.metalCompat?.moltenvk_installed == true ? "Detected" : "Not detected")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Button(vm.isInstallingMetalCompat ? "Installingâ€¦" : "Install All Open-Source Tools") {
-                                    vm.installMetalCompat(component: "all")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .disabled(vm.isInstallingMetalCompat)
-                            }
-                        }
-                    }
-                    Section("DOSBox (Apple Silicon & Modern)") {
-                        Toggle("Use Modern DOSBox Staging", isOn: Binding(
-                            get: { vm.dosboxStatus?.enabled ?? true },
-                            set: { vm.setUseModernDosbox($0) }
-                        ))
-                        HStack {
-                            Text(vm.dosboxStatus?.installed == true
-                                 ? "DOSBox Staging \(vm.dosboxStatus?.version ?? "") installed"
-                                 : "DOSBox Staging not installed")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Button(vm.isInstallingDosbox ? "Installingâ€¦" : (vm.dosboxStatus?.installed == true ? "Update DOSBox" : "Install DOSBox Staging")) {
-                                vm.installDosboxStaging()
-                            }
-                            .controlSize(.small)
-                            .disabled(vm.isInstallingDosbox)
-                        }
-                    }
-                    Section("Backup & Cross-Device Sync") {
-                        HStack {
-                            Button("Export Backup (.zip)â€¦") { vm.exportBackupInteractive() }
-                            Button("Restore Backupâ€¦") { vm.importBackupInteractive() }
-                        }
-                        HStack {
-                            Button("Sync GOG Tags & Hidden") { vm.syncGogAccountTags() }
-                            Button("Sync Folder Now") { vm.syncLibraryFolderNow() }
-                            Button("Bulk Offline Backupâ€¦") {
-                                vm.showPrefsSheet = false
-                                vm.showBulkBackupSheet = true
-                                vm.scanBulkInstallers()
-                            }
-                        }
-                    }
-                    Section("Updates") {
-                        HStack {
-                            Button("Check for Updates") { vm.checkForUpdate(silent: false) }
-                            if vm.updateInfo?.update_available == true {
-                                Button("Install \(vm.updateInfo?.latest ?? "Update")") { vm.installUpdate() }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(vm.isUpdating)
-                            }
-                        }
-                    }
-                    Section("Reset") {
-                        Button("Reset Everything to Defaultâ€¦", role: .destructive) {
-                            vm.showResetConfirm = true
-                        }
+                    ForEach(UiCatalog.preferenceSections, id: \.id) { section in
+                        preferenceSection(section.id)
                     }
                 }
                 .formStyle(.grouped)
