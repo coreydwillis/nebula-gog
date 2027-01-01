@@ -1023,24 +1023,22 @@ public partial class MainWindow : Window
 
         // Primary action buttons
         var actionRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        if (game.Installed)
+        foreach (var action in UiCatalog.HeroActions)
         {
-            var playBtn = new Button { Content = "▶  Play", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 0, 8, 6) };
-            playBtn.Click += async (_, _) => await LaunchGameAsync(game);
-            actionRow.Children.Add(playBtn);
-
-            if (!string.IsNullOrEmpty(game.InstallDir))
+            if (!UiCatalog.HeroActionVisible(action.When, game.Installed, !string.IsNullOrEmpty(game.InstallDir), game.ProductId > 0))
+                continue;
+            var button = new Button { Content = action.Label, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
+            if (action.Primary) button.Style = (Style)FindResource("AccentButtonStyle");
+            button.Click += async (_, _) =>
             {
-                var folderBtn = new Button { Content = "Open Folder", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
-                folderBtn.Click += (_, _) => Process.Start(new ProcessStartInfo(game.InstallDir) { UseShellExecute = true });
-                actionRow.Children.Add(folderBtn);
-            }
-        }
-        else if (game.ProductId > 0)
-        {
-            var instBtn = new Button { Content = "Install", Style = (Style)FindResource("AccentButtonStyle"), Padding = new Thickness(20, 7, 20, 7), Margin = new Thickness(0, 0, 8, 6) };
-            instBtn.Click += async (_, _) => await DownloadAndInstallAsync(game.ProductId, game.Title);
-            actionRow.Children.Add(instBtn);
+                switch (action.Id)
+                {
+                    case "play": await LaunchGameAsync(game); break;
+                    case "folder": Process.Start(new ProcessStartInfo(game.InstallDir) { UseShellExecute = true }); break;
+                    case "install": await DownloadAndInstallAsync(game.ProductId, game.Title); break;
+                }
+            };
+            actionRow.Children.Add(button);
         }
         var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
         hideBtn.Click += async (_, _) =>

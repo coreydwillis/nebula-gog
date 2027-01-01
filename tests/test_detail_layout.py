@@ -30,7 +30,7 @@ class TestDetailContract(unittest.TestCase):
         self.assertIn("UiCatalog.GameDetailSections", windows)
         mac = (ROOT / "platforms/macos/Sources/NebulaApp.swift").read_text(encoding="utf-8")
         self.assertIn("ForEach(UiCatalog.gameDetailSections", mac)
-        self.assertEqual(tuple(re.findall(r'case "([a-z]+)":', mac.split("private func detailSection(", 1)[1].split("var body: some View", 1)[0])), SECTION_ORDER)
+        self.assertEqual(tuple(re.findall(r'^        case "([a-z]+)":', mac.split("private func detailSection(", 1)[1].split("var body: some View", 1)[0], re.M)), SECTION_ORDER)
         for earlier, later in (("about", "cloud"), ("achievements", "tags"), ("installation", "personal")):
             self.assertLess(section_rank(earlier), section_rank(later))
 

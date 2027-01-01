@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, CLOUD_ACTIONS, PREFERENCE_SECTIONS, THEME_IDS, THEME_OPTIONS, valid_library_view
+from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, CLOUD_ACTIONS, visible_hero_actions, PREFERENCE_SECTIONS, THEME_IDS, THEME_OPTIONS, valid_library_view
 
 
 class LibraryViewCatalogTests(unittest.TestCase):
@@ -13,6 +13,19 @@ class LibraryViewCatalogTests(unittest.TestCase):
         ids = [item["id"] for item in LIBRARY_NAVIGATION]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(ids, ["all", "recent", "installed", "linux", "mac", "windows", "hidden"])
+    def test_hero_action_visibility(self):
+        cases = [
+            (False, False, False, []),
+            (False, True, True, ["install"]),
+            (True, False, True, ["play"]),
+            (True, True, False, ["play", "folder"]),
+        ]
+        for installed, folder, can_install, expected in cases:
+            with self.subTest(installed=installed, folder=folder, can_install=can_install):
+                actions = visible_hero_actions(installed=installed, has_folder=folder, can_install=can_install)
+                self.assertEqual([a["id"] for a in actions], expected)
+                self.assertLessEqual(sum(a["primary"] for a in actions), 1)
+
     def test_cloud_actions_have_unique_modes_and_one_primary(self):
         self.assertEqual([a["id"] for a in CLOUD_ACTIONS], ["sync", "download", "upload"])
         self.assertEqual([a["id"] for a in CLOUD_ACTIONS if a["primary"]], ["sync"])

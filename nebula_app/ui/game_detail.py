@@ -59,7 +59,7 @@ from ..core.galaxy_builds import (  # noqa: E402
 from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
 from ..core.account_cache import AccountCache, active_account_id  # noqa: E402
 from ..core.detail_layout import (
-    CLOUD_ACTIONS,  # noqa: E402
+    CLOUD_ACTIONS, visible_hero_actions,  # noqa: E402
     CONTENT_WIDTH, PAGE_PADDING, SECTION_SPACING, HERO_HEIGHT,
     MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank, section_expanded,
 )
@@ -237,43 +237,33 @@ class GameDetailView(Gtk.ScrolledWindow):
 
         # Primary action row
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=6)
-        if entry.installed:
-            actions.append(
-                button(
-                    "Play",
-                    self._on_play,
-                    icon="media-playback-start-symbolic",
-                    styles=("suggested-action", "pill"),
-                )
-            )
-            actions.append(
-                button(
-                    "Open Folder",
-                    lambda: open_folder(self.window, entry.install_dir),
-                    styles=("pill",),
-                )
-            )
-        elif entry.local_installers:
-            preferred = next(
-                (p for p in entry.local_installers if p.lower().endswith(".sh")),
-                entry.local_installers[0],
-            )
-            actions.append(
-                button(
-                    "Install",
-                    lambda p=preferred: self.on_install_file(Path(p), entry.product_id),
-                    icon="document-save-symbolic",
-                    styles=("suggested-action", "pill"),
-                )
-            )
-        elif entry.product_id:
-            self._quick_install_btn = button(
-                "Install",
-                self._quick_install_remote,
-                icon="folder-download-symbolic",
-                styles=("suggested-action", "pill"),
-            )
-            actions.append(self._quick_install_btn)
+        for action in visible_hero_actions(
+            installed=entry.installed, has_folder=bool(entry.install_dir),
+            can_install=bool(entry.local_installers or entry.product_id),
+        ):
+            styles = ("suggested-action", "pill") if action["primary"] else ("pill",)
+            if action["id"] == "play":
+                actions.append(button(action["label"], self._on_play,
+                                      icon="media-playback-start-symbolic", styles=styles))
+            elif action["id"] == "folder":
+                actions.append(button(action["label"], lambda: open_folder(self.window, entry.install_dir),
+                                      styles=styles))
+            elif action["id"] == "install":
+                if entry.local_installers:
+                    preferred = next(
+                        (p for p in entry.local_installers if p.lower().endswith(".sh")),
+                        entry.local_installers[0],
+                    )
+                    actions.append(button(
+                        action["label"], lambda p=preferred: self.on_install_file(Path(p), entry.product_id),
+                        icon="document-save-symbolic", styles=styles,
+                    ))
+                else:
+                    self._quick_install_btn = button(
+                        action["label"], self._quick_install_remote,
+                        icon="folder-download-symbolic", styles=styles,
+                    )
+                    actions.append(self._quick_install_btn)
         info_box.append(actions)
         hero.append(info_box)
         self._append_detail_section("hero", hero)
