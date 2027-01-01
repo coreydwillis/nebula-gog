@@ -21,6 +21,11 @@
     {"id": "updates", "label": "Updates", "platforms": ["macos", "windows"]},
     {"id": "reset", "label": "Reset", "platforms": ["linux", "macos", "windows"]}
   ],
+  "cloudActions": [
+    {"id": "sync", "label": "Sync Now", "primary": true},
+    {"id": "download", "label": "Download", "primary": false},
+    {"id": "upload", "label": "Upload", "primary": false}
+  ],
   "themeOptions": [
     {"id": "system", "label": "Follow System"},
     {"id": "light", "label": "Light"},
