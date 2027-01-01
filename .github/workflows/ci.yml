@@ -49,7 +49,7 @@ jobs:
         shell: pwsh
         run: |
           ./platforms/windows/build.ps1 -StageOnly
-          ./platforms/windows/build.ps1 -PackageOnly
+          & "$env:GITHUB_WORKSPACE/platforms/windows/build.ps1" -PackageOnly
       - name: Verify silent install, embedded Python bridge, and uninstall
         shell: pwsh
         run: |
