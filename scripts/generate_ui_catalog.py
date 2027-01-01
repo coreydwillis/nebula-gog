@@ -12,6 +12,16 @@ def render():
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     if catalog["schemaVersion"] != 1:
         raise ValueError("Unsupported UI catalog version")
+    preferences = catalog["preferenceSections"]
+    preference_ids = [item["id"] for item in preferences]
+    if len(preference_ids) != len(set(preference_ids)) or not preference_ids or not all(re.fullmatch(r"[a-z]+", v) for v in preference_ids):
+        raise ValueError("Invalid preference section IDs")
+    if not all(re.fullmatch(r"[A-Za-z &-]+", item["label"]) for item in preferences):
+        raise ValueError("Invalid preference section labels")
+    for item in preferences:
+        platforms = item.get("platforms", [])
+        if not platforms or len(set(platforms)) != len(platforms) or not set(platforms) <= {"linux", "macos", "windows"}:
+            raise ValueError("Invalid preference platforms")
     themes = catalog["themeOptions"]
     theme_ids = [item["id"] for item in themes]
     if set(theme_ids) != {"system", "light", "dark"} or len(theme_ids) != 3:
@@ -46,6 +56,8 @@ def render():
     cs += f"    internal static readonly (string Id, string Label)[] LibraryViews = [{view_pairs}];\n"
     nav_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in navigation)
     cs += f"    internal static readonly (string Id, string Label)[] LibraryNavigation = [{nav_pairs}];\n"
+    preference_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in preferences if "windows" in v["platforms"])
+    cs += f"    internal static readonly (string Id, string Label)[] PreferenceSections = [{preference_pairs}];\n"
     theme_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in themes)
     cs += f"    internal static readonly (string Id, string Label)[] ThemeOptions = [{theme_pairs}];\n"
     cs += "".join(f"    internal const int {k[0].upper() + k[1:]} = {v};\n" for k, v in metrics.items()) + "}\n"
@@ -54,6 +66,9 @@ def render():
     swift_nav = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in navigation)
     swift += "    struct NavigationItem: Hashable { let id: String; let label: String }\n"
     swift += f"    static let libraryNavigation = [{swift_nav}]\n"
+    swift_preferences = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in preferences if "macos" in v["platforms"])
+    swift += f"    static let preferenceSections = [{swift_preferences}]\n"
+    swift += "    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }!.label }\n"
     swift_themes = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in themes)
     swift += f"    static let themeOptions = [{swift_themes}]\n"
     swift += "".join(f"    static let {k} = {v}\n" for k, v in metrics.items()) + "}\n"

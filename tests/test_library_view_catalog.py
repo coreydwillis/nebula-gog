@@ -1,9 +1,11 @@
 import unittest
+import re
+from pathlib import Path
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, THEME_IDS, THEME_OPTIONS, valid_library_view
+from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, PREFERENCE_SECTIONS, THEME_IDS, THEME_OPTIONS, valid_library_view
 
 
 class LibraryViewCatalogTests(unittest.TestCase):
@@ -11,6 +13,34 @@ class LibraryViewCatalogTests(unittest.TestCase):
         ids = [item["id"] for item in LIBRARY_NAVIGATION]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(ids, ["all", "recent", "installed", "linux", "mac", "windows", "hidden"])
+    def test_preferences_sections_have_platforms_and_unique_ids(self):
+        ids = [section["id"] for section in PREFERENCE_SECTIONS]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(ids[0], "accounts")
+        self.assertEqual(ids[-1], "reset")
+        for platform in ("linux", "macos", "windows"):
+            visible = [section["id"] for section in PREFERENCE_SECTIONS if platform in section["platforms"]]
+            self.assertIn("appearance", visible)
+            self.assertIn("backup", visible)
+        self.assertEqual(next(s["platforms"] for s in PREFERENCE_SECTIONS if s["id"] == "folders"), ["linux"])
+
+    def test_native_preferences_renderers_cover_declared_sections(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = {
+            "linux": ("nebula_app/ui/preferences_dialog.py", r'add_section\("([a-z]+)"'),
+            "windows": ("platforms/windows/MainWindow.xaml.cs", r'Section\("([a-z]+)"\)'),
+            "macos": ("platforms/macos/Sources/NebulaApp.swift", r'case "([a-z]+)":'),
+        }
+        for platform, (path, pattern) in sources.items():
+            source = (root / path).read_text(encoding="utf-8")
+            if platform == "windows":
+                source = source.split("private void PreferencesButton_Click(", 1)[1].split("private async void AuthButton_Click(", 1)[0]
+            if platform == "macos":
+                source = source.split("private func preferenceSection(", 1)[1].split("var body: some View", 1)[0]
+            rendered = set(re.findall(pattern, source))
+            expected = {s["id"] for s in PREFERENCE_SECTIONS if platform in s["platforms"]}
+            self.assertEqual(rendered, expected, platform)
+
     def test_theme_options_match_supported_settings(self):
         self.assertEqual(THEME_IDS, ("system", "light", "dark"))
         self.assertTrue(all(option["label"] for option in THEME_OPTIONS))

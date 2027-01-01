@@ -3,6 +3,8 @@ enum UiCatalog {
     static let gameDetailSections = ["hero", "compatibility", "about", "enhancements", "dlc", "achievements", "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads"]
     struct NavigationItem: Hashable { let id: String; let label: String }
     static let libraryNavigation = [NavigationItem(id: "all", label: "All Games"), NavigationItem(id: "recent", label: "Recently Played"), NavigationItem(id: "installed", label: "Installed"), NavigationItem(id: "linux", label: "Linux Native"), NavigationItem(id: "mac", label: "macOS Native"), NavigationItem(id: "windows", label: "Windows"), NavigationItem(id: "hidden", label: "Hidden")]
+    static let preferenceSections = [NavigationItem(id: "accounts", label: "GOG Accounts"), NavigationItem(id: "appearance", label: "Appearance"), NavigationItem(id: "downloads", label: "Downloads"), NavigationItem(id: "galaxy", label: "GOG Galaxy"), NavigationItem(id: "compatibility", label: "Windows Compatibility"), NavigationItem(id: "dosbox", label: "DOSBox"), NavigationItem(id: "backup", label: "Backup & Cross-Device Sync"), NavigationItem(id: "updates", label: "Updates"), NavigationItem(id: "reset", label: "Reset")]
+    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }!.label }
     static let themeOptions = [NavigationItem(id: "system", label: "Follow System"), NavigationItem(id: "light", label: "Light"), NavigationItem(id: "dark", label: "Dark")]
     static let contentWidth = 960
     static let pagePadding = 24

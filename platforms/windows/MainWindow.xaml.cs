@@ -2696,9 +2696,18 @@ public partial class MainWindow : Window
             Owner = this,
         };
         StyleDialog(dlg);
-        var sp = new StackPanel { Margin = new Thickness(18) };
-
-        sp.Children.Add(new TextBlock { Text = "DOSBox Compatibility", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+        var content = new StackPanel { Margin = new Thickness(18) };
+        var sections = new Dictionary<string, StackPanel>();
+        StackPanel Section(string id)
+        {
+            if (sections.TryGetValue(id, out var existing)) return existing;
+            var definition = UiCatalog.PreferenceSections.First(item => item.Id == id);
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock { Text = definition.Label, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+            sections.Add(id, panel);
+            return panel;
+        }
+        var sp = Section("dosbox");
         var dosboxBtn = new Button { Content = "Install / Update DOSBox Staging (x64)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
         dosboxBtn.Click += async (_, _) =>
         {
@@ -2714,7 +2723,7 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(dosboxBtn);
 
-        sp.Children.Add(new TextBlock { Text = "GOG Accounts", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+        sp = Section("accounts");
         foreach (var acc in _accounts)
         {
             var a = acc;
@@ -2754,6 +2763,7 @@ public partial class MainWindow : Window
             await SignInNewAccountAsync();
         };
         sp.Children.Add(addAccBtn);
+        sp = Section("downloads");
         var bonusCheck = new CheckBox { Content = "Always Download Bonus Content with games", IsChecked = _autoFetchBonus, Margin = new Thickness(0, 0, 0, 10) };
         bonusCheck.Click += async (_, _) =>
         {
@@ -2762,6 +2772,7 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(bonusCheck);
 
+        sp = Section("galaxy");
         var cometCheck = new CheckBox { Content = "Enable Comet In-Game GOG Galaxy SDK Bridge", Margin = new Thickness(0, 0, 0, 6) };
         var cometBtn = new Button { Content = "Download Comet", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
         dlg.Loaded += async (_, _) =>
@@ -2800,6 +2811,7 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(autoCloudCheck);
 
+        sp = Section("backup");
         var syncRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         var gogTagBtn = new Button { Content = "Sync GOG Tags & Hidden", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
         gogTagBtn.Click += async (_, _) =>
@@ -2825,9 +2837,10 @@ public partial class MainWindow : Window
             var config = await NebulaBridge.RunAsync<ConfigRecord>("config-set", "--enable-notifications", notifCheck.IsChecked == true ? "true" : "false");
             _enableNotifications = config.EnableNotifications;
         };
-        sp.Children.Add(notifCheck);
+        Section("galaxy").Children.Add(notifCheck);
 
-        sp.Children.Add(new TextBlock { Text = "Appearance", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+        sp = Section("appearance");
+        sp.Children.Add(new TextBlock { Text = "Theme", Margin = new Thickness(0, 0, 0, 4) });
         var themeCombo = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
         foreach (var option in UiCatalog.ThemeOptions)
         {
@@ -2850,6 +2863,7 @@ public partial class MainWindow : Window
         };
         sp.Children.Add(themeCombo);
 
+        sp = Section("reset");
         var resetBtn = new Button
         {
             Content = "Reset Everything to Default…",
@@ -2905,15 +2919,18 @@ public partial class MainWindow : Window
         };
         backupRow.Children.Add(expBtn);
         backupRow.Children.Add(impBtn);
-        sp.Children.Add(backupRow);
+        Section("backup").Children.Add(backupRow);
 
         var updBtn = new Button { Content = "Check for Updates", Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
         updBtn.Click += async (_, _) => await CheckForUpdateAsync(silent: false);
-        sp.Children.Add(updBtn);
+        Section("updates").Children.Add(updBtn);
+
+        foreach (var definition in UiCatalog.PreferenceSections)
+            if (sections.TryGetValue(definition.Id, out var panel)) content.Children.Add(panel);
 
         var closeBtn = new Button { Content = "Close", Padding = new Thickness(16, 6, 16, 6), HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
-        sp.Children.Add(closeBtn);
-        dlg.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp };
+        content.Children.Add(closeBtn);
+        dlg.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content };
         dlg.ShowDialog();
     }
 

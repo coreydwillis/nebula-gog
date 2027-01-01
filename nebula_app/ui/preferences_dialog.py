@@ -20,7 +20,7 @@ from ..core.comet import (  # noqa: E402
     ensure_comet_running,
     stop_comet,
 )
-from ..core.detail_layout import THEME_IDS, THEME_OPTIONS  # noqa: E402
+from ..core.detail_layout import PREFERENCE_SECTIONS, PREFERENCE_TITLES, THEME_IDS, THEME_OPTIONS  # noqa: E402
 from ..core.config import load_config, nebula_downloads_dir, reset_all_data, save_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     clear_tokens,
@@ -50,15 +50,19 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
         page = Adw.PreferencesPage(title="General", icon_name="preferences-system-symbolic")
         self.add(page)
+        sections = {}
+
+        def add_section(section_id, widget):
+            sections[section_id] = widget
 
         # ---- GOG Accounts (multi-account support) ----
         self.accounts_group = group(
-            "GOG Accounts",
+            PREFERENCE_TITLES["accounts"],
             "Connect one or more GOG accounts and switch between libraries anytime.",
         )
         self._account_rows: list[Gtk.Widget] = []
         self._rebuild_accounts_group()
-        page.add(self.accounts_group)
+        add_section("accounts", self.accounts_group)
 
         # ---- Folders ----
         self.install_row = action_row(
@@ -83,16 +87,16 @@ class PreferencesDialog(Adw.PreferencesDialog):
             active=bool(self.cfg.get("auto_fetch_bonus_content", False)),
         )
         auto_bonus_row.connect("notify::active", self._on_auto_bonus_changed)
-        page.add(
+        add_section("folders",
             group(
-                "Folders &amp; Installs",
+                PREFERENCE_TITLES["folders"],
                 "",
                 self.install_row,
                 self.library_row,
                 shortcut_row,
-                auto_bonus_row,
             )
         )
+        add_section("downloads", group(PREFERENCE_TITLES["downloads"], "", auto_bonus_row))
 
         # ---- Runners & GE-Proton ----
         runners = discover_runners()
@@ -122,13 +126,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
             margin_top=6,
         )
         runners_group = group(
-            "Windows Compatibility (Wine & Proton)",
+            PREFERENCE_TITLES["compatibility"],
             "Used when installing or playing Windows GOG games.",
             self.runners_row,
         )
         runners_group.add(self.ge_progress)
         runners_group.add(self.ge_error_lbl)
-        page.add(runners_group)
+        add_section("compatibility", runners_group)
 
         # ---- DOSBox Staging ----
         from ..core.dosbox import dosbox_staging_status, install_dosbox_staging
@@ -168,9 +172,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
                     GLib.idle_add(self.dosbox_btn.set_sensitive, True)
             threading.Thread(target=_worker, daemon=True).start()
         self.dosbox_btn.connect("clicked", _on_install_dosbox)
-        page.add(
+        add_section("dosbox",
             group(
-                "DOSBox Compatibility (DOSBox Staging)",
+                PREFERENCE_TITLES["dosbox"],
                 "Up-to-date DOSBox with modern scaling, audio, and controller support.",
                 self.dosbox_switch,
                 self.dosbox_row,
@@ -227,7 +231,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             margin_top=6,
         )
         comet_group = group(
-            "In-Game GOG Galaxy SDK (Comet)",
+            PREFERENCE_TITLES["galaxy"],
             "Open-source GOG Galaxy Communication Service daemon.",
             self.comet_switch,
             self.comet_row,
@@ -236,7 +240,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         )
         comet_group.add(self.comet_progress)
         comet_group.add(self.comet_error_lbl)
-        page.add(comet_group)
+        add_section("galaxy", comet_group)
         if cs.get("enabled") and not cs.get("installed"):
             self.comet_row.set_subtitle("Downloading automatically in background…")
             ensure_comet_ready_async(on_done=lambda ok, msg: GLib.idle_add(self._refresh_comet_row, ok, msg))
@@ -249,7 +253,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         current_theme = self.cfg.get("theme", "system")
         theme_row.set_selected(THEME_IDS.index(current_theme) if current_theme in THEME_IDS else THEME_IDS.index("system"))
         theme_row.connect("notify::selected", self._on_theme_changed)
-        page.add(group("Appearance", "", theme_row))
+        add_section("appearance", group(PREFERENCE_TITLES["appearance"], "", theme_row))
 
         # ---- Backup & Restore ----
         backup_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
@@ -287,7 +291,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             "Pulls tags and hidden states from your GOG account.",
             gog_sync_btn,
         )
-        page.add(group("Backup & Cross-Device Sync", "", self.backup_row, self.sync_folder_row, self.gog_tags_row))
+        add_section("backup", group(PREFERENCE_TITLES["backup"], "", self.backup_row, self.sync_folder_row, self.gog_tags_row))
 
         # ---- Reset ----
         reset_btn = button(
@@ -301,7 +305,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
             "Clears all GOG accounts, tokens, settings, tags, saved views, and caches. Installed game files are kept.",
             reset_btn,
         )
-        page.add(group("Reset", "", reset_row))
+        add_section("reset", group(PREFERENCE_TITLES["reset"], "", reset_row))
+        for section in PREFERENCE_SECTIONS:
+            if "linux" in section["platforms"]:
+                page.add(sections[section["id"]])
 
     def _load_wishlist_count(self, who: str) -> None:
         def worker() -> None:

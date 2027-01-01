@@ -9,6 +9,18 @@
     {"id": "windows", "label": "Windows"},
     {"id": "hidden", "label": "Hidden"}
   ],
+  "preferenceSections": [
+    {"id": "accounts", "label": "GOG Accounts", "platforms": ["linux", "macos", "windows"]},
+    {"id": "appearance", "label": "Appearance", "platforms": ["linux", "macos", "windows"]},
+    {"id": "folders", "label": "Folders & Installs", "platforms": ["linux"]},
+    {"id": "downloads", "label": "Downloads", "platforms": ["linux", "macos", "windows"]},
+    {"id": "galaxy", "label": "GOG Galaxy", "platforms": ["linux", "macos", "windows"]},
+    {"id": "compatibility", "label": "Windows Compatibility", "platforms": ["linux", "macos"]},
+    {"id": "dosbox", "label": "DOSBox", "platforms": ["linux", "macos", "windows"]},
+    {"id": "backup", "label": "Backup & Cross-Device Sync", "platforms": ["linux", "macos", "windows"]},
+    {"id": "updates", "label": "Updates", "platforms": ["macos", "windows"]},
+    {"id": "reset", "label": "Reset", "platforms": ["linux", "macos", "windows"]}
+  ],
   "themeOptions": [
     {"id": "system", "label": "Follow System"},
     {"id": "light", "label": "Light"},
