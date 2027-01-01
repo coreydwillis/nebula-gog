@@ -33,6 +33,9 @@ all results; enabling auto-merge alone would still leave the review requirement.
 
 ## Setup that needs the maintainer
 
+For the exact signing setup, environment variables and secrets, see
+[Release signing](signing.md). Signing remains disabled until configured.
+
 | Goal | Required setup | Current limitation |
 | --- | --- | --- |
 | Live GOG integration checks | Sign in through Nebula's GOG login on a test account with representative owned games. Use disposable saves and games for write tests. | Unit tests use fixtures and mocks; never put a GOG password, refresh token, or account store in Actions secrets or issue reports. |

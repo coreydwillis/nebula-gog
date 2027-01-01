@@ -35,9 +35,21 @@ if [ -f AppIcon.png ]; then
     rm -rf "$iconset"
 fi
 
-# Ad-hoc sign the app bundle
-codesign --force --sign - "$app"
+# Ordinary CI/local builds stay ad-hoc. Release signing must be explicitly enabled.
+if [ "${MACOS_SIGNING_ENABLED:-false}" = true ]; then
+    : "${MACOS_SIGNING_IDENTITY:?Missing Developer ID identity}"
+    : "${MACOS_KEYCHAIN_PATH:?Missing signing keychain}"
+    codesign --force --options runtime --timestamp --keychain "$MACOS_KEYCHAIN_PATH" --sign "$MACOS_SIGNING_IDENTITY" "$app"
+else
+    codesign --force --sign - "$app"
+fi
 codesign --verify --deep --strict "$app"
+if [ "${MACOS_SIGNING_ENABLED:-false}" = true ]; then
+    ditto -c -k --keepParent "$app" out/Nebula-notarization.zip
+    sh ./notarize.sh out/Nebula-notarization.zip "$app"
+    rm out/Nebula-notarization.zip
+    spctl --assess --type execute --verbose=2 "$app"
+fi
 
 # Stage DMG with Nebula.app and a drag-to-Applications symlink
 stage=out/dmg
@@ -47,5 +59,10 @@ ln -s /Applications "$stage/Applications"
 
 dmg="out/Nebula_${version}_macOS.dmg"
 hdiutil create -volname "Nebula" -srcfolder "$stage" -ov -format UDZO "$dmg"
+if [ "${MACOS_SIGNING_ENABLED:-false}" = true ]; then
+    codesign --force --timestamp --keychain "$MACOS_KEYCHAIN_PATH" --sign "$MACOS_SIGNING_IDENTITY" "$dmg"
+    codesign --verify --strict "$dmg"
+    sh ./notarize.sh "$dmg" "$dmg"
+fi
 rm -rf "$stage"
 ls -lh out/*.dmg
