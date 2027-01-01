@@ -2095,8 +2095,7 @@ public partial class MainWindow : Window
         }
         if (string.IsNullOrWhiteSpace(rawName))
             rawName = $"{fallbackTitle}_{fallbackId}.bin";
-        var safe = string.Concat(rawName.Split(Path.GetInvalidFileNameChars())).Trim();
-        return string.IsNullOrEmpty(safe) ? $"gog_download_{fallbackId}.bin" : safe;
+        return DownloadFilename.Safe(rawName, $"gog_download_{fallbackId}.bin");
     }
 
     private async Task StartResumableDownloadAsync(int productId, string label, string downlink = "", string destDirOverride = "", bool openWhenDone = false)

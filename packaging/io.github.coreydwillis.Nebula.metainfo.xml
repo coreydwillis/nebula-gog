@@ -55,6 +55,7 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.26" date="2027-01-01"><description><p>Harden remote download filenames across platforms.</p></description></release>
     <release version="1.0.25" date="2027-01-01"><description><p>Align native game detail screenshot fixtures and comparisons.</p></description></release>
     <release version="1.0.24" date="2027-01-01"><description><p>Align game hero actions across native interfaces.</p></description></release>
     <release version="1.0.23" date="2027-01-01"><description><p>Share cloud save actions across native game pages.</p></description></release>

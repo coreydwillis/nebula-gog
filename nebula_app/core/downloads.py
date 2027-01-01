@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .download_names import safe_download_name
 from .network import open_https, require_https, gog_headers, is_gog_url
 
 from .. import VERSION
@@ -32,10 +33,7 @@ def format_bytes(num_bytes: int) -> str:
 
 
 def _sanitize_filename(raw_name: str, fallback: str = "download.bin") -> str:
-    name = urllib.parse.unquote(raw_name or "").replace("\\", "/").split("/")[-1].strip()
-    if not name or name in (".", ".."):
-        return fallback
-    return name
+    return safe_download_name(raw_name, fallback)
 
 
 def _require_https(url: str) -> str:
