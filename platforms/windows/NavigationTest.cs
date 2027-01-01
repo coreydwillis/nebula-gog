@@ -72,6 +72,32 @@ public partial class MainWindow
         }
     }
 
+    private sealed class RangeTestHandler : System.Net.Http.HttpMessageHandler
+    {
+        internal readonly List<(string? Range, string? Authorization)> Requests = new();
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add((request.Headers.Range?.ToString(), request.Headers.Authorization?.ToString()));
+            var status = Requests.Count == 1
+                ? System.Net.HttpStatusCode.RequestedRangeNotSatisfiable
+                : System.Net.HttpStatusCode.OK;
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(status) { RequestMessage = request });
+        }
+    }
+
+    private static async Task TestRangeRetryAsync()
+    {
+        using var handler = new RangeTestHandler();
+        using var client = new System.Net.Http.HttpClient(handler);
+        var opened = await DownloadTransport.OpenAsync(client, "https://example.com/setup.exe", "Bearer test", 123, CancellationToken.None);
+        using var response = opened.Response;
+        if (opened.Offset != 0 || response.StatusCode != System.Net.HttpStatusCode.OK ||
+            handler.Requests.Count != 2 || handler.Requests[0].Range != "bytes=123-" ||
+            handler.Requests[1].Range is not null || handler.Requests.Any(r => r.Authorization != "Bearer test"))
+            throw new InvalidOperationException("Stale download range was not retried safely");
+    }
+
     // Exercises the real WPF page transitions without contacting GOG or changing user data.
     private async Task RunNavigationTestAsync()
     {
@@ -80,6 +106,7 @@ public partial class MainWindow
             if (!condition) throw new InvalidOperationException(message);
         }
 
+        await TestRangeRetryAsync();
         Check(DownloadFilename.Safe("folder%2Fsetup.exe", "fallback.bin") == "setup.exe", "Download basename changed");
         foreach (var unsafeName in new[] { "CON.txt", "LPT¹.zip", "game.exe:stream", "bad%00name", "..", "file." })
             Check(DownloadFilename.Safe(unsafeName, "fallback.bin") == "fallback.bin", "Unsafe download name accepted");
