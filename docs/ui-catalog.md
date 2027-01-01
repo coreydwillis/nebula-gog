@@ -1,0 +1,25 @@
+# Shared native UI catalog
+
+The source of truth is `nebula_app/core/ui_catalog.json`. It defines versioned
+game detail section IDs, their order and shared dimensions. GTK reads it directly.
+WPF and SwiftUI use generated constants so their packaged apps need no runtime
+Python dependency for layout. Run `python scripts/generate_ui_catalog.py` after
+editing the catalog and commit both generated files. CI checks for stale output.
+
+Each native adapter supplies the content and interactions for each ID. WPF creates
+section hosts in catalog order, GTK inserts sections by catalog rank, and SwiftUI
+requests each section in order. Native controls retain their platform accessibility
+and keyboard behavior. Add a renderer and a test on each platform when adding an ID.
+The catalog currently covers game details. Navigation, library views and settings
+remain migration work tracked in issue #37.
+
+The platform parity workflow captures light and dark game pages and publishes a
+`game-detail-comparison` contact sheet. Review the sheet alongside the original
+captures for ordering, typography, spacing, visibility and control behavior.
+Native controls can differ in appearance. The sheet is a visual review aid and
+does not automatically certify pixel equivalence. Screenshot fixtures and window
+chrome differ today, so compare the content area and use native interaction tests
+to assess behavior.
+
+To compare downloaded artifacts locally, install Pillow and run
+`python scripts/compare_ui_captures.py <artifact-directory> <output.png>`.

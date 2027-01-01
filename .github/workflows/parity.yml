@@ -18,7 +18,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check feature coverage
-        run: python scripts/check_parity.py
+        run: |
+          python scripts/check_parity.py
+          python scripts/generate_ui_catalog.py --check
       - name: Test parity checker
         run: python -m unittest discover -s parity/tests -v
 
@@ -34,6 +36,27 @@ jobs:
         with:
           name: macos-detail-ui
           path: ${{ runner.temp }}/nebula-detail/*.png
+          if-no-files-found: error
+
+  ui-comparison:
+    needs: [macos-native, linux-ui, windows-native]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          path: captures
+      - name: Compare native game detail captures
+        run: |
+          python -m pip install Pillow
+          python scripts/compare_ui_captures.py captures comparison/game-detail.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: game-detail-comparison
+          path: comparison/game-detail.png
           if-no-files-found: error
 
   linux-sources:

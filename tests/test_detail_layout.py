@@ -16,11 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class TestDetailContract(unittest.TestCase):
     def test_native_section_order_matches_shared_contract(self):
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, str(ROOT / "scripts/generate_ui_catalog.py"), "--check"], check=True)
         windows = (ROOT / "platforms/windows/GameDetailLayout.cs").read_text(encoding="utf-8")
-        array = windows.split("DetailSectionOrder =", 1)[1].split("];", 1)[0]
-        self.assertEqual(tuple(re.findall(r'"([a-z]+)"', array)), SECTION_ORDER)
+        self.assertIn("UiCatalog.GameDetailSections", windows)
         mac = (ROOT / "platforms/macos/Sources/NebulaApp.swift").read_text(encoding="utf-8")
-        self.assertEqual(tuple(re.findall(r"// detail-section: ([a-z]+)", mac)), SECTION_ORDER)
+        self.assertIn("ForEach(UiCatalog.gameDetailSections", mac)
+        self.assertEqual(tuple(re.findall(r'case "([a-z]+)":', mac.split("private func detailSection(", 1)[1].split("var body: some View", 1)[0])), SECTION_ORDER)
         for earlier, later in (("about", "cloud"), ("achievements", "tags"), ("installation", "personal")):
             self.assertLess(section_rank(earlier), section_rank(later))
 

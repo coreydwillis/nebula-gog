@@ -71,7 +71,7 @@ public partial class MainWindow
                 Check(LibraryPane.Visibility == Visibility.Collapsed, $"{mode}: library remained visible");
                 Check(GamePageTitle.Text == game.Title && DetailPanel.Children.Count > 0, $"{mode}: details missing");
                 var sections = DetailPanel.Children.OfType<StackPanel>().ToList();
-                Check(sections.Select(s => (string)s.Tag).SequenceEqual(DetailSectionOrder), "Game detail section order changed");
+                Check(sections.Select(s => (string)s.Tag).SequenceEqual(UiCatalog.GameDetailSections), "Game detail section order changed");
                 Check(sections.First(s => (string)s.Tag == "about").Visibility == Visibility.Visible, "Store content did not load");
                 Check(sections.First(s => (string)s.Tag == "dlc").Visibility == Visibility.Visible, "DLC content did not load");
                 Check(sections.First(s => (string)s.Tag == "achievements").Visibility == Visibility.Visible, "Achievement content did not load");

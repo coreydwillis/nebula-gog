@@ -1,15 +1,20 @@
 """Game page hierarchy and dimensions shared with the native UI contracts."""
 
-SECTION_ORDER = (
-    "hero", "compatibility", "about", "enhancements", "dlc", "achievements",
-    "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads",
-)
-CONTENT_WIDTH = 960
-PAGE_PADDING = 24
-SECTION_SPACING = 20
-HERO_HEIGHT = 190
-MEDIA_WIDTH = 210
-MEDIA_HEIGHT = 118
+import json
+from pathlib import Path
+
+_catalog = json.loads(Path(__file__).with_name("ui_catalog.json").read_text(encoding="utf-8"))
+if _catalog["schemaVersion"] != 1:
+    raise ValueError("Unsupported UI catalog version")
+_detail = _catalog["gameDetail"]
+SECTION_ORDER = tuple(_detail["sections"])
+_metrics = _detail["metrics"]
+CONTENT_WIDTH = _metrics["contentWidth"]
+PAGE_PADDING = _metrics["pagePadding"]
+SECTION_SPACING = _metrics["sectionSpacing"]
+HERO_HEIGHT = _metrics["heroHeight"]
+MEDIA_WIDTH = _metrics["mediaWidth"]
+MEDIA_HEIGHT = _metrics["mediaHeight"]
 TRAILER_REFERER = "https://io.github.coreydwillis.nebula/"
 
 
