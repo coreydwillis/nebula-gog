@@ -20,6 +20,7 @@ from ..core.comet import (  # noqa: E402
     ensure_comet_running,
     stop_comet,
 )
+from ..core.detail_layout import THEME_IDS, THEME_OPTIONS  # noqa: E402
 from ..core.config import load_config, nebula_downloads_dir, reset_all_data, save_config  # noqa: E402
 from ..core.gog_auth import (  # noqa: E402
     clear_tokens,
@@ -243,10 +244,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         # ---- Appearance ----
         theme_row = Adw.ComboRow(
             title="Theme",
-            model=Gtk.StringList.new(["Follow System", "Light", "Dark"]),
+            model=Gtk.StringList.new([option["label"] for option in THEME_OPTIONS]),
         )
         current_theme = self.cfg.get("theme", "system")
-        theme_row.set_selected({"system": 0, "light": 1, "dark": 2}.get(current_theme, 0))
+        theme_row.set_selected(THEME_IDS.index(current_theme) if current_theme in THEME_IDS else THEME_IDS.index("system"))
         theme_row.connect("notify::selected", self._on_theme_changed)
         page.add(group("Appearance", "", theme_row))
 
@@ -423,7 +424,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         save_config(self.cfg)
 
     def _on_theme_changed(self, row: Adw.ComboRow, _param) -> None:
-        choice = ("system", "light", "dark")[row.get_selected()]
+        index = row.get_selected()
+        if index >= len(THEME_IDS):
+            return
+        choice = THEME_IDS[index]
         self.cfg["theme"] = choice
         save_config(self.cfg)
         sm = Adw.StyleManager.get_default()

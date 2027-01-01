@@ -2829,10 +2829,14 @@ public partial class MainWindow : Window
 
         sp.Children.Add(new TextBlock { Text = "Appearance", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
         var themeCombo = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
-        themeCombo.Items.Add(new ComboBoxItem { Content = "Follow System", Tag = "system" });
-        themeCombo.Items.Add(new ComboBoxItem { Content = "Light", Tag = "light" });
-        themeCombo.Items.Add(new ComboBoxItem { Content = "Dark", Tag = "dark" });
-        themeCombo.SelectedIndex = _theme == "light" ? 1 : (_theme == "dark" ? 2 : 0);
+        foreach (var option in UiCatalog.ThemeOptions)
+        {
+            var item = new ComboBoxItem { Content = option.Label, Tag = option.Id };
+            themeCombo.Items.Add(item);
+            if (option.Id == _theme) themeCombo.SelectedItem = item;
+        }
+        if (themeCombo.SelectedIndex < 0)
+            themeCombo.SelectedItem = themeCombo.Items.Cast<ComboBoxItem>().First(item => (string)item.Tag == "system");
         themeCombo.SelectionChanged += async (_, _) =>
         {
             if (themeCombo.SelectedItem is ComboBoxItem cbi && cbi.Tag is string th)

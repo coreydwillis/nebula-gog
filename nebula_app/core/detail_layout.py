@@ -7,6 +7,8 @@ _catalog = json.loads(Path(__file__).with_name("ui_catalog.json").read_text(enco
 if _catalog["schemaVersion"] != 1:
     raise ValueError("Unsupported UI catalog version")
 _detail = _catalog["gameDetail"]
+THEME_OPTIONS = tuple(_catalog["themeOptions"])
+THEME_IDS = tuple(option["id"] for option in THEME_OPTIONS)
 LIBRARY_VIEWS = tuple(_catalog["libraryViews"])
 LIBRARY_NAVIGATION = tuple(_catalog["libraryNavigation"])
 LIBRARY_VIEW_IDS = tuple(view["id"] for view in LIBRARY_VIEWS)
