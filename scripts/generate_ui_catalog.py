@@ -12,6 +12,12 @@ def render():
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     if catalog["schemaVersion"] != 1:
         raise ValueError("Unsupported UI catalog version")
+    hero_actions = catalog["heroActions"]
+    expected_hero = {"play": ("installed", True), "folder": ("installedFolder", False), "install": ("installable", True)}
+    if len(hero_actions) != len(expected_hero) or {a["id"]: (a["when"], a["primary"]) for a in hero_actions} != expected_hero:
+        raise ValueError("Invalid hero actions")
+    if not all(re.fullmatch(r"[A-Za-z ]+", a["label"]) for a in hero_actions):
+        raise ValueError("Invalid hero action labels")
     cloud_actions = catalog["cloudActions"]
     if len(cloud_actions) != 3 or {a["id"] for a in cloud_actions} != {"sync", "download", "upload"}:
         raise ValueError("Invalid cloud action IDs")
@@ -65,6 +71,16 @@ def render():
     cs += f"    internal static readonly (string Id, string Label)[] LibraryNavigation = [{nav_pairs}];\n"
     preference_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in preferences if "windows" in v["platforms"])
     cs += f"    internal static readonly (string Id, string Label)[] PreferenceSections = [{preference_pairs}];\n"
+    hero_pairs = ", ".join(f'({json.dumps(a["id"])}, {json.dumps(a["label"])}, {json.dumps(a["when"])}, {str(a["primary"]).lower()})' for a in hero_actions)
+    cs += f"    internal static readonly (string Id, string Label, string When, bool Primary)[] HeroActions = [{hero_pairs}];\n"
+    cs += """    internal static bool HeroActionVisible(string when, bool installed, bool hasFolder, bool canInstall) => when switch
+    {
+        "installed" => installed,
+        "installedFolder" => installed && hasFolder,
+        "installable" => !installed && canInstall,
+        _ => false,
+    };
+"""
     cloud_pairs = ", ".join(f'({json.dumps(a["id"])}, {json.dumps(a["label"])}, {str(a["primary"]).lower()})' for a in cloud_actions)
     cs += f"    internal static readonly (string Id, string Label, bool Primary)[] CloudActions = [{cloud_pairs}];\n"
     theme_pairs = ", ".join(f'({json.dumps(v["id"])}, {json.dumps(v["label"])})' for v in themes)
@@ -78,6 +94,20 @@ def render():
     swift_preferences = ", ".join(f'NavigationItem(id: {json.dumps(v["id"])}, label: {json.dumps(v["label"])})' for v in preferences if "macos" in v["platforms"])
     swift += f"    static let preferenceSections = [{swift_preferences}]\n"
     swift += "    static func preferenceTitle(_ id: String) -> String { preferenceSections.first { $0.id == id }!.label }\n"
+    swift_hero = ", ".join(f'HeroAction(id: {json.dumps(a["id"])}, label: {json.dumps(a["label"])}, when: {json.dumps(a["when"])}, primary: {str(a["primary"]).lower()})' for a in hero_actions)
+    swift += """    struct HeroAction: Hashable {
+        let id: String; let label: String; let when: String; let primary: Bool
+        func visible(installed: Bool, hasFolder: Bool, canInstall: Bool) -> Bool {
+            switch when {
+            case "installed": return installed
+            case "installedFolder": return installed && hasFolder
+            case "installable": return !installed && canInstall
+            default: return false
+            }
+        }
+    }
+"""
+    swift += f"    static let heroActions = [{swift_hero}]\n"
     swift_cloud = ", ".join(f'CloudAction(id: {json.dumps(a["id"])}, label: {json.dumps(a["label"])}, primary: {str(a["primary"]).lower()})' for a in cloud_actions)
     swift += "    struct CloudAction: Hashable { let id: String; let label: String; let primary: Bool }\n"
     swift += f"    static let cloudActions = [{swift_cloud}]\n"

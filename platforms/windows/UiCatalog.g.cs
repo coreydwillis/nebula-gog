@@ -7,6 +7,14 @@ internal static class UiCatalog
     internal static readonly (string Id, string Label)[] LibraryViews = [("grid", "Grid"), ("mosaic", "Mosaic"), ("list", "List"), ("details", "Details")];
     internal static readonly (string Id, string Label)[] LibraryNavigation = [("all", "All Games"), ("recent", "Recently Played"), ("installed", "Installed"), ("linux", "Linux Native"), ("mac", "macOS Native"), ("windows", "Windows"), ("hidden", "Hidden")];
     internal static readonly (string Id, string Label)[] PreferenceSections = [("accounts", "GOG Accounts"), ("appearance", "Appearance"), ("downloads", "Downloads"), ("galaxy", "GOG Galaxy"), ("dosbox", "DOSBox"), ("backup", "Backup & Cross-Device Sync"), ("updates", "Updates"), ("reset", "Reset")];
+    internal static readonly (string Id, string Label, string When, bool Primary)[] HeroActions = [("play", "Play", "installed", true), ("folder", "Open Folder", "installedFolder", false), ("install", "Install", "installable", true)];
+    internal static bool HeroActionVisible(string when, bool installed, bool hasFolder, bool canInstall) => when switch
+    {
+        "installed" => installed,
+        "installedFolder" => installed && hasFolder,
+        "installable" => !installed && canInstall,
+        _ => false,
+    };
     internal static readonly (string Id, string Label, bool Primary)[] CloudActions = [("sync", "Sync Now", true), ("download", "Download", false), ("upload", "Upload", false)];
     internal static readonly (string Id, string Label)[] ThemeOptions = [("system", "Follow System"), ("light", "Light"), ("dark", "Dark")];
     internal const int ContentWidth = 960;

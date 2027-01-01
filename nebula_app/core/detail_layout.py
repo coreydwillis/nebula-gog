@@ -7,6 +7,7 @@ _catalog = json.loads(Path(__file__).with_name("ui_catalog.json").read_text(enco
 if _catalog["schemaVersion"] != 1:
     raise ValueError("Unsupported UI catalog version")
 _detail = _catalog["gameDetail"]
+HERO_ACTIONS = tuple(_catalog["heroActions"])
 CLOUD_ACTIONS = tuple(_catalog["cloudActions"])
 PREFERENCE_SECTIONS = tuple(_catalog["preferenceSections"])
 PREFERENCE_TITLES = {section["id"]: section["label"] for section in PREFERENCE_SECTIONS}
@@ -15,6 +16,12 @@ THEME_IDS = tuple(option["id"] for option in THEME_OPTIONS)
 LIBRARY_VIEWS = tuple(_catalog["libraryViews"])
 LIBRARY_NAVIGATION = tuple(_catalog["libraryNavigation"])
 LIBRARY_VIEW_IDS = tuple(view["id"] for view in LIBRARY_VIEWS)
+
+
+def visible_hero_actions(*, installed: bool, has_folder: bool, can_install: bool):
+    states = {"installed": installed, "installedFolder": installed and has_folder,
+              "installable": not installed and can_install}
+    return tuple(action for action in HERO_ACTIONS if states[action["when"]])
 
 
 def valid_library_view(mode: str) -> str:

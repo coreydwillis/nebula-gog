@@ -21,6 +21,11 @@
     {"id": "updates", "label": "Updates", "platforms": ["macos", "windows"]},
     {"id": "reset", "label": "Reset", "platforms": ["linux", "macos", "windows"]}
   ],
+  "heroActions": [
+    {"id": "play", "label": "Play", "when": "installed", "primary": true},
+    {"id": "folder", "label": "Open Folder", "when": "installedFolder", "primary": false},
+    {"id": "install", "label": "Install", "when": "installable", "primary": true}
+  ],
   "cloudActions": [
     {"id": "sync", "label": "Sync Now", "primary": true},
     {"id": "download", "label": "Download", "primary": false},

@@ -1806,11 +1806,15 @@ struct GameDetailPane: View {
                                 Text("Playtime: \(game.playtime_text)").font(.caption).foregroundStyle(.secondary)
                             }
                             HStack(spacing: 10) {
-                                if game.installed {
-                                    Button { vm.launch(game) } label: { Label("Play", systemImage: "play.fill") }
-                                        .buttonStyle(.borderedProminent)
-                                    if !game.install_dir.isEmpty {
-                                        Button("Open Folder") {
+                                ForEach(UiCatalog.heroActions.filter {
+                                    $0.visible(installed: game.installed, hasFolder: !game.install_dir.isEmpty, canInstall: game.product_id > 0)
+                                }, id: \.id) { action in
+                                    switch action.id {
+                                    case "play":
+                                        Button { vm.launch(game) } label: { Label(action.label, systemImage: "play.fill") }
+                                            .buttonStyle(.borderedProminent)
+                                    case "folder":
+                                        Button(action.label) {
                                             let u = URL(fileURLWithPath: game.install_dir)
                                             if game.install_dir.lowercased().hasSuffix(".app") {
                                                 NSWorkspace.shared.activateFileViewerSelecting([u])
@@ -1818,12 +1822,14 @@ struct GameDetailPane: View {
                                                 NSWorkspace.shared.open(u)
                                             }
                                         }
+                                    case "install":
+                                        Button { vm.downloadAndInstall(game.product_id, label: game.title) } label: {
+                                            Label(action.label, systemImage: "arrow.down.circle")
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    default:
+                                        EmptyView()
                                     }
-                                } else if game.product_id > 0 {
-                                    Button { vm.downloadAndInstall(game.product_id, label: game.title) } label: {
-                                        Label("Install", systemImage: "arrow.down.circle")
-                                    }
-                                    .buttonStyle(.borderedProminent)
                                 }
                                 Button(game.hidden ? "Unhide" : "Hide") {
                                     vm.updateMeta(game, hidden: !game.hidden)
