@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import json
 import re
 import tempfile
 import unittest
@@ -70,8 +71,11 @@ class TestNativeGtkDetail(unittest.TestCase):
             window = Adw.Window(title="Nebula Game Detail Preview", default_width=1040, default_height=900)
             view = GameDetailView(window, lambda *_: None, lambda: None, lambda *_: None)
             window.set_content(view)
-            view.show_game(GameEntry("preview", "Test Game", product_id=1, category="Adventure",
-                                     installed=True, install_dir=folder, works_on_linux=True))
+            fixture = json.loads((ROOT / "parity/fixtures/game-detail.json").read_text(encoding="utf-8"))
+            game_fields = dict(fixture["game"])
+            # GTK stores playtime as seconds; native previews also use the display text.
+            game_fields.pop("playtime_text")
+            view.show_game(GameEntry(**game_fields))
 
             def children():
                 out = []
@@ -84,14 +88,14 @@ class TestNativeGtkDetail(unittest.TestCase):
             self.assertFalse(view.store_box.get_visible())
             self.assertFalse(view.achievements_box.get_visible())
             # Complete later sections before earlier ones, just as independent API requests can.
-            view._render_reviews(GameReviewsSummary(4.5, 12), view._load_gen)
-            view._render_stats_and_leaderboards([GameStat("Chapters completed", "int", "1")], [], view._load_gen)
-            view._render_achievements(1, [Achievement("first", "First Steps", "Complete the opening chapter.", False)], view._load_gen)
+            view._render_reviews(GameReviewsSummary(fixture["details"]["reviews"]["average_rating"], fixture["details"]["reviews"]["review_count"]), view._load_gen)
+            view._render_stats_and_leaderboards([GameStat(fixture["details"]["stats"][0]["name"], "int", fixture["details"]["stats"][0]["value"])], [], view._load_gen)
+            view._render_achievements(1, [Achievement(**fixture["details"]["achievements"][0])], view._load_gen)
             view._render_dlcs_and_language(view.entry, {
-                "available_languages": ["English", "French"], "current_language": "English",
-                "dlcs": [{"title": "Adventure Pack", "installed": False, "size_text": "1 GB", "downlink": ""}],
+                "available_languages": fixture["dlcs"]["available_languages"], "current_language": fixture["dlcs"]["current_language"],
+                "dlcs": fixture["dlcs"]["dlcs"],
             }, view._load_gen)
-            view._render_store_metadata(StoreMetadata(1, summary="Explore the game before managing your installation and personal settings."), view._load_gen)
+            view._render_store_metadata(StoreMetadata(1, summary=fixture["details"]["store"]["summary"]), view._load_gen)
             ids = [child._detail_section for child in children()]
             self.assertEqual(ids, sorted(ids, key=section_rank))
             visible = [child._detail_section for child in children() if child.get_visible()]
