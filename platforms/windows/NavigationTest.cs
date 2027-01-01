@@ -58,7 +58,10 @@ public partial class MainWindow
         foreach (var theme in new[] { "light", "dark" })
         {
             ApplyTheme(theme);
-            foreach (var mode in new[] { "grid", "mosaic", "list", "details" })
+            Check(ViewModeButtons.Children.Count == UiCatalog.LibraryViews.Length, "Library view buttons missing");
+            Check(ViewModeButtons.Children.OfType<Button>().Select(b => (string)b.Content)
+                .SequenceEqual(UiCatalog.LibraryViews.Select(view => view.Label)), "Library view order changed");
+            foreach (var mode in UiCatalog.LibraryViews.Select(view => view.Id))
             {
                 _viewMode = mode;
                 UpdateViewModeButtons();

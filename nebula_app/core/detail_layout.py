@@ -7,6 +7,13 @@ _catalog = json.loads(Path(__file__).with_name("ui_catalog.json").read_text(enco
 if _catalog["schemaVersion"] != 1:
     raise ValueError("Unsupported UI catalog version")
 _detail = _catalog["gameDetail"]
+LIBRARY_VIEWS = tuple(_catalog["libraryViews"])
+LIBRARY_VIEW_IDS = tuple(view["id"] for view in LIBRARY_VIEWS)
+
+
+def valid_library_view(mode: str) -> str:
+    """Return the catalog default for unknown or obsolete saved view IDs."""
+    return mode if mode in LIBRARY_VIEW_IDS else LIBRARY_VIEW_IDS[0]
 SECTION_ORDER = tuple(_detail["sections"])
 _metrics = _detail["metrics"]
 CONTENT_WIDTH = _metrics["contentWidth"]

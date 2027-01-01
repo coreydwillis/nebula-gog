@@ -4,6 +4,7 @@ namespace Nebula;
 internal static class UiCatalog
 {
     internal static readonly string[] GameDetailSections = ["hero", "compatibility", "about", "enhancements", "dlc", "achievements", "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads"];
+    internal static readonly (string Id, string Label)[] LibraryViews = [("grid", "Grid"), ("mosaic", "Mosaic"), ("list", "List"), ("details", "Details")];
     internal const int ContentWidth = 960;
     internal const int PagePadding = 24;
     internal const int SectionSpacing = 20;

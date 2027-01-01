@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .network import require_https, gog_headers
+from .detail_layout import LIBRARY_VIEW_IDS
 
 from .achievements import (
     clear_game_achievement,
@@ -665,7 +666,7 @@ def _cmd_config_set(args: argparse.Namespace) -> Any:
         cfg["install_root"] = args.install_root
     if args.grid_thumb_size is not None:
         cfg["thumbnail_size"] = max(120, min(360, int(args.grid_thumb_size)))
-    if getattr(args, "view_mode", None) in ("grid", "mosaic", "list", "details"):
+    if getattr(args, "view_mode", None) in LIBRARY_VIEW_IDS:
         cfg["view_mode"] = args.view_mode
     if getattr(args, "sort_by", None) in ("installed", "recent", "rating", "title_asc", "title_desc", "linux_first"):
         cfg["sort_by"] = args.sort_by
@@ -1049,7 +1050,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--sync-folder", default=None)
     p_cfg.add_argument("--install-root", default=None)
     p_cfg.add_argument("--grid-thumb-size", type=int, default=None)
-    p_cfg.add_argument("--view-mode", choices=("grid", "mosaic", "list", "details"), default=None)
+    p_cfg.add_argument("--view-mode", choices=LIBRARY_VIEW_IDS, default=None)
     p_cfg.add_argument("--sort-by", choices=("installed", "recent", "rating", "title_asc", "title_desc", "linux_first"), default=None)
     p_cfg.add_argument("--details-columns", default=None)
     p_cfg.add_argument("--theme", choices=("system", "light", "dark"), default=None)

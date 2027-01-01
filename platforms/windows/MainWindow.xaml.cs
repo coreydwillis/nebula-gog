@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private SavedViewRecord? _activeSavedView;
     private string? _selectedTagFilter;
     private string _viewMode = "grid";
+    private readonly Dictionary<string, Button> _viewButtons = new();
     private string _sortBy = "installed";
     private bool _displayLoaded;
     private GameRecord? _selectedGame;
@@ -40,6 +41,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        foreach (var (id, label) in UiCatalog.LibraryViews)
+        {
+            var button = new Button { Content = label, Style = (Style)FindResource("SegmentedButtonStyle") };
+            button.Click += (_, _) => SetViewMode(id);
+            _viewButtons[id] = button;
+            ViewModeButtons.Children.Add(button);
+        }
         ApplyTheme("system");
         UpdateViewModeButtons();
         Loaded += async (_, _) =>
@@ -71,7 +79,7 @@ public partial class MainWindow : Window
 
     private void UpdateViewModeButtons()
     {
-        if (ViewGridBtn is null || ViewMosaicBtn is null || ViewListBtn is null || ViewDetailsBtn is null)
+        if (_viewButtons.Count == 0)
             return;
         var accentBg = (Brush)FindResource("AccentBrush");
         var accentFg = (Brush)FindResource("AccentFgBrush");
@@ -82,10 +90,8 @@ public partial class MainWindow : Window
             btn.Foreground = active ? accentFg : textPrimary;
             btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        StyleBtn(ViewGridBtn, _viewMode == "grid");
-        StyleBtn(ViewMosaicBtn, _viewMode == "mosaic");
-        StyleBtn(ViewListBtn, _viewMode == "list");
-        StyleBtn(ViewDetailsBtn, _viewMode == "details");
+        foreach (var (id, button) in _viewButtons)
+            StyleBtn(button, _viewMode == id);
     }
 
     private Border MakeSectionCard(string heading, UIElement content)
@@ -1756,7 +1762,7 @@ public partial class MainWindow : Window
         ApplyFilter();
     }
     private static string ValidViewMode(string mode) =>
-        mode is "grid" or "mosaic" or "list" or "details" ? mode : "grid";
+        UiCatalog.LibraryViews.Any(view => view.Id == mode) ? mode : UiCatalog.LibraryViews[0].Id;
 
     private async Task SaveDisplayOptionAsync(string option, string value)
     {
@@ -1779,10 +1785,6 @@ public partial class MainWindow : Window
             await LaunchGameAsync(g);
     }
 
-    private void ViewGrid_Click(object sender, RoutedEventArgs e) => SetViewMode("grid");
-    private void ViewMosaic_Click(object sender, RoutedEventArgs e) => SetViewMode("mosaic");
-    private void ViewList_Click(object sender, RoutedEventArgs e) => SetViewMode("list");
-    private void ViewDetails_Click(object sender, RoutedEventArgs e) => SetViewMode("details");
 
     private void SortButton_Click(object sender, RoutedEventArgs e)
     {

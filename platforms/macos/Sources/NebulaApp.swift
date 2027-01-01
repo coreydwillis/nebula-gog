@@ -12,13 +12,6 @@ enum SidebarSection: Hashable {
     case savedView(SavedViewItem)
 }
 
-enum ViewMode: String, CaseIterable {
-    case grid = "Grid"
-    case mosaic = "Mosaic"
-    case list = "List"
-    case details = "Details"
-}
-
 @MainActor
 final class NebulaViewModel: ObservableObject {
     @Published var games: [GameItem] = []
