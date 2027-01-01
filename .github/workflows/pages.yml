@@ -87,7 +87,7 @@ jobs:
                   html_file.write_text(updated, encoding="utf-8")
           PY
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
 
   # Pull requests only check that the site builds.
   deploy:
