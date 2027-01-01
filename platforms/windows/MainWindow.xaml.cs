@@ -2210,13 +2210,9 @@ public partial class MainWindow : Window
         try
         {
             long existing = (!string.IsNullOrEmpty(partPath) && File.Exists(partPath)) ? new FileInfo(partPath).Length : 0;
-            using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, item.Url);
-            if (!string.IsNullOrEmpty(item.AuthHeader))
-                req.Headers.TryAddWithoutValidation("Authorization", item.AuthHeader);
-            if (existing > 0)
-                req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
-
-            using var resp = await _http.SendAsync(req, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, item.Cts.Token);
+            var opened = await DownloadTransport.OpenAsync(_http, item.Url, item.AuthHeader, existing, item.Cts.Token);
+            using var resp = opened.Response;
+            existing = opened.Offset;
             resp.EnsureSuccessStatusCode();
 
             if (string.IsNullOrEmpty(item.DestPath))
