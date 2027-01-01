@@ -101,6 +101,8 @@ final class NebulaViewModel: ObservableObject {
         @Published var isPaused: Bool = false
         @Published var isCancelled: Bool = false
         @Published var isDone: Bool = false
+        let attemptGate = DownloadAttemptGate()
+        var resumeRequested = false
         var task: URLSessionDownloadTask? = nil
         var resumeData: Data? = nil
         var observation: NSKeyValueObservation? = nil
@@ -1125,6 +1127,7 @@ final class NebulaViewModel: ObservableObject {
             let resolved = try NebulaBridge.shared.run(args, as: ResolveDownloadPayload.self)
             guard let url = URL(string: resolved.url) else {
                 await MainActor.run {
+                    guard !entry.isDone else { return }
                     entry.status = "Failed: Invalid download URL"
                     entry.isDone = true
                     self.objectWillChange.send()
@@ -1170,6 +1173,7 @@ final class NebulaViewModel: ObservableObject {
             }
         } catch {
             await MainActor.run {
+                guard !entry.isDone else { return }
                 entry.status = "Failed: \(error.localizedDescription)"
                 entry.isDone = true
                 self.detailStatus = error.localizedDescription
@@ -1185,17 +1189,20 @@ final class NebulaViewModel: ObservableObject {
             objectWillChange.send()
             return
         }
+        let attempt = entry.attemptGate.begin()
+        entry.observation?.invalidate()
+        entry.resumeRequested = false
         var req = URLRequest(url: url)
         req.setValue(entry.authHeader, forHTTPHeaderField: "Authorization")
         let task: URLSessionDownloadTask
         if let rdata = entry.resumeData {
             task = URLSession.shared.downloadTask(withResumeData: rdata) { [weak self] tmpUrl, resp, err in
-                self?.finishResumableDownload(entry, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
+                self?.finishResumableDownload(entry, attempt: attempt, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
             }
             entry.resumeData = nil
         } else {
             task = URLSession.shared.downloadTask(with: req) { [weak self] tmpUrl, resp, err in
-                self?.finishResumableDownload(entry, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
+                self?.finishResumableDownload(entry, attempt: attempt, tmpUrl: tmpUrl, resp: resp, err: err, openWhenDone: openWhenDone)
             }
         }
         entry.task = task
@@ -1209,6 +1216,7 @@ final class NebulaViewModel: ObservableObject {
         entry.status = "Downloadingâ€¦"
         entry.observation = task.progress.observe(\.fractionCompleted) { [weak self] prog, _ in
             DispatchQueue.main.async {
+                guard entry.attemptGate.isActive(attempt) else { return }
                 let now = Date()
                 let done = prog.completedUnitCount
                 let total = prog.totalUnitCount
@@ -1235,7 +1243,9 @@ final class NebulaViewModel: ObservableObject {
         objectWillChange.send()
     }
 
-    private func finishResumableDownload(_ entry: ResumableDownloadEntry, tmpUrl: URL?, resp: URLResponse?, err: Error?, openWhenDone: Bool) {
+    private func finishResumableDownload(_ entry: ResumableDownloadEntry, attempt: UInt64, tmpUrl: URL?, resp: URLResponse?, err: Error?, openWhenDone: Bool) {
+        // A cancelled attempt must never move a file or clear a newer task.
+        guard entry.attemptGate.claim(attempt) else { return }
         // Move tmpUrl synchronously BEFORE returning from URLSession's completion handler,
         // otherwise CFNetwork deletes the .tmp file before DispatchQueue.main.async runs.
         var movedDest: URL? = nil
@@ -1269,6 +1279,7 @@ final class NebulaViewModel: ObservableObject {
         }
 
         DispatchQueue.main.async {
+            guard entry.attemptGate.isCurrent(attempt) else { return }
             entry.observation?.invalidate()
             entry.observation = nil
             entry.task = nil
@@ -1343,16 +1354,36 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func pauseDownload(_ entry: ResumableDownloadEntry) {
+        guard let task = entry.task, !entry.isPaused,
+              let stopped = entry.attemptGate.stop() else { return }
+        entry.observation?.invalidate()
+        entry.observation = nil
         entry.isPaused = true
         entry.speedBytesPerSec = 0
         entry.status = "Paused (\(Int(entry.progress * 100))%)"
-        entry.task?.cancel { [weak self] data in
+        task.cancel { [weak self] data in
             DispatchQueue.main.async {
+                guard entry.attemptGate.isCurrent(stopped), entry.isPaused, !entry.isCancelled else { return }
+                entry.task = nil
                 entry.resumeData = data
+                if entry.resumeRequested {
+                    self?.resumeDownload(entry)
+                }
                 self?.objectWillChange.send()
             }
         }
         objectWillChange.send()
+    }
+
+    func resumeDownload(_ entry: ResumableDownloadEntry) {
+        guard entry.isPaused, !entry.isDone else { return }
+        if entry.task != nil {
+            entry.resumeRequested = true
+            entry.status = "Resuming…"
+            objectWillChange.send()
+            return
+        }
+        startResumableDownload(entry, openWhenDone: entry.openWhenDone)
     }
 
     func pauseAllDownloads() {
@@ -1363,7 +1394,7 @@ final class NebulaViewModel: ObservableObject {
 
     func resumeAllDownloads() {
         for d in downloads where !d.isDone && d.isPaused {
-            startResumableDownload(d, openWhenDone: d.openWhenDone)
+            resumeDownload(d)
         }
     }
 
@@ -1421,6 +1452,10 @@ final class NebulaViewModel: ObservableObject {
     }
 
     func cancelDownload(_ entry: ResumableDownloadEntry) {
+        guard entry.attemptGate.stop() != nil else { return }
+        entry.observation?.invalidate()
+        entry.observation = nil
+        entry.resumeRequested = false
         entry.isPaused = false
         entry.isCancelled = true
         entry.isDone = true

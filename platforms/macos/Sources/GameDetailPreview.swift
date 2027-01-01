@@ -4,6 +4,16 @@ import SwiftUI
 /// Renders the actual SwiftUI page with fixture data and no GOG requests or state writes.
 @MainActor
 func captureGameDetailPreview(_ folder: String) throws {
+    let gate = DownloadAttemptGate()
+    let first = gate.begin()
+    guard let stopped = gate.stop(), !gate.claim(first), !gate.isActive(first) else {
+        throw NSError(domain: "NebulaDownloadAttempt", code: 1)
+    }
+    let second = gate.begin()
+    guard !gate.isCurrent(stopped), !gate.claim(first), gate.isActive(second),
+          gate.claim(second), !gate.claim(second), gate.stop() == nil else {
+        throw NSError(domain: "NebulaDownloadAttempt", code: 2)
+    }
     guard safeDownloadFilename("folder%2Fsetup.exe", fallback: "fallback.bin") == "setup.exe",
           ["CON.txt", "LPT¹.zip", "game.exe:stream", "bad%00name", "..", "file."].allSatisfy({
               safeDownloadFilename($0, fallback: "fallback.bin") == "fallback.bin"
