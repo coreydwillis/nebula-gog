@@ -1028,7 +1028,7 @@ public partial class MainWindow : Window
             if (!UiCatalog.HeroActionVisible(action.When, game.Installed, !string.IsNullOrEmpty(game.InstallDir), game.ProductId > 0))
                 continue;
             var button = new Button { Content = action.Label, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
-            if (action.Primary) button.Style = (Style)FindResource("AccentButtonStyle");
+            button.Style = (Style)FindResource(action.Primary ? "AccentButtonStyle" : "ToolbarButtonStyle");
             button.Click += async (_, _) =>
             {
                 switch (action.Id)
@@ -1040,7 +1040,7 @@ public partial class MainWindow : Window
             };
             actionRow.Children.Add(button);
         }
-        var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
+        var hideBtn = new Button { Content = game.Hidden ? "Unhide" : "Hide", Style = (Style)FindResource("ToolbarButtonStyle"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 6) };
         hideBtn.Click += async (_, _) =>
         {
             await NebulaBridge.RunAsync<Dictionary<string, object>>("set-meta", game.Key, "--hidden", (!game.Hidden).ToString().ToLowerInvariant());

@@ -486,7 +486,7 @@
                                        TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
                     </Border>
-                    <ScrollViewer x:Name="GamePageScroll" VerticalScrollBarVisibility="Auto"
+                    <ScrollViewer x:Name="GamePageScroll" Background="{DynamicResource WindowBg}" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                         <Border Padding="24">
                             <StackPanel x:Name="DetailPanel" MaxWidth="960" HorizontalAlignment="Stretch"/>

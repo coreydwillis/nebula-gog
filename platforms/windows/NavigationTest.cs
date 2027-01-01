@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -8,37 +9,67 @@ namespace Nebula;
 
 public partial class MainWindow
 {
-    private static GameDetailsResponse CreateDetailPreview() => new()
+    private static T PreviewFixture<T>(string key)
     {
-        Store = new StoreMetaRecord { Summary = "Explore the game, watch trailers and browse screenshots before managing your installation and personal settings." },
-        Achievements = [new AchievementRecord { Name = "First Steps", Description = "Complete the opening chapter." }],
-        Stats = [new GameStatRecord { Name = "Chapters completed", Value = "1" }],
-        Reviews = new ReviewsSummaryRecord { AverageRating = 4.5, ReviewCount = 12 },
-        Builds = [new GalaxyBuildRecord { BuildId = "preview", DisplayLabel = "Version 1.0" }],
-    };
+        using var document = JsonDocument.Parse(UiCatalog.DetailPreviewJson);
+        return document.RootElement.GetProperty(key).Deserialize<T>()
+            ?? throw new InvalidOperationException($"Invalid preview fixture: {key}");
+    }
 
-    private static GameDlcsResponse CreateDlcPreview() => new()
-    {
-        AvailableLanguages = ["English", "French"],
-        Dlcs = [new GameDlcRecord { Title = "Adventure Pack", SizeText = "1 GB" }],
-    };
+    private static GameDetailsResponse CreateDetailPreview() => PreviewFixture<GameDetailsResponse>("details");
+    private static GameDlcsResponse CreateDlcPreview() => PreviewFixture<GameDlcsResponse>("dlcs");
 
     private void CaptureNavigationFrame(string name)
     {
         var option = Environment.GetCommandLineArgs()
             .FirstOrDefault(arg => arg.StartsWith("--capture-ui=", StringComparison.OrdinalIgnoreCase));
-        if (option is null || Content is not FrameworkElement root) return;
+        if (option is null || Content is not FrameworkElement windowRoot) return;
+        FrameworkElement root = name.StartsWith("nebula-detail-", StringComparison.Ordinal) ? GamePageScroll : windowRoot;
         var folder = option["--capture-ui=".Length..].Trim('"');
         Directory.CreateDirectory(folder);
-        root.UpdateLayout();
-        int width = Math.Max(1, (int)Math.Ceiling(root.ActualWidth));
-        int height = Math.Max(1, (int)Math.Ceiling(root.ActualHeight));
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(root);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(Path.Combine(folder, name + ".png"));
-        encoder.Save(stream);
+        bool detail = ReferenceEquals(root, GamePageScroll);
+        double oldWidth = root.Width, oldHeight = root.Height;
+        try
+        {
+            // CI desktops can be smaller than the shared preview viewport.
+            // Arrange the scroll viewer directly before rendering its content.
+            if (detail)
+            {
+                root.Width = 1040;
+                root.Height = 900;
+                root.Measure(new Size(1040, 900));
+                root.Arrange(new Rect(0, 0, 1040, 900));
+            }
+            else root.UpdateLayout();
+            int width = Math.Max(1, (int)Math.Ceiling(root.ActualWidth));
+            int height = Math.Max(1, (int)Math.Ceiling(root.ActualHeight));
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            if (detail)
+            {
+                // ScrollViewer templates may leave transparent pixels in offscreen renders.
+                var visual = new DrawingVisual();
+                using (var drawing = visual.RenderOpen())
+                {
+                    var bounds = new Rect(0, 0, width, height);
+                    drawing.DrawRectangle((Brush)FindResource("WindowBg"), null, bounds);
+                    drawing.DrawImage(bitmap, bounds);
+                }
+                var composite = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                composite.Render(visual);
+                bitmap = composite;
+            }
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = File.Create(Path.Combine(folder, name + ".png"));
+            encoder.Save(stream);
+        }
+        finally
+        {
+            root.Width = oldWidth;
+            root.Height = oldHeight;
+            root.InvalidateMeasure();
+        }
     }
 
     // Exercises the real WPF page transitions without contacting GOG or changing user data.
@@ -49,8 +80,10 @@ public partial class MainWindow
             if (!condition) throw new InvalidOperationException(message);
         }
 
-        var game = new GameRecord { Key = "test", Title = "Test Game", Category = "Adventure",
-            ProductId = 1, Installed = true, WorksOnWindows = true, InstallDir = @"C:\Games\Preview", PlaytimeText = "1 hour" };
+        Width = 1300;
+        Height = 960;
+        UpdateLayout();
+        var game = PreviewFixture<GameRecord>("game");
         _allGames = new List<GameRecord>
         {
             game, new GameRecord { Key = "test-2", Title = "Another Game", Installed = true }

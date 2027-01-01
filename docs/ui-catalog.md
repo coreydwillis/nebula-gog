@@ -15,10 +15,13 @@ The library view switcher also uses catalog IDs, labels and ordering. GTK suppli
 The platform parity workflow captures light and dark game pages and publishes a
 `game-detail-comparison` contact sheet. Review the sheet alongside the original
 captures for ordering, typography, spacing, visibility and control behavior.
-Native controls can differ in appearance. The sheet is a visual review aid and
-does not automatically certify pixel equivalence. Screenshot fixtures and window
-chrome differ today, so compare the content area and use native interaction tests
-to assess behavior.
+Native controls can differ in appearance. The three previews use the shared
+`parity/fixtures/game-detail.json` fixture. Regenerate the native constants with
+`python scripts/generate_ui_catalog.py` after changing it. Windows captures the
+game scroll viewport, and the sheet scales each capture to the same width and
+crops to the common visible height. Linux window decorations can still appear.
+The sheet is a visual review aid. It does not certify pixel equivalence or
+replace native interaction tests. Original captures remain available in CI.
 
 To compare downloaded artifacts locally, install Pillow and run
 `python scripts/compare_ui_captures.py <artifact-directory> <output.png>`.
