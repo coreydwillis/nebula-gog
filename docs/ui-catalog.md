@@ -10,7 +10,7 @@ Each native adapter supplies the content and interactions for each ID. WPF creat
 section hosts in catalog order, GTK inserts sections by catalog rank, and SwiftUI
 requests each section in order. Native controls retain their platform accessibility
 and keyboard behavior. Add a renderer and a test on each platform when adding an ID.
-The library view switcher also uses catalog IDs, labels and ordering. GTK supplies native icons, WPF creates native buttons, and SwiftUI uses a generated view mode enum. Navigation and settings remain migration work tracked in issue #37.
+The library view switcher also uses catalog IDs, labels and ordering. GTK supplies native icons, WPF creates native buttons, and SwiftUI uses a generated view mode enum. Sidebar navigation also uses catalog IDs, labels and ordering. All platforms expose Linux, macOS and Windows filters. Settings and action definitions remain tracked in issue #37.
 
 The platform parity workflow captures light and dark game pages and publishes a
 `game-detail-comparison` contact sheet. Review the sheet alongside the original

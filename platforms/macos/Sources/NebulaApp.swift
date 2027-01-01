@@ -7,9 +7,37 @@ enum SidebarSection: Hashable {
     case recent
     case installed
     case mac
+    case linux
     case windows
     case hidden
     case savedView(SavedViewItem)
+}
+
+extension SidebarSection {
+    static func catalogSection(_ id: String) -> SidebarSection? {
+        switch id {
+        case "all": return .all
+        case "recent": return .recent
+        case "installed": return .installed
+        case "linux": return .linux
+        case "mac": return .mac
+        case "windows": return .windows
+        case "hidden": return .hidden
+        default: return nil
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .recent: return "clock"
+        case .installed: return "checkmark.circle"
+        case .linux, .mac: return "desktopcomputer"
+        case .windows: return "window.ceiling"
+        case .hidden: return "eye.slash"
+        case .savedView: return "star"
+        }
+    }
 }
 
 @MainActor
@@ -163,6 +191,8 @@ final class NebulaViewModel: ObservableObject {
                 if g.hidden || g.last_played <= 0 { return false }
             case .installed:
                 if g.hidden || !g.installed { return false }
+            case .linux:
+                if g.hidden || !g.works_on_linux { return false }
             case .mac:
                 if g.hidden || !g.works_on_mac { return false }
             case .windows:
@@ -2860,12 +2890,11 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 List(selection: $vm.selectedSection) {
                     Section("Library") {
-                        Label("All Games", systemImage: "square.grid.2x2").tag(SidebarSection.all)
-                        Label("Recently Played", systemImage: "clock").tag(SidebarSection.recent)
-                        Label("Installed", systemImage: "checkmark.circle").tag(SidebarSection.installed)
-                        Label("macOS Native", systemImage: "desktopcomputer").tag(SidebarSection.mac)
-                        Label("Windows", systemImage: "window.ceiling").tag(SidebarSection.windows)
-                        Label("Hidden", systemImage: "eye.slash").tag(SidebarSection.hidden)
+                        ForEach(UiCatalog.libraryNavigation, id: \.id) { item in
+                            if let section = SidebarSection.catalogSection(item.id) {
+                                Label(item.label, systemImage: section.symbol).tag(section)
+                            }
+                        }
                     }
                     Section("Saved Views") {
                         ForEach(vm.savedViews) { sv in

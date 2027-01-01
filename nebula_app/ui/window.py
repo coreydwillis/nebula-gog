@@ -81,14 +81,16 @@ from .login_dialog import LoginDialog  # noqa: E402
 from .preferences_dialog import PreferencesDialog  # noqa: E402
 from .widgets import action_row, button, esc, group, open_uri, texture_from_path  # noqa: E402
 
-FILTERS = (
-    ("all", "All Games", "view-grid-symbolic"),
-    ("recent", "Recently Played", "document-open-recent-symbolic"),
-    ("installed", "Installed", "emblem-ok-symbolic"),
-    ("linux", "Linux Native", "computer-symbolic"),
-    ("windows", "Windows", "application-x-executable-symbolic"),
-    ("hidden", "Hidden", "view-conceal-symbolic"),
-)
+from ..core.detail_layout import LIBRARY_NAVIGATION
+
+_FILTER_ICONS = {
+    "all": "view-grid-symbolic", "recent": "document-open-recent-symbolic",
+    "installed": "emblem-ok-symbolic", "linux": "computer-symbolic",
+    "mac": "computer-symbolic", "windows": "application-x-executable-symbolic",
+    "hidden": "view-conceal-symbolic",
+}
+FILTERS = tuple((item["id"], item["label"], _FILTER_ICONS.get(item["id"], "view-grid-symbolic"))
+                for item in LIBRARY_NAVIGATION)
 
 
 class _GameRow(GObject.Object):
@@ -1380,6 +1382,8 @@ class LauncherWindow(Adw.ApplicationWindow):
             if self.active_filter == "installed" and not g.installed:
                 continue
             if self.active_filter == "linux" and not g.works_on_linux:
+                continue
+            if self.active_filter == "mac" and not g.works_on_mac:
                 continue
             if self.active_filter == "windows" and not g.works_on_windows:
                 continue

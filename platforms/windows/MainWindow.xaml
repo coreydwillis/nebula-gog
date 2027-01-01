@@ -278,36 +278,6 @@
                                 <ListBox x:Name="FilterList" BorderThickness="0" Background="Transparent"
                                          ItemContainerStyle="{StaticResource SidebarNavItemStyle}"
                                          SelectionChanged="FilterList_SelectionChanged" PreviewMouseLeftButtonDown="SidebarNavigation_PreviewMouseLeftButtonDown">
-                                    <ListBoxItem Tag="all" IsSelected="True">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80A;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
-                                            <TextBlock Text="All Games" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </ListBoxItem>
-                                    <ListBoxItem Tag="recent">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE823;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
-                                            <TextBlock Text="Recently Played" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </ListBoxItem>
-                                    <ListBoxItem Tag="installed">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
-                                            <TextBlock Text="Installed" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </ListBoxItem>
-                                    <ListBoxItem Tag="windows">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
-                                            <TextBlock Text="Windows" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </ListBoxItem>
-                                    <ListBoxItem Tag="hidden">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xED1A;" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.85"/>
-                                            <TextBlock Text="Hidden" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </ListBoxItem>
                                 </ListBox>
                                 <TextBlock Text="SAVED VIEWS" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="10,16,10,4" FontSize="10.5"/>
                                 <ListBox x:Name="SavedViewsList" BorderThickness="0" Background="Transparent"
