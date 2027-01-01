@@ -8,6 +8,7 @@ if _catalog["schemaVersion"] != 1:
     raise ValueError("Unsupported UI catalog version")
 _detail = _catalog["gameDetail"]
 LIBRARY_VIEWS = tuple(_catalog["libraryViews"])
+LIBRARY_NAVIGATION = tuple(_catalog["libraryNavigation"])
 LIBRARY_VIEW_IDS = tuple(view["id"] for view in LIBRARY_VIEWS)
 
 

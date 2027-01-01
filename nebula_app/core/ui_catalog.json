@@ -1,5 +1,14 @@
 {
   "schemaVersion": 1,
+  "libraryNavigation": [
+    {"id": "all", "label": "All Games"},
+    {"id": "recent", "label": "Recently Played"},
+    {"id": "installed", "label": "Installed"},
+    {"id": "linux", "label": "Linux Native"},
+    {"id": "mac", "label": "macOS Native"},
+    {"id": "windows", "label": "Windows"},
+    {"id": "hidden", "label": "Hidden"}
+  ],
   "libraryViews": [
     {"id": "grid", "label": "Grid", "description": "Cover Art Grid"},
     {"id": "mosaic", "label": "Mosaic", "description": "Art Mosaic"},

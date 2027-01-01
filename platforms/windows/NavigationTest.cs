@@ -58,6 +58,8 @@ public partial class MainWindow
         foreach (var theme in new[] { "light", "dark" })
         {
             ApplyTheme(theme);
+            Check(FilterList.Items.OfType<ListBoxItem>().Select(item => (string)item.Tag)
+                .SequenceEqual(UiCatalog.LibraryNavigation.Select(item => item.Id)), "Library navigation order changed");
             Check(ViewModeButtons.Children.Count == UiCatalog.LibraryViews.Length, "Library view buttons missing");
             Check(ViewModeButtons.Children.OfType<Button>().Select(b => (string)b.Content)
                 .SequenceEqual(UiCatalog.LibraryViews.Select(view => view.Label)), "Library view order changed");

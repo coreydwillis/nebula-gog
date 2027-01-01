@@ -3,10 +3,14 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from nebula_app.core.detail_layout import LIBRARY_VIEW_IDS, LIBRARY_VIEWS, valid_library_view
+from nebula_app.core.detail_layout import LIBRARY_NAVIGATION, LIBRARY_VIEW_IDS, LIBRARY_VIEWS, valid_library_view
 
 
 class LibraryViewCatalogTests(unittest.TestCase):
+    def test_navigation_ids_are_unique_and_include_platform_filters(self):
+        ids = [item["id"] for item in LIBRARY_NAVIGATION]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(ids, ["all", "recent", "installed", "linux", "mac", "windows", "hidden"])
     def test_saved_ids_and_fallback(self):
         self.assertEqual(LIBRARY_VIEW_IDS, ("grid", "mosaic", "list", "details"))
         for view in LIBRARY_VIEWS:

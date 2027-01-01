@@ -41,6 +41,21 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var navigationIcons = new Dictionary<string, string>
+        {
+            ["all"] = "\uE80A", ["recent"] = "\uE823", ["installed"] = "\uE73E",
+            ["linux"] = "\uE7F8", ["mac"] = "\uE7F8", ["windows"] = "\uE7F4", ["hidden"] = "\uE7B3"
+        };
+        foreach (var (id, label) in UiCatalog.LibraryNavigation)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                Text = navigationIcons.GetValueOrDefault(id, "\uE80A"), FontSize = 13,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Opacity = 0.85 });
+            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            FilterList.Items.Add(new ListBoxItem { Tag = id, Content = row });
+        }
+        FilterList.SelectedIndex = 0;
         foreach (var (id, label) in UiCatalog.LibraryViews)
         {
             var button = new Button { Content = label, Style = (Style)FindResource("SegmentedButtonStyle") };
@@ -556,14 +571,7 @@ public partial class MainWindow : Window
         {
             SectionTitleText.Text = _activeSavedView is not null
                 ? _activeSavedView.Name
-                : _activeFilter switch
-                {
-                    "recent" => "Recently Played",
-                    "installed" => "Installed",
-                    "windows" => "Windows",
-                    "hidden" => "Hidden",
-                    _ => "All Games",
-                };
+                : UiCatalog.LibraryNavigation.FirstOrDefault(view => view.Id == _activeFilter).Label ?? "All Games";
         }
         var query = (SearchBox.Text ?? "").Trim().ToLowerInvariant();
         string filter = _activeSavedView?.BaseFilter ?? _activeFilter;
@@ -581,6 +589,8 @@ public partial class MainWindow : Window
             }
             if (filter == "installed" && !g.Installed) return false;
             if (filter == "recent" && g.LastPlayed <= 0) return false;
+            if (filter == "linux" && !g.WorksOnLinux) return false;
+            if (filter == "mac" && !g.WorksOnMac) return false;
             if (filter == "windows" && !g.WorksOnWindows) return false;
             if (filter == "hidden" ? !g.Hidden : g.Hidden) return false;
             if (!string.IsNullOrEmpty(_selectedTagFilter) && !g.Tags.Any(t => t.Equals(_selectedTagFilter, StringComparison.OrdinalIgnoreCase)))
