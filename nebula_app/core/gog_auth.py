@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .download_names import safe_download_name
 from .network import open_https, require_https, gog_headers
 
 from .config import _atomic_write_json, config_dir
@@ -756,9 +757,7 @@ def download_installer(
     with open_https(req, timeout=30) as resp:
         final_url = resp.geturl()
         raw_name = Path(urllib.parse.urlparse(final_url).path).name or "gog_installer.sh"
-        filename = urllib.parse.unquote(raw_name).replace("\\", "/").split("/")[-1].strip()
-        if not filename or filename in (".", "..") or ".." in Path(filename).parts:
-            filename = "gog_installer.sh"
+        filename = safe_download_name(raw_name, "gog_installer.sh")
         total = int(resp.headers.get("Content-Length") or 0)
         dest_root = dest_dir.resolve()
         dest_path = (dest_root / filename).resolve()

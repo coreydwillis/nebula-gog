@@ -4,6 +4,12 @@ import SwiftUI
 /// Renders the actual SwiftUI page with fixture data and no GOG requests or state writes.
 @MainActor
 func captureGameDetailPreview(_ folder: String) throws {
+    guard safeDownloadFilename("folder%2Fsetup.exe", fallback: "fallback.bin") == "setup.exe",
+          ["CON.txt", "LPT¹.zip", "game.exe:stream", "bad%00name", "..", "file."].allSatisfy({
+              safeDownloadFilename($0, fallback: "fallback.bin") == "fallback.bin"
+          }) else {
+        throw NSError(domain: "NebulaDownloadFilename", code: 1)
+    }
     func decode<T: Decodable>(_ data: [String: Any], as type: T.Type) throws -> T {
         try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: data))
     }

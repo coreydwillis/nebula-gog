@@ -80,6 +80,9 @@ public partial class MainWindow
             if (!condition) throw new InvalidOperationException(message);
         }
 
+        Check(DownloadFilename.Safe("folder%2Fsetup.exe", "fallback.bin") == "setup.exe", "Download basename changed");
+        foreach (var unsafeName in new[] { "CON.txt", "LPT¹.zip", "game.exe:stream", "bad%00name", "..", "file." })
+            Check(DownloadFilename.Safe(unsafeName, "fallback.bin") == "fallback.bin", "Unsafe download name accepted");
         Width = 1300;
         Height = 960;
         UpdateLayout();

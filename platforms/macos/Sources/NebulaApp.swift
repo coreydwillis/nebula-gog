@@ -1251,7 +1251,7 @@ final class NebulaViewModel: ObservableObject {
             )
         }
         if moveError == nil, let tmpUrl {
-            let fname = resp?.suggestedFilename ?? "\(entry.id).bin"
+            let fname = safeDownloadFilename(resp?.suggestedFilename, fallback: "\(entry.id).bin")
             let dir = URL(fileURLWithPath: entry.destDir)
             let dest = dir.appendingPathComponent(fname)
             do {
