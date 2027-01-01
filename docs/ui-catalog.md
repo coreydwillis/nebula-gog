@@ -1,7 +1,7 @@
 # Shared native UI catalog
 
 The source of truth is `nebula_app/core/ui_catalog.json`. It defines versioned
-game detail section IDs, their order and shared dimensions. GTK reads it directly.
+game detail section IDs, their order, shared dimensions and inline display defaults. GTK reads it directly.
 WPF and SwiftUI use generated constants so their packaged apps need no runtime
 Python dependency for layout. Run `python scripts/generate_ui_catalog.py` after
 editing the catalog and commit both generated files. CI checks for stale output.

@@ -55,6 +55,7 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.18" date="2027-01-01"><description><p>Show DLC, achievements, stats and reviews expanded by default on Linux to align native game detail pages.</p></description></release>
     <release version="1.0.17" date="2027-01-01"><description><p>Centralize native game detail layout definitions and publish visual comparison sheets in CI.</p></description></release>
     <release version="1.0.16" date="2027-01-01"><description><p>Guard GOG library pagination against repeated and malformed pages and remove duplicate entries.</p></description></release>
     <release version="1.0.15" date="2026-12-22"><description><p>Add optional Windows Authenticode signing and macOS Developer ID notarization to release packaging.</p></description></release>

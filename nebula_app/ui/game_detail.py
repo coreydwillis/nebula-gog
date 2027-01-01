@@ -60,7 +60,7 @@ from ..core.galaxy_depot import apply_galaxy_build  # noqa: E402
 from ..core.account_cache import AccountCache, active_account_id  # noqa: E402
 from ..core.detail_layout import (  # noqa: E402
     CONTENT_WIDTH, PAGE_PADDING, SECTION_SPACING, HERO_HEIGHT,
-    MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank,
+    MEDIA_WIDTH, MEDIA_HEIGHT, TRAILER_REFERER, section_rank, section_expanded,
 )
 from ..core.galaxy_social import (  # noqa: E402
     GameReviewsSummary,
@@ -755,6 +755,7 @@ class GameDetailView(Gtk.ScrolledWindow):
             exp = Adw.ExpanderRow(
                 title=esc("Owned DLCs"),
                 subtitle=esc(f"{installed_n} of {len(dlcs)} installed"),
+                expanded=section_expanded("dlc"),
             )
             for d in dlcs:
                 is_inst = bool(d.get("installed"))
@@ -823,6 +824,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         exp = Adw.ExpanderRow(
             title="Achievements",
             subtitle=f"{unlocked} of {total} unlocked ({pct}%)",
+            expanded=section_expanded("achievements"),
         )
         for ach in achievements[:40]:
             parts = []
@@ -998,12 +1000,14 @@ class GameDetailView(Gtk.ScrolledWindow):
         self._clear_box(self.stats_box)
         rows = []
         if stats:
-            exp = Adw.ExpanderRow(title="Game Stats", subtitle=f"{len(stats)} tracked stats")
+            exp = Adw.ExpanderRow(title="Game Stats", subtitle=f"{len(stats)} tracked stats",
+                                  expanded=section_expanded("stats"))
             for st in stats[:25]:
                 exp.add_row(action_row(st.name, st.value))
             rows.append(exp)
         for lb in leaderboards[:3]:
-            exp = Adw.ExpanderRow(title=esc(lb.name), subtitle="GOG Galaxy Leaderboard")
+            exp = Adw.ExpanderRow(title=esc(lb.name), subtitle="GOG Galaxy Leaderboard",
+                                  expanded=section_expanded("stats"))
             entry_rows: list[Gtk.Widget] = []
 
             def _set_lb_rows(items_list, target_exp=exp, tracked=entry_rows) -> bool:
@@ -1062,6 +1066,7 @@ class GameDetailView(Gtk.ScrolledWindow):
         exp = Adw.ExpanderRow(
             title=f"Community Rating: {summary.average_rating:.1f} / 5.0 ★",
             subtitle=f"Based on {summary.review_count} GOG reviews",
+            expanded=section_expanded("reviews"),
         )
         for rev in summary.reviews[:5]:
             badge = "Verified Owner • " if rev.verified_owner else ""

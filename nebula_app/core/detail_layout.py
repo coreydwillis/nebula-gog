@@ -15,6 +15,14 @@ SECTION_SPACING = _metrics["sectionSpacing"]
 HERO_HEIGHT = _metrics["heroHeight"]
 MEDIA_WIDTH = _metrics["mediaWidth"]
 MEDIA_HEIGHT = _metrics["mediaHeight"]
+INLINE_SECTIONS = frozenset(_detail["inlineSections"])
+
+
+def section_expanded(section: str) -> bool:
+    """Native disclosure rows start open when the shared page shows content inline."""
+    if section not in SECTION_ORDER:
+        raise ValueError(f"Unknown game detail section: {section}")
+    return section in INLINE_SECTIONS
 TRAILER_REFERER = "https://io.github.coreydwillis.nebula/"
 
 

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "gameDetail": {
     "sections": ["hero", "compatibility", "about", "enhancements", "dlc", "achievements", "stats", "reviews", "cloud", "installation", "builds", "tags", "personal", "downloads"],
-    "metrics": {"contentWidth": 960, "pagePadding": 24, "sectionSpacing": 20, "heroHeight": 190, "mediaWidth": 210, "mediaHeight": 118}
+    "metrics": {"contentWidth": 960, "pagePadding": 24, "sectionSpacing": 20, "heroHeight": 190, "mediaWidth": 210, "mediaHeight": 118},
+    "inlineSections": ["dlc", "achievements", "stats", "reviews"]
   }
 }
